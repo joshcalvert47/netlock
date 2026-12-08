@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>googlechrome</string>
+		<string>firefox</string>
+		<string>firefox-focus</string>
+		<string>microsoft-edge</string>
+		<string>brave</string>
+		<string>ddgQuickLink</string>
+		<string>opera-http</string>
+		<string>ecosia</string>
+		<string>vivaldi</string>
+		<string>arc</string>
+		<string>aloha</string>
+		<string>puffin</string>
+		<string>onionbrowser</string>
+		<string>ghostery</string>
+		<string>nordvpn</string>
+		<string>expressvpn</string>
+		<string>surfshark</string>
+		<string>protonvpn</string>
+		<string>mullvad</string>
+		<string>windscribe</string>
+		<string>ipvanish</string>
+		<string>pia</string>
+		<string>tunnelbear</string>
+		<string>cyberghost</string>
+		<string>hotspotshield</string>
+		<string>hideme</string>
+		<string>vyprvpn</string>
+		<string>openvpn</string>
+		<string>wireguard</string>
+		<string>tailscale</string>
+		<string>speedify</string>
+		<string>psiphon</string>
+	</array>
+</dict>
+</plist>

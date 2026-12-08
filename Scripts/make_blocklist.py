@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Build the Safari content blocker list bundled in NetlockSafari.
+
+Sources are fetched once and cached in Scripts/lists/ (git-ignored). Domains are
+validated, deduplicated, and grouped so the compiled rule count stays small.
+Safari caps a blocker at ~150,000 rules and silently drops rules it cannot
+compile, and very large JSON payloads are known to crash the blocker service.
+
+Usage:
+    python3 Scripts/make_blocklist.py
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CACHE = ROOT / "Scripts" / "lists"
+OUTPUT = ROOT / "IOS" / "NetlockSafari" / "blockerList.json"
+
+ADULT_URL = "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn/hosts"
+THREAT_URL = "https://phishing.army/download/phishing_army_blocklist_extended.txt"
+
+# Kept deliberately small and unambiguous: providers' documented test hosts.
+FALLBACK_THREAT = [
+    "malware.testcategory.com",
+    "nudity.testcategory.com",
+    "malware.wicar.org",
+]
+
+# Apple recommends staying well under 150k rules; total domain patterns are what
+# matter for compile time, so budget the two categories separately.
+ADULT_BUDGET = 100_000
+THREAT_BUDGET = 40_000
+
+DOMAINS_PER_RULE = 40
+
+DOMAIN_RE = re.compile(
+    r"^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
+)
+
+ALLOW = {
+    "localhost",
+    "localhost.localdomain",
+    "local",
+    "broadcasthost",
+    "ip6-localhost",
+    "ip6-loopback",
+    "example.com",
+    "example.org",
+    "example.net",
+    "apple.com",
+    "icloud.com",
+    "microsoft.com",
+    "google.com",
+}
+
+SKIP_SUFFIXES = (".local", ".arpa", ".invalid", ".test", ".localhost")
+
+
+def fetch(url: str, name: str) -> str:
+    CACHE.mkdir(parents=True, exist_ok=True)
+    cached = CACHE / name
+    if cached.exists() and cached.stat().st_size > 1024:
+        return cached.read_text(errors="ignore")
+    print(f"fetching {url}")
+    request = urllib.request.Request(url, headers={"User-Agent": "Netlock-blocklist/1.0"})
+    with urllib.request.urlopen(request, timeout=90) as response:
+        body = response.read().decode("utf-8", errors="ignore")
+    cached.write_text(body)
+    return body
+
+
+def clean_host(raw: str) -> str | None:
+    host = raw.lower().strip().rstrip(".")
+    # Hosts feeds sometimes carry entries that already include the sink address.
+    for prefix in ("0.0.0.0.", "127.0.0.1.", "::1."):
+        if host.startswith(prefix):
+            host = host[len(prefix) :]
+    if host in ALLOW:
+        return None
+    if host.endswith(SKIP_SUFFIXES):
+        return None
+    if not DOMAIN_RE.match(host):
+        return None
+    # Reject IPv4 literals that slipped through the regex.
+    if all(part.isdigit() for part in host.split(".")):
+        return None
+    return host
+
+
+def parse_hosts(text: str) -> set[str]:
+    domains: set[str] = set()
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        if parts[0] not in {"0.0.0.0", "127.0.0.1", "::1"}:
+            continue
+        host = clean_host(parts[1])
+        if host:
+            domains.add(host)
+    return domains
+
+
+def parse_plain(text: str) -> set[str]:
+    """For feeds that list one domain per line without a sink address."""
+    domains: set[str] = set()
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        host = clean_host(line.split()[-1])
+        if host:
+            domains.add(host)
+    return domains
+
+
+def rules_for(domains: set[str]) -> list[dict]:
+    ordered = sorted(domains)
+    rules: list[dict] = []
+    for start in range(0, len(ordered), DOMAINS_PER_RULE):
+        chunk = ordered[start : start + DOMAINS_PER_RULE]
+        # "*domain" covers the domain and every subdomain, so one pattern each
+        # is enough. Duplicating patterns would double the JSON for no coverage.
+        patterns = [f"*{domain}" for domain in chunk]
+        rules.append(
+            {
+                "trigger": {"url-filter": ".*", "if-domain": patterns},
+                "action": {"type": "block"},
+            }
+        )
+    return rules
+
+
+def main() -> int:
+    adult: set[str] = set()
+    threat: set[str] = set()
+
+    try:
+        adult = parse_hosts(fetch(ADULT_URL, "porn.hosts"))
+    except Exception as error:  # noqa: BLE001 - feed availability varies
+        print(f"warning: adult feed unavailable ({error})", file=sys.stderr)
+
+    try:
+        raw = fetch(THREAT_URL, "phishing.hosts")
+        threat = parse_hosts(raw)
+        if not threat:
+            threat = parse_plain(raw)
+    except Exception as error:  # noqa: BLE001
+        print(f"warning: threat feed unavailable ({error}); using fallback", file=sys.stderr)
+        threat = set(FALLBACK_THREAT)
+
+    if not adult:
+        print("error: no adult domains parsed, refusing to ship an empty list", file=sys.stderr)
+        return 1
+
+    adult = set(sorted(adult)[:ADULT_BUDGET])
+    threat = set(sorted(threat - adult)[:THREAT_BUDGET])
+    combined = adult | threat
+
+    rules = rules_for(combined)
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT.write_text(json.dumps(rules, separators=(",", ":")) + "\n")
+
+    size = OUTPUT.stat().st_size
+    print(
+        f"adult={len(adult)} threat={len(threat)} unique={len(combined)} "
+        f"rules={len(rules)} size={size / 1024:.0f}KB -> {OUTPUT.relative_to(ROOT)}"
+    )
+    if len(rules) > 150_000:
+        print("error: over Safari's 150k rule ceiling", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
