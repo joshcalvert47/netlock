@@ -43,6 +43,10 @@ final class ProtectionModel {
     var pinSet = PINStore.shared.isSet
 
     var message: String?
+
+    /// Re-reads the Screen Time status when Family Controls answers
+    /// `.notDetermined` while it reconnects at launch.
+    @ObservationIgnored private var authorizationRecheck: Task<Void, Never>?
     var isWorking = false
     var isRefreshing = false
     var lastRefresh: Date?
@@ -197,7 +201,7 @@ final class ProtectionModel {
     }
 
     func refresh() async {
-        authorizationStatus = shields.authorizationStatus
+        applyAuthorization(shields.authorizationStatus)
         adultFilterOn = shields.isAdultFilterOn
         appsShielded = shields.areAppsShielded
         browsersShielded = shields.areBrowsersShielded
@@ -226,12 +230,45 @@ final class ProtectionModel {
         message = nil
     }
 
+    /// Family Controls answers `.notDetermined` for a moment while its daemon
+    /// reconnects — most visibly on the first launch after an update or a force
+    /// quit. That is not a revocation, so the last known answer is kept and a
+    /// fresh read is taken a moment later instead of warning the parent.
+    private func applyAuthorization(_ status: AuthorizationStatus) {
+        if status == .notDetermined, defaults.bool(forKey: Key.hadAuthorization) {
+            recheckAuthorization()
+            return
+        }
+        authorizationStatus = status
+    }
+
+    private func recheckAuthorization() {
+        guard authorizationRecheck == nil else { return }
+        authorizationRecheck = Task { [weak self] in
+            // Six short reads over ~1.5s: enough for the daemon to answer after
+            // an update, without ever leaving the screen stuck on a stale value.
+            for _ in 0..<6 {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard let self, !Task.isCancelled else { return }
+                let status = AuthorizationCenter.shared.authorizationStatus
+                guard status != .notDetermined else { continue }
+                self.authorizationRecheck = nil
+                self.authorizationStatus = status
+                self.trackAuthorization()
+                return
+            }
+            self?.authorizationRecheck = nil
+        }
+    }
+
     /// Screen Time access can be revoked in Settings. Say so instead of letting
-    /// every layer quietly report "off".
+    /// every layer quietly report "off" — but only once the system says
+    /// `.denied`, never for a status that is merely still loading.
     private func trackAuthorization() {
         if isAuthorized {
             defaults.set(true, forKey: Key.hadAuthorization)
-        } else if defaults.bool(forKey: Key.hadAuthorization) {
+        } else if authorizationStatus == .denied,
+                  defaults.bool(forKey: Key.hadAuthorization) {
             defaults.set(false, forKey: Key.hadAuthorization)
             message = "Screen Time access was turned off in Settings. Turn it back on to keep protection active."
         }

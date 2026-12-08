@@ -15,81 +15,73 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    header
+            ScreenScaffold(
+                symbol: "shield.lefthalf.filled",
+                title: "Protection",
+                subtitle: model.summary
+            ) {
+                scoreCard
 
-                    scoreCard
-
-                    if model.score < 100 {
-                        Card {
-                            Button {
-                                showSetup = true
-                            } label: {
-                                CardRow(
-                                    symbol: "checklist",
-                                    title: "Finish setup",
-                                    value: "\(model.activeLayers) of 6"
-                                )
-                                .font(.subheadline.weight(.semibold))
-                            }
-                            .buttonStyle(PressableStyle())
-                            .tint(.primary)
-                        }
-                    }
-
-                    if !model.isAuthorized {
-                        warningCard(
-                            title: "Screen Time access is off",
-                            message: "The adult filter, app locks and browser blocking stay paused until access is turned back on."
-                        ) {
-                            Button("Turn On Screen Time Access") {
-                                Task { await model.authorize(as: .individual) }
-                            }
-                            Button("Set up for a child") {
-                                Task { await model.authorize(as: .child) }
-                            }
-                        }
-                    }
-
-                    if model.vpnConnected {
-                        warningCard(
-                            title: "A VPN is connected",
-                            message: "The VPN takes DNS away from the filter, so web protection is bypassed until it is turned off."
-                        ) {
-                            SettingsPathRow(target: .vpn)
-                        }
-                    }
-
-                    layersSection
-
-                    CardGroup(
-                        title: "Parent",
-                        footer: "A PIN is required before protection can be turned off."
-                    ) {
+                if model.score < 100 {
+                    Card {
                         Button {
-                            showParentControls = true
+                            showSetup = true
                         } label: {
                             CardRow(
-                                symbol: "person.badge.key",
-                                title: "Parent PIN",
-                                value: model.pinSet ? "Set" : "Not set",
-                                valueTint: model.pinSet ? .green : .red
+                                symbol: "checklist",
+                                title: "Finish setup",
+                                value: "\(model.activeLayers) of 6"
                             )
+                            .font(.subheadline.weight(.semibold))
                         }
                         .buttonStyle(PressableStyle())
                         .tint(.primary)
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 32)
-                .frame(maxWidth: 560)
-                .frame(maxWidth: .infinity)
+
+                if !model.isAuthorized {
+                    warningCard(
+                        title: "Screen Time access is off",
+                        message: "The adult filter, app locks and browser blocking stay paused until access is turned back on."
+                    ) {
+                        Button("Turn On Screen Time Access") {
+                            Task { await model.authorize(as: .individual) }
+                        }
+                        Button("Set up for a child") {
+                            Task { await model.authorize(as: .child) }
+                        }
+                    }
+                }
+
+                if model.vpnConnected {
+                    warningCard(
+                        title: "A VPN is connected",
+                        message: "The VPN takes DNS away from the filter, so web protection is bypassed until it is turned off."
+                    ) {
+                        SettingsPathRow(target: .vpn)
+                    }
+                }
+
+                layersSection
+
+                CardGroup(
+                    title: "Parent",
+                    footer: "A PIN is required before protection can be turned off."
+                ) {
+                    Button {
+                        showParentControls = true
+                    } label: {
+                        CardRow(
+                            symbol: "person.badge.key",
+                            title: "Parent PIN",
+                            value: model.pinSet ? "Set" : "Not set",
+                            valueTint: model.pinSet ? .green : .red
+                        )
+                    }
+                    .buttonStyle(PressableStyle())
+                    .tint(.primary)
+                }
             }
-            .background(Color(.systemGroupedBackground))
-            .scrollIndicators(.hidden)
-            .toolbar(.hidden, for: .navigationBar)
             .refreshable { await model.reload() }
             .animation(.smooth, value: model.score)
             .sensoryFeedback(.success, trigger: model.activeLayers) { old, new in
@@ -105,47 +97,11 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - Header
+    // MARK: - Mascot
 
-    private var header: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(Color.accentColor.opacity(0.14))
-                Image(systemName: "shield.lefthalf.filled")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-            }
-            .frame(width: 46, height: 46)
-            .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Welcome back,")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                Text("Protection")
-                    .font(.title2.bold())
-            }
-
-            Spacer(minLength: 8)
-
-            CircleIconButton(symbol: "arrow.clockwise", isBusy: model.isRefreshing) {
-                Task { await model.reload() }
-            }
-            .disabled(model.isRefreshing)
-            .accessibilityLabel("Reload status")
-
-            Button {
-                showSetup = true
-            } label: {
-                MascotFace(mood: mascotMood, size: 40)
-            }
-            .buttonStyle(PressableStyle())
-            .accessibilityLabel("Setup companion")
-            .accessibilityHint("Opens setup")
-        }
-    }
-
+    // Decorative only: the companion reacts to the score but never opens setup,
+    // so a stray tap can't pull the parent out of the dashboard. "Finish setup"
+    // is the one way in.
     private var mascotMood: MascotFace.Mood {
         switch model.score {
         case 85...: .happy
@@ -180,6 +136,8 @@ struct HomeView: View {
                 }
 
                 Spacer(minLength: 0)
+
+                MascotFace(mood: mascotMood, size: 44)
             }
         }
     }

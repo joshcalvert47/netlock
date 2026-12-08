@@ -17,20 +17,7 @@ struct RootView: View {
     @State private var tab: AppTab = .protection
 
     var body: some View {
-        TabView(selection: $tab) {
-            HomeView(openTab: { tab = $0 })
-                .tabItem { Label("Protection", systemImage: "shield.lefthalf.filled") }
-                .tag(AppTab.protection)
-            ScreenTimeView()
-                .tabItem { Label("Screen Time", systemImage: "hourglass") }
-                .tag(AppTab.screenTime)
-            DNSView()
-                .tabItem { Label("DNS", systemImage: "network") }
-                .tag(AppTab.dns)
-            SafariView()
-                .tabItem { Label("Safari", systemImage: "safari") }
-                .tag(AppTab.safari)
-        }
+        tabs
         .task {
             await model.refresh()
             if !didCompleteOnboarding {
@@ -56,6 +43,46 @@ struct RootView: View {
             Button("OK", role: .cancel) { model.dismissMessage() }
         } message: {
             Text(model.message ?? "")
+        }
+    }
+
+    /// Icons only: the labels are gone on every tab, and on iOS 26 the bar
+    /// shrinks out of the way as soon as the page scrolls down.
+    @ViewBuilder
+    private var tabs: some View {
+        if #available(iOS 26.0, *) {
+            tabView.tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            tabView
+        }
+    }
+
+    private var tabView: some View {
+        TabView(selection: $tab) {
+            HomeView(openTab: { tab = $0 })
+                .tabItem {
+                    Image(systemName: "shield.lefthalf.filled")
+                        .accessibilityLabel("Protection")
+                }
+                .tag(AppTab.protection)
+            ScreenTimeView()
+                .tabItem {
+                    Image(systemName: "hourglass")
+                        .accessibilityLabel("Screen Time")
+                }
+                .tag(AppTab.screenTime)
+            DNSView()
+                .tabItem {
+                    Image(systemName: "network")
+                        .accessibilityLabel("DNS")
+                }
+                .tag(AppTab.dns)
+            SafariView()
+                .tabItem {
+                    Image(systemName: "safari")
+                        .accessibilityLabel("Safari")
+                }
+                .tag(AppTab.safari)
         }
     }
 }

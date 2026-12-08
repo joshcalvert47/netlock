@@ -3,13 +3,13 @@ import UIKit
 
 /// Where a setting lives in the Settings app.
 ///
-/// iOS still has no public deep link into Settings, so each destination lists its
-/// routes and stops at the first one that opens. The device-management panes (DNS,
-/// VPN) keep their `prefs:root=General&path=…` spelling: the
-/// `settings-navigation:` identifiers for those panes are guesses that land on the
-/// wrong screen. If nothing opens, the button does nothing and the path stays on
-/// screen to follow by hand. `openSettingsURLString` is never used: it lands on
-/// Netlock's own page, which reads as the app jumping to the wrong screen.
+/// iOS still has no supported deep link into Settings, so each destination lists
+/// its routes and stops at the first one that opens. The `settings-navigation:`
+/// identifiers are the ones iOS 18 and later route its own panes with; the older
+/// `prefs:root=` spellings stay behind them as fallbacks. If no route opens,
+/// `onFailure` runs so the row can hand the parent the written path instead of
+/// leaving the tap doing nothing. `openSettingsURLString` is never used: it lands
+/// on Netlock's own page, which reads as the app jumping to the wrong screen.
 struct SettingsPath {
     let symbol: String
     let title: String
@@ -17,8 +17,8 @@ struct SettingsPath {
     let destination: SystemSettings
 
     @MainActor
-    func open() {
-        destination.open()
+    func open(onFailure: @escaping () -> Void = {}) {
+        destination.open(onFailure: onFailure)
     }
 
     static let screenTime = SettingsPath(
@@ -74,82 +74,87 @@ enum SystemSettings {
     }
 
     @MainActor
-    func open() {
+    func open(onFailure: @escaping () -> Void = {}) {
         if case .safariExtensions = self {
-            Self.openSafariExtensions()
+            Self.openSafariExtensions(onFailure: onFailure)
             return
         }
-        attempt(0)
+        Task { await attempt(0, onFailure: onFailure) }
     }
 
     /// The one pane Apple exposes directly, on iOS 26.2 and later.
     @MainActor
-    static func openSafariExtensions() {
+    static func openSafariExtensions(onFailure: @escaping () -> Void = {}) {
         if #available(iOS 26.2, *) {
             SFSafariSettings.openExtensionsSettings(
                 forIdentifiers: [safariExtensionIdentifier]
             ) { error in
                 guard error != nil else { return }
-                Task { @MainActor in safariExtensions.attempt(0) }
+                Task { @MainActor in
+                    await safariExtensions.attempt(0, onFailure: onFailure)
+                }
             }
         } else {
-            safariExtensions.attempt(0)
+            Task { await safariExtensions.attempt(0, onFailure: onFailure) }
         }
     }
 
     /// Ordered from the newest working route to the oldest.
     private var candidates: [String] {
         switch self {
-        case .dns:
-            // The DNS switch for an installed configuration lives inside VPN &
-            // Device Management. The `VPN/DNS` path is the current one; the
-            // ManagedConfigurationList form is the older spelling of the same
-            // pane, and the list itself is one tap short of the switch.
+        case .screenTime:
+            // The fragment lands on the passcode button inside Screen Time.
             return [
+                "settings-navigation://com.apple.Settings.ScreenTime#Lock%20Screen%20Time%20Settings",
+                "settings-navigation://com.apple.Settings.ScreenTime",
+                "prefs:root=SCREEN_TIME#Lock%20Screen%20Time%20Settings",
+                "prefs:root=SCREEN_TIME",
+            ]
+        case .appInstallRestrictions:
+            // Installing Apps sits inside iTunes & App Store Purchases, which in
+            // turn needs Content & Privacy Restrictions to be on.
+            return [
+                "settings-navigation://com.apple.Settings.ScreenTime/CONTENT_PRIVACY/PURCHASES/Installing%20Apps",
+                "settings-navigation://com.apple.Settings.ScreenTime/CONTENT_PRIVACY/PURCHASES",
+                "settings-navigation://com.apple.Settings.ScreenTime/CONTENT_PRIVACY",
+                "prefs:root=SCREEN_TIME&path=CONTENT_PRIVACY/PURCHASES",
+                "prefs:root=SCREEN_TIME&path=CONTENT_PRIVACY",
+            ]
+        case .dns:
+            // The DNS switch for a profile lives inside VPN & Device Management.
+            return [
+                "settings-navigation://com.apple.Settings.General/ManagedConfigurationList/DNS",
+                "settings-navigation://com.apple.Settings.General/ManagedConfigurationList",
                 "prefs:root=General&path=VPN/DNS",
-                "prefs:root=General&path=ManagedConfigurationList/DNS",
                 "prefs:root=General&path=ManagedConfigurationList",
-                "settings-navigation://com.apple.Settings.General",
             ]
         case .vpn:
             return [
-                "prefs:root=General&path=ManagedConfigurationList/VPN",
+                "settings-navigation://com.apple.Settings.General/ManagedConfigurationList/VPN",
+                "settings-navigation://com.apple.Settings.General/ManagedConfigurationList",
                 "prefs:root=General&path=VPN",
                 "prefs:root=General&path=ManagedConfigurationList",
-                "settings-navigation://com.apple.Settings.General",
-            ]
-        case .screenTime:
-            // `prefs:` first for the same reason as DNS: the Screen Time pane
-            // resolves there, while the `settings-navigation:` spelling has not.
-            // The fragment centres the passcode button once the pane is open.
-            return [
-                "prefs:root=SCREEN_TIME#Lock%20Screen%20Time%20Settings",
-                "prefs:root=SCREEN_TIME",
-                "settings-navigation://com.apple.Settings.ScreenTime",
-                "App-prefs:root=SCREEN_TIME",
-            ]
-        case .appInstallRestrictions:
-            return [
-                "prefs:root=SCREEN_TIME&path=CONTENT_PRIVACY/PURCHASES",
-                "prefs:root=SCREEN_TIME&path=CONTENT_PRIVACY",
-                "settings-navigation://com.apple.Settings.ScreenTime/CONTENT_PRIVACY",
-                "App-prefs:root=SCREEN_TIME&path=CONTENT_PRIVACY",
             ]
         case .safariExtensions:
             return [
                 "settings-navigation://com.apple.Settings.Apps/com.apple.mobilesafari/WEB_EXTENSIONS",
                 "prefs:root=SAFARI&path=WEB_EXTENSIONS",
-                "App-prefs:root=SAFARI&path=WEB_EXTENSIONS",
             ]
         }
     }
 
     @MainActor
-    private func attempt(_ index: Int) {
-        guard index < candidates.count, let url = URL(string: candidates[index]) else { return }
-        UIApplication.shared.open(url, options: [:]) { opened in
-            guard !opened else { return }
-            Task { @MainActor in self.attempt(index + 1) }
+    private func attempt(_ index: Int, onFailure: @escaping () -> Void) async {
+        let routes = candidates
+        guard index < routes.count, let url = URL(string: routes[index]) else {
+            onFailure()
+            return
         }
+        guard !(await UIApplication.shared.open(url)) else { return }
+        guard index + 1 < routes.count else {
+            onFailure()
+            return
+        }
+        await attempt(index + 1, onFailure: onFailure)
     }
 }

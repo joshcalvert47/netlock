@@ -125,12 +125,16 @@ extension View {
 ///
 /// iOS has no supported deep link into Settings, and opening the app's own page
 /// instead lands on the wrong screen, so the grey area is named rather than faked.
+/// If none of the routes open, the written path is raised in an alert, so the row
+/// never taps into nothing.
 struct SettingsPathRow: View {
     let target: SettingsPath
 
+    @State private var showManualPath = false
+
     var body: some View {
         Button {
-            target.open()
+            target.open { showManualPath = true }
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 SymbolTile(symbol: target.symbol, tint: .secondary)
@@ -154,6 +158,11 @@ struct SettingsPathRow: View {
         .buttonStyle(PressableStyle())
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the Settings app at this screen")
+        .alert("Open Settings by hand", isPresented: $showManualPath) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("iOS wouldn't open this screen directly. Go to \(target.path).")
+        }
     }
 }
 

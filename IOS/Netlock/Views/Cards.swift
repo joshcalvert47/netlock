@@ -2,7 +2,63 @@ import SwiftUI
 
 // MARK: - Scaffold
 
-/// The look the setup wizard uses, shared with every tab: a hero at the top and
+/// The bar every tab wears: the same icon tile, the same type sizes and the same
+/// refresh control, pinned above the scroll view so it never moves on scroll.
+struct TopBar: View {
+    @Environment(ProtectionModel.self) private var model
+
+    let symbol: String
+    let title: String
+    var subtitle: String?
+    var tint: Color = .accentColor
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(tint.opacity(0.14))
+                Image(systemName: symbol)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .symbolEffect(.bounce, value: title)
+            }
+            .frame(width: 44, height: 44)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.title2.bold())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .contentTransition(.opacity)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .contentTransition(.opacity)
+                }
+            }
+            .animation(.snappy, value: subtitle)
+
+            Spacer(minLength: 8)
+
+            CircleIconButton(symbol: "arrow.clockwise", isBusy: model.isRefreshing) {
+                Task { await model.reload() }
+            }
+            .disabled(model.isRefreshing)
+            .accessibilityLabel("Reload status")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+        .background(Color(.systemGroupedBackground))
+    }
+}
+
+/// The look the setup wizard uses, shared with every tab: the pinned top bar and
 /// a column of cards on the grouped background, instead of a stock settings list.
 struct ScreenScaffold<Content: View>: View {
     let symbol: String
@@ -12,47 +68,23 @@ struct ScreenScaffold<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                hero
+        VStack(spacing: 0) {
+            TopBar(symbol: symbol, title: title, subtitle: subtitle, tint: tint)
 
-                content
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    content
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+                .padding(.bottom, 32)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 32)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
+            .scrollIndicators(.hidden)
         }
         .background(Color(.systemGroupedBackground))
-        .scrollIndicators(.hidden)
         .toolbar(.hidden, for: .navigationBar)
-    }
-
-    private var hero: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(tint.opacity(0.14))
-                Image(systemName: symbol)
-                    .font(.system(size: 25, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .symbolEffect(.bounce, value: title)
-            }
-            .frame(width: 58, height: 58)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title)
-                    .font(.title.bold())
-                    .contentTransition(.opacity)
-                Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
-            }
-            .animation(.snappy, value: subtitle)
-        }
     }
 }
 

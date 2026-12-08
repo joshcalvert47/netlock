@@ -49,9 +49,15 @@ struct MascotFace: View {
 
     private let ink = Color(red: 0.04, green: 0.25, blue: 0.27)
 
+    /// A continuous-corner shape instead of a hard circle: same size, but the
+    /// curve runs out further, which reads as a slightly rounder face.
+    private var faceShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: size * 0.5, style: .continuous)
+    }
+
     var body: some View {
         ZStack {
-            Circle()
+            faceShape
                 .fill(faceGradient)
 
             HStack(spacing: size * 0.17) {
