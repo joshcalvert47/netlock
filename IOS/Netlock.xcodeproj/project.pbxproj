@@ -23,7 +23,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		234841D030C74EEB00B30B6B /* Netlock  Filter.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Netlock  Filter.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		234841D030C74EEB00B30B6B /* Netlock.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Netlock.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A100000000000000000000E2 /* NetlockSafari.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NetlockSafari.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -89,7 +89,7 @@
 		234841D130C74EEB00B30B6B /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				234841D030C74EEB00B30B6B /* Netlock  Filter.app */,
+				234841D030C74EEB00B30B6B /* Netlock.app */,
 				A100000000000000000000E2 /* NetlockSafari.appex */,
 			);
 			name = Products;
@@ -114,7 +114,7 @@
 			);
 			name = Netlock;
 			productName = Netlock;
-			productReference = 234841D030C74EEB00B30B6B /* Netlock  Filter.app */;
+			productReference = 234841D030C74EEB00B30B6B /* Netlock.app */;
 			productType = "com.apple.product-type.application";
 		};
 		A100000000000000000000E1 /* NetlockSafari */ = {
@@ -344,7 +344,7 @@
 				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.joshc.Netlock;
-				PRODUCT_NAME = "Netlock  Filter";
+				PRODUCT_NAME = Netlock;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
@@ -380,7 +380,7 @@
 				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.joshc.Netlock;
-				PRODUCT_NAME = "Netlock  Filter";
+				PRODUCT_NAME = Netlock;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
