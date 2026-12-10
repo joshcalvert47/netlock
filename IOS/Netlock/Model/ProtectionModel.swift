@@ -21,6 +21,7 @@ final class ProtectionModel {
         static let tamperLog = "tamperLog"
         static let denyRemoval = "denyAppRemovalWanted"
         static let denyInstalls = "denyAppInstallsWanted"
+        static let knownVPNs = "knownVPNBundleIDs"
     }
 
     private let shields = ShieldController()
@@ -40,6 +41,15 @@ final class ProtectionModel {
     var vpnConnected = false
     var lockdownOn = false
     var tamperLog: [TamperEvent] = []
+    /// Events the extensions wrote through the App Group, so a takeover that
+    /// happened with Netlock closed is still on screen when it next opens.
+    var sharedEvents: [NetlockShared.Event] = []
+    /// Result of the last canary lookup: proof the filter answered, rather than
+    /// a read of what the tunnel claims.
+    var canaryResult: CanaryCheck.Result?
+    var lastCanaryCheck: Date?
+    /// Phone, FaceTime and Messages stay usable while protection is down.
+    var keepEssentialsOn = NetlockShared.essentialsOn
     var appRemovalBlocked = false
     var appInstallsBlocked = false
     var detectedBrowsers: [DetectedApp] = []
@@ -71,6 +81,10 @@ final class ProtectionModel {
     /// reconnect instead of flickering on every launch.
     @ObservationIgnored private var tunnelDownSince: Date?
     @ObservationIgnored private var tunnelHeartbeat: Task<Void, Never>?
+    @ObservationIgnored private var canaryTask: Task<Void, Never>?
+    /// The VPN apps seen on the last refresh, so a newly installed one can be
+    /// reported instead of only quietly lowering the score.
+    @ObservationIgnored private var previousVPNIDs: Set<String> = []
     var isWorking = false
     var isRefreshing = false
     var lastRefresh: Date?
@@ -85,6 +99,12 @@ final class ProtectionModel {
         )
         browserSelection = Self.decodeSelection(defaults.data(forKey: Key.browsers))
         vpnSelection = Self.decodeSelection(defaults.data(forKey: Key.vpn))
+        tamperLog = (try? JSONDecoder().decode(
+            [TamperEvent].self,
+            from: defaults.data(forKey: Key.tamperLog) ?? Data()
+        )) ?? []
+        previousVPNIDs = Set(defaults.stringArray(forKey: Key.knownVPNs) ?? [])
+        sharedEvents = NetlockShared.events()
         let found = AppDetector.probedInstalled()
         detectedBrowsers = found.filter { $0.kind == .browser }
         detectedVPNs = found.filter { $0.kind == .vpn }
@@ -268,6 +288,10 @@ final class ProtectionModel {
 
         trackAuthorization()
         syncVPNShields()
+        noteNewVPNApps()
+        await runCanaryIfDue()
+        sharedEvents = NetlockShared.events()
+        Notifier.requestAuthorization()
         startTunnelWatchdog()
         startTunnelHeartbeat()
         resumeFilterVPNIfNeeded()
@@ -306,13 +330,19 @@ final class ProtectionModel {
     /// lift it.
     private func updateLockdown() {
         if isProtectionDown {
-            if !shields.isLockdownOn { shields.applyLockdown() }
+            if !shields.isLockdownOn {
+                shields.applyLockdown()
+                // The same marker the VPN extension writes, so the app can say
+                // since when — and who — armed the lock.
+                NetlockShared.markLockdownArmed(reason: "The filter VPN was not connected.")
+            }
         } else if dnsEnabled, shields.isLockdownOn {
             // Only a connected filter tunnel lifts the lock. Anything else — a
             // reconnect, a launch that has not read the tunnel yet, a revoked
             // configuration — leaves it in place, so force-quitting the app is
             // not a way out.
             shields.clearLockdown()
+            NetlockShared.clearLockdownMark()
         }
         lockdownOn = shields.isLockdownOn
     }
@@ -362,6 +392,11 @@ final class ProtectionModel {
                   defaults.bool(forKey: Key.hadAuthorization) {
             defaults.set(false, forKey: Key.hadAuthorization)
             recordTamper("Screen Time access was turned off in Settings.")
+            NetlockShared.log("revoked", "Screen Time access was turned off in Settings.")
+            Notifier.post(
+                title: "Screen Time access is off",
+                body: "Every lock Netlock applies is paused until access is turned back on."
+            )
             message = "Screen Time access was turned off in Settings. Turn it back on to keep protection active."
         }
     }
@@ -574,6 +609,7 @@ final class ProtectionModel {
         // A PIN-approved shutdown is the one case where the lock comes off
         // without the tunnel being back.
         shields.clearLockdown()
+        NetlockShared.clearLockdownMark()
         lockdownOn = shields.isLockdownOn
     }
 
@@ -621,6 +657,8 @@ final class ProtectionModel {
                     && !self.tunnelConnecting
                 self.reportTakeoverIfNeeded()
                 self.recoverFilterVPN()
+                await self.runCanaryIfDue()
+                self.sharedEvents = NetlockShared.events()
             }
         }
     }
@@ -635,6 +673,63 @@ final class ProtectionModel {
         warnedTunnelTakeover = true
         recordTamper("Another VPN replaced the filter VPN.")
         message = "Another VPN replaced Netlock and took DNS with it. Netlock is asking iOS for the connection back — accept the prompt to keep filtering."
+        Notifier.post(
+            title: "Filtering was replaced",
+            body: "Another VPN took DNS from Netlock. Open Netlock to take the connection back."
+        )
+    }
+
+    /// A VPN app installed after setup is shielded the moment it appears, but a
+    /// shield is a stopgap — its configuration still exists. Say it out loud
+    /// instead of only letting the score drop.
+    private func noteNewVPNApps() {
+        let found = Set(detectedVPNs.map(\.bundleID))
+        let hadBaseline = defaults.object(forKey: Key.knownVPNs) != nil
+        let added = hadBaseline ? found.subtracting(previousVPNIDs) : []
+        previousVPNIDs = found
+        defaults.set(Array(found), forKey: Key.knownVPNs)
+
+        guard !added.isEmpty,
+              defaults.bool(forKey: "didCompleteOnboarding") else { return }
+        let names = detectedVPNs.filter { added.contains($0.bundleID) }.map(\.name)
+        guard !names.isEmpty else { return }
+        let detail = "A VPN app was installed: \(names.joined(separator: ", "))."
+        recordTamper(detail)
+        NetlockShared.log("vpnapp", detail)
+        Notifier.post(
+            title: "VPN app installed",
+            body: "\(names.joined(separator: ", ")) can bypass filtering. It is blocked, but remove it to close the gap."
+        )
+    }
+
+    /// The canary is the only layer that checks the result instead of the
+    /// switch: it looks up hosts only Netlock's own blocklist refuses. If they
+    /// resolve, filtering is not happening whatever `NEVPNStatus` says.
+    private func runCanaryIfDue() async {
+        guard defaults.bool(forKey: Key.filterVPN) else {
+            canaryResult = nil
+            return
+        }
+        if let lastCanaryCheck, Date.now.timeIntervalSince(lastCanaryCheck) < 60 { return }
+        guard canaryTask == nil else { return }
+        lastCanaryCheck = .now
+        canaryTask = Task { [weak self] in
+            let result = await CanaryCheck.run()
+            guard let self else { return }
+            self.canaryTask = nil
+            let previous = self.canaryResult
+            self.canaryResult = result
+            guard result == .leaking, previous != .leaking else { return }
+            self.recordTamper("Filtering stopped: test sites resolved normally.")
+            NetlockShared.log(
+                "canary",
+                "Test sites resolved normally while the filter VPN was up."
+            )
+            Notifier.post(
+                title: "Filtering is not working",
+                body: "Test sites resolved normally, so lookups are bypassing Netlock."
+            )
+        }
     }
 
     /// Spaced out so a tunnel the system keeps refusing is not started in a
@@ -790,9 +885,30 @@ final class ProtectionModel {
         defaults.set(try? JSONEncoder().encode(tamperLog), forKey: Key.tamperLog)
     }
 
+    /// The app's own log plus whatever the extensions wrote through the App
+    /// Group, newest first, so one list tells the whole story.
+    var events: [TamperEvent] {
+        let shared = sharedEvents.map {
+            TamperEvent(id: UUID(), date: $0.date, detail: $0.detail)
+        }
+        return (tamperLog + shared).sorted { $0.date > $1.date }
+    }
+
     func clearTamperLog() {
         tamperLog = []
+        sharedEvents = []
         defaults.removeObject(forKey: Key.tamperLog)
+        NetlockShared.clearEvents()
+    }
+
+    // MARK: - Lockdown exceptions
+
+    /// Phone, FaceTime and Messages stay usable during an outage unless a parent
+    /// turns that off. Turning it off restricts more, so it needs no PIN.
+    func setKeepEssentials(_ on: Bool) {
+        NetlockShared.setEssentialsOn(on)
+        keepEssentialsOn = on
+        if shields.isLockdownOn { shields.applyLockdown() }
     }
 
     enum LayerError: Error {

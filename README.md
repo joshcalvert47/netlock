@@ -23,8 +23,11 @@ Safari content blocker. No account, no backend, no analytics.
    - **Family Controls App and Website Usage**
      (`com.apple.developer.family-controls.app-and-website-usage`) — Netlock; needed for the
      installed-app list, without it app detection falls back to URL schemes
-   - **Network Extensions → Packet Tunnel** (`packet-tunnel-provider`) — Netlock and
-     NetlockVPN
+      - **Network Extensions → Packet Tunnel** (`packet-tunnel-provider`) — Netlock and NetlockVPN
+   - **App Groups** — `group.com.joshc.Netlock` on all three (Netlock, NetlockVPN and
+     NetlockActivity). The shared event log, the lockdown marker and the essentials list
+     live in that container; without it the extensions fall back to writing nowhere the app
+     reads.
    Family Controls works for development immediately; App Store distribution needs a
    separate entitlement request from Apple, and the Network Extension entitlement is
    reviewed when you submit.
@@ -131,6 +134,31 @@ tab.
 **Scheduled reinforcement.** `NetlockActivity` is a DeviceActivity monitor extension. The
 app registers twelve two-hour windows a day, and iOS wakes the extension at each boundary
 to put the VPN-app shields back — no app launch, no background refresh needed.
+
+**Shared state (`IOS/NetlockShared`).** The app and both extensions used to be unable to tell
+each other anything: a takeover at 2am was only visible on the app's next launch, and the
+DeviceActivity extension could not see what the app had decided. They now share an App Group
+container holding an event log, a lockdown marker (when the lock was armed and by which
+path) and the essentials list. `PacketTunnelProvider.stopTunnel` writes the marker and the
+reason, so *Protection is off* can say "Locked since 02:14", and the scheduled window logs
+the shields it repaired.
+
+**Canary check.** Tunnel status is a claim; the canary is evidence. Every minute while the
+filter is on, `Services/CanaryCheck.swift` looks up two hosts that Netlock's own blocklist
+refuses but Cloudflare for Families does not (`nordvpn.com`, `expressvpn.com`). If they
+resolve, lookups are escaping — another VPN, a hard-coded DoH client, a misinstalled
+configuration — and the app records it and notifies. The VPN tab shows the result as **Leak
+check**: *Confirmed*, *Bypassed* or *Not tested*. macOS DNS caches an answer for its TTL, so a
+bypass can take a minute to show; the simulator always reports *Not tested*.
+
+**Notifications.** Local only (`UNUserNotificationCenter`, no server): a takeover, a VPN app
+installed after setup, Screen Time access turned off, and the canary seeing a bypass. This is
+how a parent learns filtering stopped while the app was closed.
+
+**Essentials during an outage.** Lockdown shields every app except Netlock and, by default,
+Phone, FaceTime and Messages, so an outage can never leave a child unable to call home.
+*Keep Phone and Messages usable* on the Screen Time tab turns that exemption off; it is not
+PIN-gated, because it only ever makes lockdown stricter.
 
 The resolver is fixed. There is no picker: a filtered resolver that could be swapped for an
 unfiltered one would quietly undo the layer, so the app always uses the same one.

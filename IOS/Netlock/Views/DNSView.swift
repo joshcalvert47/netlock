@@ -58,6 +58,13 @@ struct DNSView: View {
                     )
 
                     StatusRow(
+                        symbol: "checkmark.seal",
+                        title: "Leak check",
+                        value: canaryValue,
+                        isOn: model.canaryResult == .filtered
+                    )
+
+                    StatusRow(
                         symbol: "shield.slash",
                         title: "VPN apps",
                         value: vpnAppsValue,
@@ -117,12 +124,12 @@ struct DNSView: View {
 
                 }
 
-                if !model.tamperLog.isEmpty {
+                if !model.events.isEmpty {
                     CardGroup(
                         title: "Tamper log",
-                        footer: "Recorded on this iPhone only. Nothing is sent anywhere."
+                        footer: "Includes events the VPN extension recorded while Netlock was closed. Kept on this iPhone only; nothing is sent anywhere."
                     ) {
-                        ForEach(Array(model.tamperLog.prefix(5))) { event in
+                        ForEach(Array(model.events.prefix(5))) { event in
                             HStack(spacing: 12) {
                                 SymbolTile(symbol: "exclamationmark.triangle", tint: .orange)
                                 VStack(alignment: .leading, spacing: 2) {
@@ -193,6 +200,16 @@ struct DNSView: View {
         if model.dnsEnabled { return "Connected" }
         if model.tunnelConnecting { return "Connecting" }
         return model.dnsInstalled ? "Off" : "Not set up"
+    }
+
+    /// The canary's answer, not the tunnel's: it looks up hosts only Netlock's
+    /// blocklist refuses, so a refusal proves the filter answered.
+    private var canaryValue: String {
+        switch model.canaryResult {
+        case .filtered?: return "Confirmed"
+        case .leaking?: return "Bypassed"
+        default: return "Not tested"
+        }
     }
 
     private var vpnAppsValue: String {

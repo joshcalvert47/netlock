@@ -86,23 +86,51 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         // is running at that moment. A PIN-approved shutdown clears it again
         // from the app once the tunnel is gone.
         armLockdown()
+        // Through the App Group, so the app can show when filtering stopped and
+        // why, even if that was hours ago with the app closed.
+        NetlockShared.markLockdownArmed(reason: Self.describe(reason))
         completionHandler()
     }
 
     // MARK: - Dead-man switch
 
-    /// Shields every app except Netlock. Netlock stays exempt so the parent can
-    /// open it and enter the PIN.
+    /// Shields every app except Netlock and the essentials a parent chose to keep
+    /// available. Netlock stays exempt so the parent can open it and enter the PIN.
     private func armLockdown() {
         guard let netlock = Application(bundleIdentifier: "com.joshc.Netlock").token else {
             return
         }
-        lockdown.shield.applicationCategories = .all(except: [netlock])
+        var exempt: Set<ApplicationToken> = [netlock]
+        for bundleID in NetlockShared.exemptBundleIDs {
+            if let token = Application(bundleIdentifier: bundleID).token {
+                exempt.insert(token)
+            }
+        }
+        lockdown.shield.applicationCategories = .all(except: exempt)
         lockdown.shield.applications = nil
     }
 
     private func clearLockdown() {
         lockdown.shield.applicationCategories = nil
         lockdown.shield.applications = nil
+        NetlockShared.clearLockdownMark()
+    }
+
+    /// Why iOS stopped the tunnel, in words a parent can act on.
+    private static func describe(_ reason: NEProviderStopReason) -> String {
+        switch reason {
+        case .userInitiated:
+            return "The filter VPN was turned off."
+        case .providerDisabled:
+            return "The filter VPN was disabled in Settings."
+        case .configurationFailed:
+            return "The filter VPN configuration was removed or changed."
+        case .providerFailed:
+            return "iOS could not keep the filter VPN running."
+        case .userLogout, .userSwitch:
+            return "The iPhone session ended, which stopped the filter VPN."
+        default:
+            return "The filter VPN stopped unexpectedly."
+        }
     }
 }

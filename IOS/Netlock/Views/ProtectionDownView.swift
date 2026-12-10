@@ -27,6 +27,14 @@ struct ProtectionDownView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 24)
 
+                // Written from the VPN extension when iOS stopped the tunnel, so
+                // this is the real start of the outage, not when the app opened.
+                if let since = NetlockShared.lockdownArmedAt {
+                    Text("Locked since \(since.formatted(date: .abbreviated, time: .shortened)).")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+
                 Button {
                     Task { await model.installDNS() }
                 } label: {

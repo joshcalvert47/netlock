@@ -230,7 +230,7 @@ struct ScreenTimeView: View {
 
                 CardGroup(
                     title: "This app",
-                    footer: "Both are on automatically. Turning either off needs the parent PIN."
+                    footer: "The first two are on automatically and turning either off needs the parent PIN. The last one only ever makes protection less restrictive, so it needs none."
                 ) {
                     CardToggle(
                         symbol: "trash.slash",
@@ -248,6 +248,18 @@ struct ScreenTimeView: View {
                         subtitle: "Nothing can be installed from the App Store",
                         isOn: installsBinding,
                         isEnabled: model.isAuthorized
+                    )
+
+                    Divider()
+
+                    CardToggle(
+                        symbol: "phone.arrow.up.right",
+                        title: "Keep Phone and Messages usable",
+                        subtitle: "Even while protection is down",
+                        isOn: Binding(
+                            get: { model.keepEssentialsOn },
+                            set: { model.setKeepEssentials($0) }
+                        )
                     )
                 }
             }

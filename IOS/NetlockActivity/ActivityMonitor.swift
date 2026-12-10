@@ -56,5 +56,14 @@ final class ActivityMonitor: DeviceActivityMonitor {
         let tokens = Set(vpnBundleIDs.compactMap { Application(bundleIdentifier: $0).token })
         guard !tokens.isEmpty else { return }
         store.shield.applications = tokens
+        // The App Group is what lets this run say something the app can read
+        // later: the windows fire with Netlock closed, so a silent repair would
+        // otherwise look like nothing happened.
+        if let armed = NetlockShared.lockdownArmedAt {
+            NetlockShared.log(
+                "repair",
+                "VPN app shields restored while protection was down since \(armed.formatted(date: .abbreviated, time: .shortened))."
+            )
+        }
     }
 }

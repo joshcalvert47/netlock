@@ -97,6 +97,11 @@
 			path = NetlockActivity;
 			sourceTree = "<group>";
 		};
+		C40000000000000000000001 /* NetlockShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = NetlockShared;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -130,6 +135,7 @@
 				A100000000000000000000E3 /* NetlockSafari */,
 				B20000000000000000000003 /* NetlockVPN */,
 				B30000000000000000000003 /* NetlockActivity */,
+				C40000000000000000000001 /* NetlockShared */,
 				234841D130C74EEB00B30B6B /* Products */,
 			);
 			sourceTree = "<group>";
@@ -161,6 +167,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				234841D230C74EEB00B30B6B /* Netlock */,
+				C40000000000000000000001 /* NetlockShared */,
 			);
 			name = Netlock;
 			productName = Netlock;
@@ -197,6 +204,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				B20000000000000000000003 /* NetlockVPN */,
+				C40000000000000000000001 /* NetlockShared */,
 			);
 			name = NetlockVPN;
 			productName = NetlockVPN;
@@ -215,6 +223,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				B30000000000000000000003 /* NetlockActivity */,
+				C40000000000000000000001 /* NetlockShared */,
 			);
 			name = NetlockActivity;
 			productName = NetlockActivity;

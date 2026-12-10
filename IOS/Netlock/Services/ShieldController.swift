@@ -123,7 +123,9 @@ final class ShieldController {
 
     /// The dead-man switch: while DNS filtering is down, nothing else on the
     /// phone is usable either. Netlock is exempt so the parent can get back in,
-    /// and the PIN screen stays reachable through it.
+    /// and the PIN screen stays reachable through it; Phone, FaceTime and
+    /// Messages stay usable too unless a parent turned that off, so an outage
+    /// can never stop a child calling home.
     func applyLockdown() {
         // Without our own token the exemption set would be empty and Netlock
         // would shield itself, so the lock stays off rather than locking the
@@ -131,7 +133,13 @@ final class ShieldController {
         guard let own = Bundle.main.bundleIdentifier
             .flatMap({ Application(bundleIdentifier: $0).token })
         else { return }
-        lockdown.shield.applicationCategories = .all(except: [own])
+        var exempt: Set<ApplicationToken> = [own]
+        for bundleID in NetlockShared.exemptBundleIDs {
+            if let token = Application(bundleIdentifier: bundleID).token {
+                exempt.insert(token)
+            }
+        }
+        lockdown.shield.applicationCategories = .all(except: exempt)
         lockdown.shield.applications = nil
     }
 
