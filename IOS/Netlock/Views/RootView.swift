@@ -18,14 +18,36 @@ struct RootView: View {
 
     var body: some View {
         tabs
+        .overlay {
+            // Either the access every lock depends on is gone, or protection was
+            // set up and the filter VPN has stopped: both leave the tabs with
+            // nothing truthful to show.
+            if model.isScreenTimeRevoked {
+                ScreenTimeRequiredView()
+                    .transition(.opacity)
+            } else if model.isProtectionDown {
+                ProtectionDownView()
+                    .transition(.opacity)
+            }
+        }
+        .animation(
+            .smooth(duration: 0.3),
+            value: model.isProtectionDown || model.isScreenTimeRevoked
+        )
         .task {
             await model.refresh()
+            // Windows for the DeviceActivity monitor: iOS re-applies the VPN
+            // shields at each boundary even when the app is closed.
+            ActivitySchedule.start()
             if !didCompleteOnboarding {
                 showOnboarding = true
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
+            guard phase == .active else {
+                if phase == .background { BackgroundRefresh.schedule() }
+                return
+            }
             Task { await model.refresh() }
         }
         .fullScreenCover(isPresented: $showOnboarding) {
@@ -73,8 +95,8 @@ struct RootView: View {
                 .tag(AppTab.screenTime)
             DNSView()
                 .tabItem {
-                    Image(systemName: "network")
-                        .accessibilityLabel("DNS")
+                    Image(systemName: "lock.shield.fill")
+                        .accessibilityLabel("VPN")
                 }
                 .tag(AppTab.dns)
             SafariView()

@@ -1,6 +1,7 @@
 import FamilyControls
 import Foundation
 import ManagedSettings
+import NetworkExtension
 import Observation
 
 /// Single source of truth for the protection layers. Every value shown in the
@@ -16,22 +17,31 @@ final class ProtectionModel {
         static let blockedBrowserIDs = "blockedBrowserBundleIDs"
         static let blockedVPNIDs = "blockedVPNBundleIDs"
         static let hadAuthorization = "hadScreenTimeAuthorization"
+        static let filterVPN = "filterVPNWanted"
+        static let tamperLog = "tamperLog"
+        static let denyRemoval = "denyAppRemovalWanted"
+        static let denyInstalls = "denyAppInstallsWanted"
     }
 
     private let shields = ShieldController()
+    private let tunnel = FilterVPNController.shared
     private let defaults = UserDefaults.standard
 
     var authorizationStatus: AuthorizationStatus = AuthorizationCenter.shared.authorizationStatus
     let dnsProvider = DoHProvider.standard
     var dnsInstalled = false
     var dnsEnabled = false
+    var tunnelConnecting = false
     var safariEnabled: Bool?
     var adultFilterOn = false
     var appsShielded = false
     var browsersShielded = false
     var vpnShielded = false
     var vpnConnected = false
+    var lockdownOn = false
+    var tamperLog: [TamperEvent] = []
     var appRemovalBlocked = false
+    var appInstallsBlocked = false
     var detectedBrowsers: [DetectedApp] = []
     var detectedVPNs: [DetectedApp] = []
     var blockedBrowserIDs: Set<String>
@@ -47,6 +57,20 @@ final class ProtectionModel {
     /// Re-reads the Screen Time status when Family Controls answers
     /// `.notDetermined` while it reconnects at launch.
     @ObservationIgnored private var authorizationRecheck: Task<Void, Never>?
+    /// One warning per launch is enough when a VPN app's bundle identifier is stale.
+    @ObservationIgnored private var warnedUnresolvedVPNs = false
+    /// One warning per launch is enough when the tunnel refuses to start.
+    @ObservationIgnored private var warnedTunnelFailure = false
+    /// One warning per launch is enough when another VPN replaces the tunnel.
+    @ObservationIgnored private var warnedTunnelTakeover = false
+    /// Backoff for reconnect attempts; reset as soon as the tunnel is back.
+    @ObservationIgnored private var recoveryAttempt = 0
+    @ObservationIgnored private var recoveryTask: Task<Void, Never>?
+    @ObservationIgnored private var tunnelWatch: Task<Void, Never>?
+    /// When the filter tunnel was first seen down, so the lockdown waits out a
+    /// reconnect instead of flickering on every launch.
+    @ObservationIgnored private var tunnelDownSince: Date?
+    @ObservationIgnored private var tunnelHeartbeat: Task<Void, Never>?
     var isWorking = false
     var isRefreshing = false
     var lastRefresh: Date?
@@ -61,7 +85,7 @@ final class ProtectionModel {
         )
         browserSelection = Self.decodeSelection(defaults.data(forKey: Key.browsers))
         vpnSelection = Self.decodeSelection(defaults.data(forKey: Key.vpn))
-        let found = AppDetector.installed()
+        let found = AppDetector.probedInstalled()
         detectedBrowsers = found.filter { $0.kind == .browser }
         detectedVPNs = found.filter { $0.kind == .vpn }
     }
@@ -70,26 +94,72 @@ final class ProtectionModel {
 
     var isAuthorized: Bool { authorizationStatus == .approved }
 
+    /// Screen Time access was working and has been turned off in Settings. Every
+    /// system lock Netlock applies lives behind that access, so this is the one
+    /// state where nothing can be enforced at all.
+    var isScreenTimeRevoked: Bool {
+        !isAuthorized && defaults.bool(forKey: Key.hadAuthorization)
+    }
+
+    /// Deletion protection is on unless a parent turned it off with the PIN:
+    /// an absent preference means yes, which is what "on by default" needs.
+    var denyRemovalWanted: Bool {
+        defaults.object(forKey: Key.denyRemoval) as? Bool ?? true
+    }
+
+    var denyInstallsWanted: Bool {
+        defaults.object(forKey: Key.denyInstalls) as? Bool ?? true
+    }
+
+    /// Setup is finished and filtering is not happening. From that point the
+    /// phone is locked down until the filter tunnel is actually connected.
+    ///
+    /// `tunnelConnecting` deliberately does not make this false: the reconnect
+    /// that follows a takeover is the moment the lock matters most, and it used
+    /// to be exactly what lifted it.
+    var isProtectionDown: Bool {
+        guard defaults.bool(forKey: "didCompleteOnboarding"),
+              defaults.bool(forKey: Key.filterVPN)
+        else { return false }
+        // Another VPN holds the tunnel slot: filtering is gone right now, no
+        // grace period needed.
+        if vpnConnected { return true }
+        guard !dnsEnabled, !tunnelConnecting else { return false }
+        // The configuration itself was taken away.
+        if !dnsInstalled { return true }
+        guard let tunnelDownSince else { return false }
+        // A few seconds of grace so the ordinary reconnect does not flicker the
+        // whole phone into lockdown.
+        return Date.now.timeIntervalSince(tunnelDownSince) >= 5
+    }
+
+    /// The VPN layer is only covered when no VPN app is on the device at all.
+    /// Shielding one is a stopgap: its configuration still exists and can be
+    /// switched back on, so the honest answer is removal.
+    var isVPNLayerActive: Bool {
+        isAuthorized && detectedVPNs.isEmpty
+    }
+
     /// 0–100, weighted by how much each layer actually covers.
     var score: Int {
         var value = 0
         if isAuthorized && adultFilterOn { value += 30 }
-        if dnsEnabled && !vpnConnected { value += 20 }
+        if dnsEnabled { value += 20 }
         if safariEnabled == true { value += 20 }
         if appsShielded { value += 10 }
         if browsersShielded { value += 10 }
-        if vpnShielded { value += 10 }
+        if isVPNLayerActive { value += 10 }
         return value
     }
 
     var activeLayers: Int {
         var count = 0
         if isAuthorized && adultFilterOn { count += 1 }
-        if dnsEnabled && !vpnConnected { count += 1 }
+        if dnsEnabled { count += 1 }
         if safariEnabled == true { count += 1 }
         if appsShielded { count += 1 }
         if browsersShielded { count += 1 }
-        if vpnShielded { count += 1 }
+        if isVPNLayerActive { count += 1 }
         return count
     }
 
@@ -103,9 +173,10 @@ final class ProtectionModel {
         }
     }
 
-    /// A connected VPN resolves through its own servers, so encrypted DNS stops
-    /// filtering even though the configuration is still installed and on.
-    var isDNSBypassed: Bool { dnsEnabled && vpnConnected }
+    /// Another VPN is running. Lookups leave through it and never reach the
+    /// filter, and Netlock's own tunnel reports itself disconnected at the same
+    /// time, so this is the one case where the DNS layer is bypassed.
+    var isDNSBypassed: Bool { vpnConnected }
 
     var lockedAppsCount: Int {
         appSelection.applicationTokens.count + appSelection.categoryTokens.count
@@ -113,18 +184,12 @@ final class ProtectionModel {
     var blockedBrowsersCount: Int {
         browserSelection.applicationTokens.count + browserSelection.categoryTokens.count
     }
-    var vpnAppsCount: Int {
-        vpnSelection.applicationTokens.count + vpnSelection.categoryTokens.count
-    }
+    var vpnAppsCount: Int { detectedVPNs.count }
 
     /// Detected browsers that are not shielded yet. This is the checklist the
     /// parent has to clear before "Only Safari" means anything.
     var unblockedBrowsers: [DetectedApp] {
         detectedBrowsers.filter { !isBlocked($0) }
-    }
-
-    var unblockedVPNs: [DetectedApp] {
-        detectedVPNs.filter { !isVPNBlocked($0) }
     }
 
     func isBlocked(_ app: DetectedApp) -> Bool {
@@ -172,26 +237,6 @@ final class ProtectionModel {
         }
     }
 
-    func blockDetectedVPNs() {
-        let apps = detectedVPNs
-        guard !apps.isEmpty else { return }
-        var selection = vpnSelection
-        var unresolved: [String] = []
-        for app in apps {
-            blockedVPNIDs.insert(app.bundleID)
-            if let token = AppDetector.token(for: app) {
-                selection.applicationTokens.insert(token)
-            } else {
-                unresolved.append(app.name)
-        }
-        }
-        defaults.set(Array(blockedVPNIDs), forKey: Key.blockedVPNIDs)
-        saveVPNSelection(selection)
-        if !unresolved.isEmpty {
-            message = "iOS gave no Screen Time token for \(unresolved.joined(separator: ", ")). Pick those in the VPN picker instead."
-        }
-    }
-
     // MARK: - Refresh
 
     func reload() async {
@@ -206,24 +251,70 @@ final class ProtectionModel {
         appsShielded = shields.areAppsShielded
         browsersShielded = shields.areBrowsersShielded
         vpnShielded = shields.areVPNShielded
-        vpnConnected = VPNMonitor.isConnected()
-        let found = AppDetector.installed()
+        let found = await AppDetector.installed()
         detectedBrowsers = found.filter { $0.kind == .browser }
         detectedVPNs = found.filter { $0.kind == .vpn }
         appRemovalBlocked = shields.isAppRemovalBlocked
+        appInstallsBlocked = shields.isAppInstallsBlocked
         pinSet = PINStore.shared.isSet
+        enforceAppRemovalBlocked()
+        enforceAppInstallsBlocked()
         await refreshDNS()
+        // Netlock's tunnel *is* the DNS layer, so a tunnel only counts as a
+        // bypass when it isn't the one Netlock is running.
+        vpnConnected = VPNMonitor.isConnected() && !dnsEnabled && !tunnelConnecting
         safariEnabled = await SafariBlockerController.isEnabled()
         lastRefresh = .now
 
         trackAuthorization()
         syncVPNShields()
+        startTunnelWatchdog()
+        startTunnelHeartbeat()
+        resumeFilterVPNIfNeeded()
     }
 
     private func refreshDNS() async {
-        let snapshot = await DNSController.shared.snapshot()
+        let snapshot = await tunnel.snapshot()
         dnsInstalled = snapshot.installed
         dnsEnabled = snapshot.enabled
+        tunnelConnecting = snapshot.connecting
+        // Read the takeover here, before the lockdown is decided: a foreign
+        // tunnel has to lock the phone in this same pass, not one refresh later.
+        vpnConnected = VPNMonitor.isConnected()
+            && !snapshot.enabled
+            && !snapshot.connecting
+
+        if snapshot.enabled || !defaults.bool(forKey: Key.filterVPN) {
+            tunnelDownSince = nil
+        } else if !snapshot.connecting, tunnelDownSince == nil {
+            tunnelDownSince = .now
+        }
+
+        // The on-demand rule is what brings the tunnel back after a reboot or a
+        // network change. Nothing in the app can stop another VPN taking the
+        // slot, so the rule is re-armed whenever it goes missing.
+        if snapshot.installed, !snapshot.onDemand, defaults.bool(forKey: Key.filterVPN) {
+            await tunnel.rearmOnDemand()
+        }
+        updateLockdown()
+    }
+
+    /// While protection is set up and the filter VPN is down, the system shields
+    /// every other app on the phone. It is cleared the moment the tunnel is back,
+    /// or when the parent turns protection off with the PIN — the lock is
+    /// applied by Screen Time, not by this process, so quitting the app does not
+    /// lift it.
+    private func updateLockdown() {
+        if isProtectionDown {
+            if !shields.isLockdownOn { shields.applyLockdown() }
+        } else if dnsEnabled, shields.isLockdownOn {
+            // Only a connected filter tunnel lifts the lock. Anything else — a
+            // reconnect, a launch that has not read the tunnel yet, a revoked
+            // configuration — leaves it in place, so force-quitting the app is
+            // not a way out.
+            shields.clearLockdown()
+        }
+        lockdownOn = shields.isLockdownOn
     }
 
     func dismissMessage() {
@@ -270,6 +361,7 @@ final class ProtectionModel {
         } else if authorizationStatus == .denied,
                   defaults.bool(forKey: Key.hadAuthorization) {
             defaults.set(false, forKey: Key.hadAuthorization)
+            recordTamper("Screen Time access was turned off in Settings.")
             message = "Screen Time access was turned off in Settings. Turn it back on to keep protection active."
         }
     }
@@ -283,6 +375,12 @@ final class ProtectionModel {
         authorizationStatus = shields.authorizationStatus
         if isAuthorized {
             defaults.set(true, forKey: Key.hadAuthorization)
+            // VPN apps are blocked, Netlock protects itself from deletion and
+            // stops new installs without being asked, so apply all three as soon
+            // as access lands.
+            enforceAppRemovalBlocked()
+            enforceAppInstallsBlocked()
+            syncVPNShields()
         }
     }
 
@@ -354,57 +452,240 @@ final class ProtectionModel {
         }
     }
 
-    func saveVPNSelection(_ selection: FamilyActivitySelection) {
-        vpnSelection = selection
-        defaults.set(try? PropertyListEncoder().encode(selection), forKey: Key.vpn)
-        syncVPNShields()
-    }
-
     func setAppRemovalBlocked(_ blocked: Bool) async {
         await perform {
             guard self.isAuthorized else { throw LayerError.notAuthorized }
             self.shields.setAppRemovalBlocked(blocked)
         }
+        defaults.set(blocked, forKey: Key.denyRemoval)
         appRemovalBlocked = shields.isAppRemovalBlocked
+    }
+
+    /// Netlock protects itself the moment it has Screen Time access, without
+    /// waiting to be asked. Turning it off is a PIN decision, so it stays off
+    /// only when a parent chose that.
+    private func enforceAppRemovalBlocked() {
+        guard isAuthorized else { return }
+        if denyRemovalWanted, !shields.isAppRemovalBlocked {
+            shields.setAppRemovalBlocked(true)
+        } else if !denyRemovalWanted, shields.isAppRemovalBlocked {
+            shields.setAppRemovalBlocked(false)
+        }
+        appRemovalBlocked = shields.isAppRemovalBlocked
+    }
+
+    func setAppInstallsBlocked(_ blocked: Bool) async {
+        await perform {
+            guard self.isAuthorized else { throw LayerError.notAuthorized }
+            self.shields.setAppInstallsBlocked(blocked)
+        }
+        defaults.set(blocked, forKey: Key.denyInstalls)
+        appInstallsBlocked = shields.isAppInstallsBlocked
+    }
+
+    private func enforceAppInstallsBlocked() {
+        guard isAuthorized else { return }
+        if denyInstallsWanted, !shields.isAppInstallsBlocked {
+            shields.setAppInstallsBlocked(true)
+        } else if !denyInstallsWanted, shields.isAppInstallsBlocked {
+            shields.setAppInstallsBlocked(false)
+        }
+        appInstallsBlocked = shields.isAppInstallsBlocked
     }
 
     // MARK: - VPN guard
 
-    /// A VPN can take over DNS, so selected VPN apps stay blocked for as long as
-    /// Netlock holds Screen Time access. They are released when the selection is
-    /// emptied or access is revoked, so a stale shield can never be left behind.
+    /// A VPN can take over DNS, so VPN apps are never optional: every app Netlock
+    /// can find is shielded for as long as it holds Screen Time access, and a newly
+    /// installed one is picked up on the next refresh. They are released when
+    /// access is revoked, so a stale shield can never be left behind.
     private func syncVPNShields() {
-        let hasSelection = !vpnSelection.applicationTokens.isEmpty
+        guard isAuthorized else {
+            blockedVPNIDs = []
+            defaults.removeObject(forKey: Key.blockedVPNIDs)
+            if shields.areVPNShielded { shields.clearVPN() }
+            vpnShielded = shields.areVPNShielded
+            return
+        }
+
+        // Only apps the system hands a token for can be shielded. A stale bundle
+        // identifier still detects the app, so name it instead of failing silently.
+        var resolved: Set<String> = []
+        var detectedTokens: Set<ApplicationToken> = []
+        var unresolved: [String] = []
+        for app in detectedVPNs {
+            if let token = AppDetector.token(for: app) {
+                resolved.insert(app.bundleID)
+                detectedTokens.insert(token)
+            } else {
+                unresolved.append(app.name)
+            }
+        }
+        blockedVPNIDs = resolved
+        defaults.set(Array(resolved), forKey: Key.blockedVPNIDs)
+
+        // Tokens saved by the old picker are still applied: they may cover a VPN
+        // app that is not in the catalogue.
+        let hasLegacySelection = !vpnSelection.applicationTokens.isEmpty
             || !vpnSelection.categoryTokens.isEmpty
 
-        if isAuthorized && (hasSelection || !blockedVPNIDs.isEmpty) {
-            shields.applyVPN(vpnSelection, bundleIDs: blockedVPNIDs)
-        } else if shields.areVPNShielded {
-            shields.clearVPN()
+        if resolved.isEmpty && detectedTokens.isEmpty && !hasLegacySelection {
+            if shields.areVPNShielded { shields.clearVPN() }
+        } else {
+            shields.applyVPN(vpnSelection, bundleIDs: resolved, tokens: detectedTokens)
         }
         vpnShielded = shields.areVPNShielded
+
+        if !unresolved.isEmpty, !warnedUnresolvedVPNs {
+            warnedUnresolvedVPNs = true
+            message = "iOS gave no Screen Time token for \(unresolved.joined(separator: ", ")), so those VPN apps can't be blocked. Update Netlock to try again."
+        }
     }
 
     // MARK: - DNS
 
+    /// Turns the filter VPN on. It is the DNS layer: every app's lookups go
+    /// through Netlock's tunnel, and iOS allows no second VPN beside it.
     func installDNS() async {
-        guard isAuthorized else {
-            message = "Allow Screen Time access before turning on DNS protection."
-            return
+        isWorking = true
+        do {
+            try await tunnel.enable(dnsProvider, domains: blockedDomains)
+            defaults.set(true, forKey: Key.filterVPN)
+        } catch {
+            message = error.localizedDescription
         }
-        await perform {
-            try await DNSController.shared.install(self.dnsProvider)
-        }
+        isWorking = false
         await refreshDNS()
-        syncVPNShields()
+        vpnConnected = VPNMonitor.isConnected() && !dnsEnabled && !tunnelConnecting
     }
 
     func removeDNS() async {
-        await perform {
-            try await DNSController.shared.remove()
+        defaults.set(false, forKey: Key.filterVPN)
+        tunnelDownSince = nil
+        isWorking = true
+        do {
+            try await tunnel.remove()
+        } catch {
+            message = error.localizedDescription
         }
+        isWorking = false
         await refreshDNS()
-        syncVPNShields()
+        vpnConnected = VPNMonitor.isConnected() && !dnsEnabled && !tunnelConnecting
+        // A PIN-approved shutdown is the one case where the lock comes off
+        // without the tunnel being back.
+        shields.clearLockdown()
+        lockdownOn = shields.isLockdownOn
+    }
+
+    /// Backs the switch on the VPN screen, which doubles as the DNS layer.
+    func setFilterVPN(_ enabled: Bool) async {
+        if enabled {
+            await installDNS()
+        } else {
+            await removeDNS()
+        }
+    }
+
+    /// Watches the VPN status the system reports. Another VPN app can take the
+    /// tunnel's slot at any moment — iOS gives an app no way to forbid that —
+    /// so the answer is to listen and ask for the slot straight back.
+    private func startTunnelWatchdog() {
+        guard tunnelWatch == nil else { return }
+        tunnelWatch = Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: .NEVPNStatusDidChange) {
+                guard let self, !Task.isCancelled else { return }
+                await self.refreshDNS()
+                self.vpnConnected = VPNMonitor.isConnected()
+                    && !self.dnsEnabled
+                    && !self.tunnelConnecting
+                self.reportTakeoverIfNeeded()
+                self.recoverFilterVPN()
+            }
+        }
+    }
+
+    /// Status notifications cover a normal takeover, but not every way the
+    /// tunnel can be pushed aside (a profile installed over ours, or another
+    /// VPN reasserting its own connection in a loop). This heartbeat reads the
+    /// real status every 20 seconds while the app runs, so the gap is never
+    /// more than one beat.
+    private func startTunnelHeartbeat() {
+        guard tunnelHeartbeat == nil else { return }
+        tunnelHeartbeat = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(20))
+                guard let self, !Task.isCancelled else { return }
+                await self.refreshDNS()
+                self.vpnConnected = VPNMonitor.isConnected()
+                    && !self.dnsEnabled
+                    && !self.tunnelConnecting
+                self.reportTakeoverIfNeeded()
+                self.recoverFilterVPN()
+            }
+        }
+    }
+
+    private func reportTakeoverIfNeeded() {
+        guard defaults.bool(forKey: Key.filterVPN),
+              !dnsEnabled,
+              !tunnelConnecting,
+              vpnConnected,
+              !warnedTunnelTakeover
+        else { return }
+        warnedTunnelTakeover = true
+        recordTamper("Another VPN replaced the filter VPN.")
+        message = "Another VPN replaced Netlock and took DNS with it. Netlock is asking iOS for the connection back — accept the prompt to keep filtering."
+    }
+
+    /// Spaced out so a tunnel the system keeps refusing is not started in a
+    /// loop; the first attempt is immediate, because a takeover should be
+    /// answered at once.
+    private static let recoveryDelays: [TimeInterval] = [0, 3, 10, 30, 120, 300]
+
+    private func resumeFilterVPNIfNeeded() {
+        recoverFilterVPN()
+    }
+
+    private var shouldRecoverFilterVPN: Bool {
+        defaults.bool(forKey: Key.filterVPN)
+            && dnsInstalled
+            && !dnsEnabled
+            && !tunnelConnecting
+            && !isWorking
+    }
+
+    private func recoverFilterVPN() {
+        guard shouldRecoverFilterVPN, recoveryTask == nil else { return }
+        let delay = Self.recoveryDelays[min(recoveryAttempt, Self.recoveryDelays.count - 1)]
+        recoveryAttempt += 1
+
+        recoveryTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.recoveryTask = nil }
+
+            if delay > 0 {
+                try? await Task.sleep(for: .seconds(delay))
+            }
+            guard self.shouldRecoverFilterVPN else { return }
+
+            do {
+                try await self.tunnel.start()
+            } catch {
+                if !self.warnedTunnelFailure {
+                    self.warnedTunnelFailure = true
+                    self.message = error.localizedDescription
+                }
+            }
+
+            await self.refreshDNS()
+            self.vpnConnected = VPNMonitor.isConnected()
+                && !self.dnsEnabled
+                && !self.tunnelConnecting
+            if self.dnsEnabled {
+                self.recoveryAttempt = 0
+                self.warnedTunnelTakeover = false
+            }
+        }
     }
 
     // MARK: - Safari
@@ -437,6 +718,7 @@ final class ProtectionModel {
         if adultFilterOn {
             shields.applyAdultFilter(blocked: blockedDomains, allowed: [])
         }
+        syncTunnelDomains()
     }
 
     func removeBlockedDomain(_ domain: String) {
@@ -445,6 +727,7 @@ final class ProtectionModel {
         if adultFilterOn {
             shields.applyAdultFilter(blocked: blockedDomains, allowed: [])
         }
+        syncTunnelDomains()
     }
 
     func removeBlockedDomains(at offsets: IndexSet) {
@@ -455,6 +738,15 @@ final class ProtectionModel {
         if adultFilterOn {
             shields.applyAdultFilter(blocked: blockedDomains, allowed: [])
         }
+        syncTunnelDomains()
+    }
+
+    /// Extra sites live in the tunnel's configuration too, so they are refused
+    /// for every app and not just in Safari.
+    private func syncTunnelDomains() {
+        guard dnsInstalled else { return }
+        let domains = blockedDomains
+        Task { try? await tunnel.updateDomains(domains) }
     }
 
     // MARK: - Helpers
@@ -478,6 +770,29 @@ final class ProtectionModel {
             return FamilyActivitySelection()
         }
         return selection
+    }
+
+    // MARK: - Tamper log
+
+    struct TamperEvent: Identifiable, Hashable, Codable {
+        let id: UUID
+        let date: Date
+        let detail: String
+    }
+
+    /// Kept on the device only, newest first, so a parent can see that someone
+    /// tried to take the filter off rather than having to take it on faith.
+    private func recordTamper(_ detail: String) {
+        tamperLog.insert(TamperEvent(id: UUID(), date: .now, detail: detail), at: 0)
+        if tamperLog.count > 20 {
+            tamperLog.removeLast(tamperLog.count - 20)
+        }
+        defaults.set(try? JSONEncoder().encode(tamperLog), forKey: Key.tamperLog)
+    }
+
+    func clearTamperLog() {
+        tamperLog = []
+        defaults.removeObject(forKey: Key.tamperLog)
     }
 
     enum LayerError: Error {

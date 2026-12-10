@@ -1,12 +1,12 @@
 # Netlock
 
-On-device protection for iPhone: Screen Time adult filtering, encrypted DNS, and a
+On-device protection for iPhone: a DNS-filtering VPN, Screen Time adult filtering, and a
 Safari content blocker. No account, no backend, no analytics.
 
 ## Requirements
 
 - Xcode 27+, iOS 18+ deployment target
-- A paid Apple Developer team for device builds (the app needs two capabilities)
+- A paid Apple Developer team for device builds (the app needs three capabilities)
 - For the Screen Time layer: an iCloud account (`.individual`) or a child in an iCloud
   family (`.child`)
 
@@ -14,14 +14,22 @@ Safari content blocker. No account, no backend, no analytics.
 
 1. Open `IOS/Netlock.xcodeproj`, select the **Netlock** target → Signing & Capabilities,
    choose your team, and change the bundle identifier from `com.joshc.Netlock` to your own.
-   Do the same for **NetlockSafari** (`com.joshc.Netlock.SafariBlocker`), keeping the
-   extension's identifier prefixed by the app's.
-2. In the developer portal, enable these on both App IDs:
-   - **Family Controls** (`com.apple.developer.family-controls`)
-   - **Network Extensions → DNS Settings** (`dns-settings`)
+   Do the same for **NetlockSafari** (`com.joshc.Netlock.SafariBlocker`),
+   **NetlockVPN** (`com.joshc.Netlock.VPN`) and **NetlockActivity**
+   (`com.joshc.Netlock.Activity`), keeping every identifier prefixed by the app's.
+2. In the developer portal, enable these on the App IDs:
+   - **Family Controls** (`com.apple.developer.family-controls`) — Netlock, NetlockVPN and
+     NetlockActivity
+   - **Family Controls App and Website Usage**
+     (`com.apple.developer.family-controls.app-and-website-usage`) — Netlock; needed for the
+     installed-app list, without it app detection falls back to URL schemes
+   - **Network Extensions → Packet Tunnel** (`packet-tunnel-provider`) — Netlock and
+     NetlockVPN
    Family Controls works for development immediately; App Store distribution needs a
-   separate entitlement request from Apple.
-3. Run on a device. The simulator cannot authorize Screen Time or install DNS settings.
+   separate entitlement request from Apple, and the Network Extension entitlement is
+   reviewed when you submit.
+3. Run on a device. The simulator cannot authorize Screen Time, and a packet tunnel is not
+   useful there.
 
 If you change the bundle identifiers, update `SafariBlockerController.identifier` in
 `IOS/Netlock/Services/SafariBlockerController.swift` to match the extension.
@@ -46,23 +54,86 @@ only cached in the workspace's `xcuserstate`, never in the project file.
 |---|---|---|
 | Protection | Status | Reads every layer back from the system and scores it |
 | Screen Time | App locks, browser locks, VPN locks, app removal | `ManagedSettings` shields |
-| DNS | Encrypted DNS | `NEDNSSettingsManager` → Cloudflare for Families (needs Screen Time access) |
+| VPN | Filter VPN | `NEPacketTunnelProvider` that answers DNS itself, resolves the rest over DoH |
 | Safari | Content blocker, adult web filter | Bundled rule list in a Safari extension, plus the `ManagedSettings` web filter |
 
 The Screen Time tab lists the browsers and VPN apps it can find on the iPhone (Chrome,
 Firefox, Edge, Brave, DuckDuckGo and the rest of `AppDetector.browsers`, plus NordVPN,
 ExpressVPN, WireGuard and the rest of `AppDetector.vpns`) and refuses to report "Only
-Safari" as complete until each browser is blocked. **Block all** shields the whole list in
+Safari" as complete until each browser is blocked. **Block all** shields every browser in
 one step. The detected bundle IDs are stored beside the system picker's selection, because
 tokens read back out of a stored `FamilyActivitySelection` don't compare equal to freshly
 made ones — which is why the old button appeared to do nothing.
 
+VPN apps have no picker and no switch, and shielding one is not enough: a shielded app keeps
+its VPN configuration and can be switched back on. Every VPN app Netlock finds is shielded
+immediately as a stopgap, and it has to be **removed** before setup can finish — the VPN tab
+lists each one, and the wizard will not continue while any remain. A VPN app installed after
+setup drops the score and re-opens that step on the next refresh.
+
+Detection has two sources. On iOS 26.4 and later,
+`FamilyActivityData.installedApplications` returns the apps actually installed, so anything
+with "VPN", WireGuard, Tailscale, Psiphon, Mullvad, Lantern, Outline, Shadowsocks, V2Ray or
+ZeroTier in its name is caught even when it is not in the catalogue. That call needs the
+*Family Controls App and Website Usage* entitlement and `.approvedWithDataAccess`; without
+them it fails and the app falls back silently. On older releases, and for the named vendors,
+`AppDetector` probes the URL schemes declared under `LSApplicationQueriesSchemes`.
+
+A background refresh (`BGAppRefreshTask`, `com.joshc.Netlock.refresh`) re-runs the whole
+check — VPN shields, the tunnel's on-demand rule and the VPN-app scan — while the app is
+closed, next to the 20-second heartbeat that runs while it is open.
+
 The Protection tab has a reload button (and pull to refresh); nothing is cached, so it
 always shows the state the system reports.
 
-The DNS resolver is fixed to Cloudflare for Families (`DoHProvider.standard`). There is no
-picker: a filtered resolver that could be swapped for an unfiltered one would quietly undo
-the layer, so the app always installs the same one.
+## The filter VPN
+
+The VPN tab is the DNS layer, and it works the way Techloq does on iOS: Netlock installs
+its own packet tunnel (`IOS/NetlockVPN`) instead of pointing the system at somebody else's
+resolver.
+
+- The tunnel routes **only** the DNS server's address (`198.18.0.0/24`) into itself, so
+  everything else keeps its normal path and filtering costs no throughput.
+- Blocked names are answered by the extension itself with `NXDOMAIN` — no request leaves
+  the iPhone for them. The list is `IOS/NetlockVPN/blocklist.txt`, plus the sites the
+  parent adds.
+- Everything else is resolved over **DoH** to Cloudflare for Families
+  (`DoHProvider.standard`), with a plain-DNS retry to the same resolver if HTTPS fails.
+  The resolver filters as well, so the bundled list can stay a size that fits in memory.
+- The extension answers the resolver's own hostname locally, so bootstrapping encrypted
+  DNS can never loop back into the tunnel.
+
+The tunnel is installed **on-demand**, which is what keeps another VPN from taking DNS
+back: iOS allows one active VPN at a time. When another VPN does take the slot, Netlock
+reports the layer as bypassed and reconnects its own tunnel on the next refresh.
+
+**Screen Time is the root of everything.** Every lock — the dead-man switch, app locks, browser
+blocking, VPN-app shields, denial of removal — is applied through Screen Time, so revoking
+access in Settings switches all of it off and there is no API an app can use to stop that.
+Netlock makes it visible instead: a tamper-log entry is written, and the app replaces its
+tabs with a "Screen Time access is off" screen offering only *Restore Screen Time Access*.
+What actually prevents it is the **Screen Time passcode**, which only a parent can set —
+Settings → Screen Time → Lock Screen Time Settings.
+
+**Dead-man switch.** Once setup is finished, a missing tunnel locks the phone. The lock is
+armed from two places, because a takeover usually happens with Netlock closed: the app arms
+it on refresh, and `PacketTunnelProvider.stopTunnel` arms it inside the VPN extension, which
+is the code iOS is running at the moment another VPN claims the one VPN slot. It is lifted
+only when the filter tunnel is verifiably connected — from the app, or from the extension's
+`startTunnel` — never merely because a reconnect started, so force-quitting the app is not a
+way out. The text below describes the screen the parent sees. every app
+category is shielded (Netlock itself exempt) until filtering is back, and the app shows a
+single "Protection is off" screen with *Reconnect Filter VPN* and a PIN-gated way out. The
+lock is applied by Screen Time, so quitting or deleting the app does not lift it; the PIN is
+the only in-app way to clear it. Each takeover is also written to a tamper log on the VPN
+tab.
+
+**Scheduled reinforcement.** `NetlockActivity` is a DeviceActivity monitor extension. The
+app registers twelve two-hour windows a day, and iOS wakes the extension at each boundary
+to put the VPN-app shields back — no app launch, no background refresh needed.
+
+The resolver is fixed. There is no picker: a filtered resolver that could be swapped for an
+unfiltered one would quietly undo the layer, so the app always uses the same one.
 
 ## First launch setup
 
@@ -74,13 +145,14 @@ Again**). The order matters:
    toggle stuck until access is revoked and granted again.
 2. **Screen Time access.**
 3. **Adult content filter** — switched on automatically when the step opens.
-4. **Encrypted DNS** — requires Screen Time access, enforced in the app and the UI.
+4. **Filter VPN** — Netlock installs its tunnel and iOS asks for VPN permission once.
 5. **Chrome and other browsers** — the wizard will not continue until at least one browser
    is selected and **Only Safari** is on.
-6. **VPN apps** — selected apps are blocked automatically whenever Screen Time access is
-   granted, and released if the selection is emptied or access is revoked.
-7. **Apps to lock.**
-8. **Parent PIN**, plus a link for setting the separate Screen Time passcode.
+6. **Apps to lock.**
+7. **Parent PIN**, plus a link for setting the separate Screen Time passcode.
+
+VPN apps are not a setup step: they are shielded automatically as soon as Screen Time access
+is granted.
 
 ## Parent PIN
 
@@ -91,7 +163,7 @@ the keychain, and five wrong attempts lock entry for a minute. Once set, it is r
 - unlock apps, or change which apps are locked
 - allow other browsers, or change which browsers are blocked
 - allow Netlock to be deleted
-- remove the DNS profile
+- remove the filter VPN
 - change or turn off the PIN itself
 
 Turning protection **on** never asks for the PIN.
@@ -102,18 +174,18 @@ iOS has no supported deep link into Settings, and the private `prefs:root=` rout
 resolve reliably from a third-party app, so opening one fell through to
 `openSettingsURLString` and landed on Netlock's own page — close enough to look like a bug.
 Each destination lists its routes in order (`Services/SystemSettings.swift`) and stops at the
-first one that opens. DNS and VPN deliberately use the `prefs:root=General&path=…` spellings
+first one that opens. VPN deliberately uses the `prefs:root=General&path=…` spellings
 for the device-management panes, because the `settings-navigation:` identifiers for those
 panes are guesses that land on the wrong screen; the `settings-navigation:` General root is
 only the last resort. If none open, the row does nothing — the path below stays on screen to
 follow by hand:
 
-- **DNS:** Settings → General → VPN & Device Management → DNS
 - **VPN:** Settings → General → VPN & Device Management → VPN
 - **Screen Time passcode:** Settings → Screen Time → Lock Screen Time Settings
-- **Install restrictions:** Settings → Screen Time → Content & Privacy Restrictions →
-  iTunes & App Store Purchases → Installing Apps → Don't Allow
-- **Safari extension:** Settings → Apps → Safari → Extensions → Netlock
+
+Deletion and install restrictions are no longer pointed at in Settings: Netlock applies
+`denyAppRemoval` and `denyAppInstallation` itself, so both live as switches on the Screen
+Time tab under *This app*.
 
 The one exception is Safari extensions: on iOS 26.2+ Apple's
 `SFSafariSettings.openExtensionsSettings(forIdentifiers:)` opens the pane directly, so the
@@ -125,9 +197,15 @@ Safari tab keeps a button there and shows the path on older releases.
 python3 Scripts/make_blocklist.py
 ```
 
-This pulls the StevenBlack porn list and the phishing.army feed, caps them at 100k / 40k
-domains, groups 40 domains per rule (3,500 rules, ~3.4 MB), and rewrites
-`IOS/NetlockSafari/blockerList.json`. Rebuild the app to pick it up.
+This pulls the StevenBlack porn list and the phishing.army feed and writes two files:
+
+- `IOS/NetlockSafari/blockerList.json` — every domain, grouped 40 per rule (3,500 rules,
+  ~3.4 MB), for the Safari extension.
+- `IOS/NetlockVPN/blocklist.txt` — a smaller plain list (60k adult + 25k threat domains,
+  picked by hash so the slice isn't the start of the alphabet, plus VPN vendors' sites,
+  ~1.7 MB) that the tunnel holds in memory and answers itself.
+
+Rebuild the app to pick either one up.
 
 Safari limits a blocker to ~150,000 rules and silently drops rules it cannot compile, so
 the generator stays well under that. Feeds are cached in `Scripts/lists/` and are not
@@ -149,9 +227,10 @@ opaque, no alpha). Colours live at the bottom of the script.
   reserves content filters for supervised devices. On a child's device with Screen Time
   authorization, this app can enforce much more.
 - **Apps cannot be made undeletable.** Screen Time shields stop a selected app from opening,
-  but iOS only lets an app protect *itself* from removal (`denyAppRemoval`), which is the
-  "Prevent Netlock from being deleted" switch. No App Store app can mark Chrome or any
-  other third-party app as non-removable.
+  but iOS only lets an app protect *itself* from removal (`denyAppRemoval`). Netlock applies
+  that to itself automatically the moment Screen Time access is granted — no switch to find
+  and flip — and turning it off requires the parent PIN. No App Store app can mark Chrome or
+  any other third-party app as non-removable.
 - **Screen Time access can be revoked, and the passcode cannot be set by an app.** There
   is no public API to create or change the Screen Time passcode, so Netlock links to the
   pane and warns when access disappears. Its own PIN cannot stop someone changing Screen
@@ -159,22 +238,28 @@ opaque, no alpha). Colours live at the bottom of the script.
 - **Safari extension switches are greyed out while any app holds Screen Time access**
   (confirmed on iOS 27). To change them, revoke Netlock's Screen Time access, toggle the
   extension, then grant access again. This is why setup enables Safari first.
-- **App detection is a known list, not an API.** iOS publishes no list of installed apps,
-  so Netlock queries the URL schemes of 14 non-Safari browsers and 18 VPN apps
-  (declared under `LSApplicationQueriesSchemes` in `Info.plist`) and resolves the ones it
-  finds to shield tokens with `Application(bundleIdentifier:)`. Every detected browser and
-  VPN app must be blocked before setup continues; anything missing from
-  `AppDetector.catalogue` still has to be picked by hand. If a vendor changes its bundle
-  identifier, the app still detects it but iOS returns no token — the block-all action
-  names the app it could not resolve instead of failing silently. Safari cannot be forced
-  as the default browser by an app.
-- **VPNs cannot be blocked outright, but new ones can be prevented.** iOS gives an app no
-  way to stop a VPN connecting or to remove a VPN configuration — that needs supervision or
-  MDM. Netlock does everything that is possible without either: it shields the VPN apps
-  a parent selects for as long as Screen Time access is granted, detects a connected VPN (a
-  tunnel interface in the system proxy settings) and reports the DNS layer as bypassed on
-  the dashboard, DNS and VPN screens, and links to Screen Time → Content & Privacy
-  Restrictions → iTunes & App Store Purchases, where **Installing Apps → Don't Allow** stops
-  any new VPN app being added.
-- The DNS configuration must be switched on in Settings → General → VPN & Device Management
-  → DNS.
+- **Full app detection needs the iOS 26.4 data-access entitlement.**
+  `FamilyActivityData.installedApplications` lists what is installed, but only with
+  *Family Controls App and Website Usage*
+  (`com.apple.developer.family-controls.app-and-website-usage`) and
+  `.approvedWithDataAccess`. On earlier releases, or without that entitlement, Netlock
+  falls back to URL-scheme probes of the 14 browsers and 18 VPN apps declared in
+  `LSApplicationQueriesSchemes`, and an app outside that list cannot be found. Safari
+  cannot be forced as the default browser by an app.
+- **VPNs cannot be blocked outright, and apps cannot be uninstalled by another app.** iOS
+  gives an app no way to stop a VPN connecting or to delete a VPN configuration — that needs
+  supervision or MDM. Netlock does everything that is possible without either: it shields
+  every VPN app it finds the moment it notices them, refuses to finish setup or report the
+  VPN layer as covered while one is installed, detects a connected VPN (a tunnel interface in
+  the system proxy settings) and reports the DNS layer as bypassed, reconnects its own tunnel
+  immediately, and blocks new installs outright with `denyAppInstallation` (*Block new app
+  installs* on the Screen Time tab), so no replacement VPN app can be added.
+- **The filter VPN cannot be made unremovable.** iOS lets a user remove a VPN
+  configuration, or switch to another VPN app, at any time; only supervision/MDM can stop
+  that. The tunnel is on-demand, so it comes back by itself, and Netlock re-asserts it on
+  the next refresh — but it cannot force another VPN off.
+- **Only system DNS is filtered.** Apps that hard-code their own DoH/DoT server, or that
+  tunnel their traffic, are out of reach; a VPN app in that role is what the Screen Time
+  shields and the blocklist's VPN vendor domains are for.
+- **A packet tunnel needs the Network Extension entitlement.** Building for a device needs
+  the capability enabled on the App ID; App Store distribution needs Apple's approval.

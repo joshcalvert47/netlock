@@ -324,6 +324,9 @@ private struct PINEntryScreen: View {
         .background(Color(.systemGroupedBackground))
         .presentationBackground(Color(.systemGroupedBackground))
         .accessibilityElement(children: .contain)
+        // A tap on a key is confirmed on the spot, rather than waiting for the
+        // sixth digit and the unlock animation.
+        .sensoryFeedback(.selection, trigger: digits) { old, new in new.count > old.count }
     }
 }
 
@@ -343,16 +346,17 @@ struct PINDots: View {
                 ZStack {
                     Circle()
                         .strokeBorder(.secondary.opacity(0.4), lineWidth: 1.5)
-                    if index < count {
-                        Circle()
-                            .fill(.primary)
-                            .transition(.scale.combined(with: .opacity))
-                    }
+                    // The fill is always present and only changes opacity, so a
+                    // digit lands without inserting a view or a bouncy spring.
+                    Circle()
+                        .fill(.primary)
+                        .opacity(index < count ? 1 : 0)
+                        .scaleEffect(index < count ? 1 : 0.6)
                 }
                 .frame(width: 15, height: 15)
             }
         }
-        .animation(.spring(duration: 0.28, bounce: 0.35), value: count)
+        .animation(.easeOut(duration: 0.12), value: count)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(count) of \(length) digits entered")
     }
@@ -394,7 +398,7 @@ struct PINPad: View {
                     Image(systemName: "delete.left")
                         .font(.system(size: 22, weight: .regular))
                         .frame(width: 76, height: 76)
-                        .contentShape(Circle())
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(PINKeyStyle())
                 .accessibilityLabel("Delete")
@@ -420,7 +424,9 @@ struct PINPad: View {
                 }
             }
             .frame(width: 76, height: 76)
-            .contentShape(Circle())
+            // The full cell is tappable, not just the drawn circle: a fast
+            // passcode should never lose a digit to a corner tap.
+            .contentShape(Rectangle())
         }
         .buttonStyle(PINKeyStyle())
         .accessibilityLabel(letters[number].map { "\(number), \($0)" } ?? "\(number)")
@@ -437,7 +443,7 @@ private struct PINKeyStyle: ButtonStyle {
                         : Color(.tertiarySystemFill)
                 )
             )
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.snappy(duration: 0.16), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
     }
 }

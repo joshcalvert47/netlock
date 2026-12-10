@@ -23,11 +23,22 @@ final class PINStore {
     private enum Key {
         static let failedAttempts = "pinFailedAttempts"
         static let lockoutUntil = "pinLockoutUntil"
+        static let lockoutLevel = "pinLockoutLevel"
     }
+
+    /// Each run of five wrong attempts waits longer than the one before it, so
+    /// a six-digit PIN cannot be walked through in an afternoon.
+    private static let lockoutDurations: [TimeInterval] = [60, 300, 900, 3_600]
 
     private let service = "com.joshc.Netlock.parentPIN"
     private let account = "parent"
     private let defaults = UserDefaults.standard
+
+    /// The keychain round trip is a few dozen milliseconds, which lands right
+    /// on the last digit of the PIN as a visible pause. Read it once and keep
+    /// the copy until something writes.
+    private var loaded = false
+    private var cachedRecord: Record?
 
     /// Persisted, so quitting the app does not clear the lockout.
     private var failedAttempts: Int {
@@ -38,6 +49,11 @@ final class PINStore {
     private var lockoutUntil: Date? {
         get { defaults.object(forKey: Key.lockoutUntil) as? Date }
         set { defaults.set(newValue, forKey: Key.lockoutUntil) }
+    }
+
+    private var lockoutLevel: Int {
+        get { defaults.integer(forKey: Key.lockoutLevel) }
+        set { defaults.set(newValue, forKey: Key.lockoutLevel) }
     }
 
     var isSet: Bool { record() != nil }
@@ -64,6 +80,7 @@ final class PINStore {
             try write(data)
             failedAttempts = 0
             lockoutUntil = nil
+            lockoutLevel = 0
             return true
         } catch {
             return false
@@ -80,12 +97,15 @@ final class PINStore {
         if constantTimeEqual(digest(pin, salt: salt), stored) {
             failedAttempts = 0
             lockoutUntil = nil
+            lockoutLevel = 0
             return true
         }
 
         failedAttempts += 1
         if failedAttempts >= 5 {
-            lockoutUntil = Date().addingTimeInterval(60)
+            let duration = Self.lockoutDurations[min(lockoutLevel, Self.lockoutDurations.count - 1)]
+            lockoutLevel += 1
+            lockoutUntil = Date().addingTimeInterval(duration)
             failedAttempts = 0
         }
         return false
@@ -95,6 +115,7 @@ final class PINStore {
         delete()
         failedAttempts = 0
         lockoutUntil = nil
+        lockoutLevel = 0
     }
 
     // MARK: - Private
@@ -121,6 +142,13 @@ final class PINStore {
     }
 
     private func record() -> Record? {
+        if loaded { return cachedRecord }
+        loaded = true
+        cachedRecord = readRecord()
+        return cachedRecord
+    }
+
+    private func readRecord() -> Record? {
         var query = baseQuery()
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -140,9 +168,13 @@ final class PINStore {
 
         let status = SecItemAdd(attributes as CFDictionary, nil)
         guard status == errSecSuccess else { throw PINError.keychain(status) }
+        // Read the saved item back on next use; it is the source of truth.
+        loaded = false
     }
 
     private func delete() {
         SecItemDelete(baseQuery() as CFDictionary)
+        loaded = true
+        cachedRecord = nil
     }
 }

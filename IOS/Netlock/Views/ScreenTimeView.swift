@@ -5,14 +5,13 @@ struct ScreenTimeView: View {
     @Environment(ProtectionModel.self) private var model
 
     private enum PickerTarget: Int, Identifiable {
-        case apps, browsers, vpn
+        case apps, browsers
         var id: Int { rawValue }
 
         var title: String {
             switch self {
             case .apps: "Lock Apps"
             case .browsers: "Block Browsers"
-            case .vpn: "Block VPN Apps"
             }
         }
 
@@ -20,7 +19,6 @@ struct ScreenTimeView: View {
             switch self {
             case .apps: "apps"
             case .browsers: "browsers"
-            case .vpn: "VPN apps"
             }
         }
     }
@@ -152,66 +150,37 @@ struct ScreenTimeView: View {
 
                 CardGroup(
                     title: "VPN",
-                    footer: "Selected VPN apps can't be opened while Netlock has Screen Time access. A VPN can bypass DNS filtering, so also set Installing Apps to Don't Allow to stop new ones being added."
+                    footer: "Netlock's own VPN is the DNS filter, and iOS allows only one at a time. A VPN app has to be removed rather than just shielded: its configuration can be switched back on. Blocking new app installs below stops new ones arriving."
                 ) {
-                    Button {
-                        choose(.vpn)
-                    } label: {
-                        CardRow(
-                            symbol: "shield.slash",
-                            title: "Selected VPN apps",
-                            value: "\(model.vpnAppsCount)"
-                        )
-                    }
-                    .buttonStyle(PressableStyle())
-                    .disabled(!model.isAuthorized)
-
-                    Divider()
-
                     StatusRow(
-                        symbol: "shield.lefthalf.filled",
-                        title: "Blocking VPN apps",
-                        value: model.vpnShielded ? "Blocked" : "Not blocked",
-                        isOn: model.vpnShielded
+                        symbol: "lock.shield",
+                        title: "Netlock filter VPN",
+                        value: model.dnsEnabled ? "Connected" : "Off",
+                        isOn: model.dnsEnabled
                     )
 
                     Divider()
 
-                    SettingsPathRow(target: .appInstalls)
-                }
+                    StatusRow(
+                        symbol: "shield.slash",
+                        title: "VPN apps installed",
+                        value: vpnStatus,
+                        isOn: model.detectedVPNs.isEmpty
+                    )
 
-                if !model.detectedVPNs.isEmpty {
-                    CardGroup(
-                        title: "VPN apps found",
-                        footer: "A VPN app can take DNS away from the filter, so these are blocked the same way browsers are. Apps missing from this list can still be picked above."
-                    ) {
+                    if !model.detectedVPNs.isEmpty {
+                        Divider()
+
                         ForEach(model.detectedVPNs) { app in
                             StatusRow(
                                 symbol: app.symbol,
                                 title: app.name,
-                                value: model.isVPNBlocked(app) ? "Blocked" : "Allowed",
-                                isOn: model.isVPNBlocked(app)
+                                value: "Remove",
+                                isOn: false
                             )
                         }
-
-                        if !model.unblockedVPNs.isEmpty {
-                            Divider()
-
-                            Button {
-                                model.blockDetectedVPNs()
-                                celebration += 1
-                            } label: {
-                                CardRow(
-                                    symbol: "shield.slash",
-                                    title: "Block all \(model.detectedVPNs.count) VPN apps",
-                                    showsChevron: false
-                                )
-                                .font(.subheadline.weight(.semibold))
-                            }
-                            .buttonStyle(PressableStyle())
-                            .disabled(!model.isAuthorized)
-                        }
                     }
+
                 }
 
                 CardGroup(
@@ -259,11 +228,25 @@ struct ScreenTimeView: View {
                     }
                 }
 
-                CardGroup(title: "This app", footer: "Turn this off here before deleting Netlock.") {
+                CardGroup(
+                    title: "This app",
+                    footer: "Both are on automatically. Turning either off needs the parent PIN."
+                ) {
                     CardToggle(
                         symbol: "trash.slash",
                         title: "Prevent Netlock from being deleted",
+                        subtitle: "On by default",
                         isOn: removalBinding,
+                        isEnabled: model.isAuthorized
+                    )
+
+                    Divider()
+
+                    CardToggle(
+                        symbol: "arrow.down.app",
+                        title: "Block new app installs",
+                        subtitle: "Nothing can be installed from the App Store",
+                        isOn: installsBinding,
                         isEnabled: model.isAuthorized
                     )
                 }
@@ -280,15 +263,17 @@ struct ScreenTimeView: View {
                     AppPickerSheet(title: target.title, selection: model.browserSelection) {
                         model.saveBrowserSelection($0)
                     }
-                case .vpn:
-                    AppPickerSheet(title: target.title, selection: model.vpnSelection) {
-                        model.saveVPNSelection($0)
-                    }
                 }
             }
             .pinGate($pinRequest)
             .task { await model.refresh() }
         }
+    }
+
+    private var vpnStatus: String {
+        if !model.isAuthorized { return "Needs access" }
+        if model.detectedVPNs.isEmpty { return "None installed" }
+        return "Remove \(model.detectedVPNs.count)"
     }
 
     /// How many of the three Screen Time controls the system reports as on.
@@ -362,6 +347,18 @@ struct ScreenTimeView: View {
                     ifNeeded: !value,
                     title: "Enter your parent PIN to allow other browsers."
                 ) { await model.setBrowsersLocked(value) }
+            }
+        )
+    }
+
+    private var installsBinding: Binding<Bool> {
+        Binding(
+            get: { model.appInstallsBlocked },
+            set: { value in
+                turnOff(
+                    ifNeeded: !value,
+                    title: "Enter your parent PIN to allow new app installs."
+                ) { await model.setAppInstallsBlocked(value) }
             }
         )
     }

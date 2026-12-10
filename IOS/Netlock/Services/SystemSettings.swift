@@ -28,46 +28,20 @@ struct SettingsPath {
         destination: .screenTime
     )
 
-    static let dns = SettingsPath(
-        symbol: "gear",
-        title: "Switch the profile on",
-        path: "Settings → General → VPN & Device Management → DNS",
-        destination: .dns
-    )
-
     static let vpn = SettingsPath(
         symbol: "lock.shield",
         title: "Check for a VPN",
         path: "Settings → General → VPN & Device Management → VPN",
         destination: .vpn
     )
-
-    static let appInstalls = SettingsPath(
-        symbol: "arrow.down.app",
-        title: "Stop new app installs",
-        path: "Settings → Screen Time → Content & Privacy Restrictions → iTunes & App Store Purchases → Installing Apps → Don't Allow",
-        destination: .appInstallRestrictions
-    )
-
-    static let safariExtension = SettingsPath(
-        symbol: "safari",
-        title: "Turn the extension on",
-        path: "Settings → Apps → Safari → Extensions → Netlock",
-        destination: .safariExtensions
-    )
 }
 
 /// The Settings panes Netlock points at, and the routes that still reach them.
 enum SystemSettings {
     case screenTime
-    case appInstallRestrictions
-    case dns
     case vpn
-    case safariExtensions
 
-    /// Must match the extension's bundle identifier, or Safari opens the wrong pane.
-    static let safariExtensionIdentifier = "com.joshc.Netlock.SafariBlocker"
-
+    /// The one pane Apple exposes directly, on iOS 26.2 and later.
     static var canOpenSafariExtensions: Bool {
         if #available(iOS 26.2, *) { return true }
         return false
@@ -75,27 +49,13 @@ enum SystemSettings {
 
     @MainActor
     func open(onFailure: @escaping () -> Void = {}) {
-        if case .safariExtensions = self {
-            Self.openSafariExtensions(onFailure: onFailure)
-            return
-        }
         Task { await attempt(0, onFailure: onFailure) }
     }
 
-    /// The one pane Apple exposes directly, on iOS 26.2 and later.
     @MainActor
-    static func openSafariExtensions(onFailure: @escaping () -> Void = {}) {
+    static func openSafariExtensions() {
         if #available(iOS 26.2, *) {
-            SFSafariSettings.openExtensionsSettings(
-                forIdentifiers: [safariExtensionIdentifier]
-            ) { error in
-                guard error != nil else { return }
-                Task { @MainActor in
-                    await safariExtensions.attempt(0, onFailure: onFailure)
-                }
-            }
-        } else {
-            Task { await safariExtensions.attempt(0, onFailure: onFailure) }
+            SFSafariSettingsBridge.openExtensionSettings()
         }
     }
 
@@ -110,35 +70,12 @@ enum SystemSettings {
                 "prefs:root=SCREEN_TIME#Lock%20Screen%20Time%20Settings",
                 "prefs:root=SCREEN_TIME",
             ]
-        case .appInstallRestrictions:
-            // Installing Apps sits inside iTunes & App Store Purchases, which in
-            // turn needs Content & Privacy Restrictions to be on.
-            return [
-                "settings-navigation://com.apple.Settings.ScreenTime/CONTENT_PRIVACY/PURCHASES/Installing%20Apps",
-                "settings-navigation://com.apple.Settings.ScreenTime/CONTENT_PRIVACY/PURCHASES",
-                "settings-navigation://com.apple.Settings.ScreenTime/CONTENT_PRIVACY",
-                "prefs:root=SCREEN_TIME&path=CONTENT_PRIVACY/PURCHASES",
-                "prefs:root=SCREEN_TIME&path=CONTENT_PRIVACY",
-            ]
-        case .dns:
-            // The DNS switch for a profile lives inside VPN & Device Management.
-            return [
-                "settings-navigation://com.apple.Settings.General/ManagedConfigurationList/DNS",
-                "settings-navigation://com.apple.Settings.General/ManagedConfigurationList",
-                "prefs:root=General&path=VPN/DNS",
-                "prefs:root=General&path=ManagedConfigurationList",
-            ]
         case .vpn:
             return [
                 "settings-navigation://com.apple.Settings.General/ManagedConfigurationList/VPN",
                 "settings-navigation://com.apple.Settings.General/ManagedConfigurationList",
                 "prefs:root=General&path=VPN",
                 "prefs:root=General&path=ManagedConfigurationList",
-            ]
-        case .safariExtensions:
-            return [
-                "settings-navigation://com.apple.Settings.Apps/com.apple.mobilesafari/WEB_EXTENSIONS",
-                "prefs:root=SAFARI&path=WEB_EXTENSIONS",
             ]
         }
     }
@@ -156,5 +93,16 @@ enum SystemSettings {
             return
         }
         await attempt(index + 1, onFailure: onFailure)
+    }
+}
+
+/// `SFSafariSettings` only exists on iOS 26.2 and later, so it is reached from a
+/// small wrapper whose availability can be checked.
+private enum SFSafariSettingsBridge {
+    @available(iOS 26.2, *)
+    static func openExtensionSettings() {
+        SFSafariSettings.openExtensionsSettings(
+            forIdentifiers: ["com.joshc.Netlock.SafariBlocker"]
+        ) { _ in }
     }
 }

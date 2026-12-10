@@ -55,9 +55,12 @@ struct HomeView: View {
 
                 if model.vpnConnected {
                     warningCard(
-                        title: "A VPN is connected",
-                        message: "The VPN takes DNS away from the filter, so web protection is bypassed until it is turned off."
+                        title: "Another VPN is on",
+                        message: "Lookups leave through that VPN, so they never reach Netlock's filter."
                     ) {
+                        Button("Take Back Filtering") {
+                            Task { await model.installDNS() }
+                        }
                         SettingsPathRow(target: .vpn)
                     }
                 }
@@ -158,11 +161,11 @@ struct HomeView: View {
 
                 layerTile(
                     .dns,
-                    symbol: "network",
-                    title: "Encrypted DNS",
+                    symbol: "lock.shield.fill",
+                    title: "Filter VPN",
                     detail: dnsSubtitle,
                     status: dnsStatus,
-                    isOn: model.dnsInstalled && model.dnsEnabled && !model.vpnConnected
+                    isOn: model.dnsEnabled
                 )
 
                 layerTile(
@@ -197,8 +200,8 @@ struct HomeView: View {
                     symbol: "shield.slash",
                     title: "VPN apps",
                     detail: vpnSubtitle,
-                    status: model.vpnShielded ? "Blocked" : "Off",
-                    isOn: model.vpnShielded
+                    status: vpnStatus,
+                    isOn: model.isVPNLayerActive
                 )
             }
 
@@ -252,7 +255,8 @@ struct HomeView: View {
 
     private var dnsStatus: String {
         if model.vpnConnected { return "Bypassed" }
-        return model.dnsInstalled && model.dnsEnabled ? "Active" : "Off"
+        if model.tunnelConnecting { return "Connecting" }
+        return model.dnsEnabled ? "On" : "Off"
     }
 
     private var adultSubtitle: String {
@@ -261,9 +265,9 @@ struct HomeView: View {
     }
 
     private var dnsSubtitle: String {
-        if model.vpnConnected { return "Bypassed by a VPN" }
+        if model.vpnConnected { return "Another VPN is on" }
         guard model.dnsInstalled else { return "Not set up yet" }
-        return model.dnsEnabled ? model.dnsProvider.name : "\(model.dnsProvider.name), inactive"
+        return model.dnsEnabled ? "Every app, filtered" : "Set up, not connected"
     }
 
     private var safariSubtitle: String {
@@ -286,8 +290,16 @@ struct HomeView: View {
     }
 
     private var vpnSubtitle: String {
-        if model.vpnConnected { return "VPN connected" }
-        guard model.vpnAppsCount > 0 else { return "None selected" }
-        return model.vpnShielded ? "Blocked" : "Selected, not blocked"
+        if model.vpnConnected { return "Another VPN is on" }
+        if !model.isAuthorized { return "Needs Screen Time access" }
+        guard model.vpnAppsCount > 0 else { return "No VPN apps installed" }
+        return "Remove \(model.vpnAppsCount) VPN app\(model.vpnAppsCount == 1 ? "" : "s")"
+    }
+
+    private var vpnStatus: String {
+        if model.vpnConnected { return "Bypassed" }
+        if !model.isAuthorized { return "Off" }
+        if model.vpnAppsCount == 0 { return "None" }
+        return "\(model.vpnAppsCount) installed"
     }
 }

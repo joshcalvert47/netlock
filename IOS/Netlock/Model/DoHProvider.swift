@@ -1,10 +1,10 @@
 import Foundation
 
 /// A public encrypted-DNS endpoint that already does adult/threat filtering.
-/// Netlock does not run its own resolver: the system talks DoH directly to
-/// the provider below. The provider is fixed — swapping it changes what gets
-/// filtered, so the app picks the one that blocks adult and threat domains and
-/// leaves it alone.
+/// Netlock does not run its own resolver: the filter VPN asks the provider
+/// below over DoH, and only answers locally for names on its own list. The
+/// provider is fixed — swapping it changes what gets filtered — so the app
+/// picks the one that blocks adult and threat domains and leaves it alone.
 struct DoHProvider: Identifiable, Hashable, Sendable {
     let id: String
     let name: String
@@ -15,7 +15,7 @@ struct DoHProvider: Identifiable, Hashable, Sendable {
     static let cloudflareFamily = DoHProvider(
         id: "cloudflare-family",
         name: "Cloudflare for Families",
-        detail: "Blocks malware, phishing and adult content. Returns 0.0.0.0 for blocked sites.",
+        detail: "Blocks malware, phishing and adult content at the resolver, on top of Netlock's own list.",
         url: URL(string: "https://family.cloudflare-dns.com/dns-query")!,
         servers: ["1.1.1.3", "1.0.0.3"]
     )
@@ -44,8 +44,8 @@ struct DoHProvider: Identifiable, Hashable, Sendable {
         servers: ["9.9.9.9", "149.112.112.112"]
     )
 
-    /// The resolver Netlock installs. Cloudflare for Families blocks adult
-    /// content and malware at the resolver, and is the fastest of the filtered
-    /// options, so there is nothing for the parent to get wrong.
+    /// The resolver Netlock resolves through. Cloudflare for Families blocks
+    /// adult content and malware at the resolver, and is the fastest of the
+    /// filtered options, so there is nothing for the parent to get wrong.
     static let standard = cloudflareFamily
 }

@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		A100000000000000000000EB /* NetlockSafari.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A100000000000000000000E2 /* NetlockSafari.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B20000000000000000000002 /* NetlockVPN.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* NetlockVPN.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B30000000000000000000002 /* NetlockActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B30000000000000000000001 /* NetlockActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -17,6 +19,8 @@
 			dstSubfolder = PlugIns;
 			files = (
 				A100000000000000000000EB /* NetlockSafari.appex in Embed Foundation Extensions */,
+				B20000000000000000000002 /* NetlockVPN.appex in Embed Foundation Extensions */,
+				B30000000000000000000002 /* NetlockActivity.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 		};
@@ -25,6 +29,8 @@
 /* Begin PBXFileReference section */
 		234841D030C74EEB00B30B6B /* Netlock.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Netlock.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A100000000000000000000E2 /* NetlockSafari.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NetlockSafari.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000000000000000000001 /* NetlockVPN.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NetlockVPN.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B30000000000000000000001 /* NetlockActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NetlockActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -41,6 +47,20 @@
 				Info.plist,
 			);
 			target = 234841CF30C74EEB00B30B6B /* Netlock */;
+		};
+		B20000000000000000000004 /* Exceptions for "NetlockVPN" folder in "NetlockVPN" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = B20000000000000000000008 /* NetlockVPN */;
+		};
+		B30000000000000000000004 /* Exceptions for "NetlockActivity" folder in "NetlockActivity" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = B30000000000000000000008 /* NetlockActivity */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -61,6 +81,22 @@
 			path = NetlockSafari;
 			sourceTree = "<group>";
 		};
+		B20000000000000000000003 /* NetlockVPN */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B20000000000000000000004 /* Exceptions for "NetlockVPN" folder in "NetlockVPN" target */,
+			);
+			path = NetlockVPN;
+			sourceTree = "<group>";
+		};
+		B30000000000000000000003 /* NetlockActivity */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B30000000000000000000004 /* Exceptions for "NetlockActivity" folder in "NetlockActivity" target */,
+			);
+			path = NetlockActivity;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -74,6 +110,16 @@
 			files = (
 			);
 		};
+		B20000000000000000000005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
+		B30000000000000000000005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -82,6 +128,8 @@
 			children = (
 				234841D230C74EEB00B30B6B /* Netlock */,
 				A100000000000000000000E3 /* NetlockSafari */,
+				B20000000000000000000003 /* NetlockVPN */,
+				B30000000000000000000003 /* NetlockActivity */,
 				234841D130C74EEB00B30B6B /* Products */,
 			);
 			sourceTree = "<group>";
@@ -91,6 +139,8 @@
 			children = (
 				234841D030C74EEB00B30B6B /* Netlock.app */,
 				A100000000000000000000E2 /* NetlockSafari.appex */,
+				B20000000000000000000001 /* NetlockVPN.appex */,
+				B30000000000000000000001 /* NetlockActivity.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -135,6 +185,42 @@
 			productReference = A100000000000000000000E2 /* NetlockSafari.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		B20000000000000000000008 /* NetlockVPN */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B2000000000000000000000B /* Build configuration list for PBXNativeTarget "NetlockVPN" */;
+			buildPhases = (
+				B20000000000000000000007 /* Sources */,
+				B20000000000000000000005 /* Frameworks */,
+				B20000000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			fileSystemSynchronizedGroups = (
+				B20000000000000000000003 /* NetlockVPN */,
+			);
+			name = NetlockVPN;
+			productName = NetlockVPN;
+			productReference = B20000000000000000000001 /* NetlockVPN.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		B30000000000000000000008 /* NetlockActivity */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B3000000000000000000000B /* Build configuration list for PBXNativeTarget "NetlockActivity" */;
+			buildPhases = (
+				B30000000000000000000007 /* Sources */,
+				B30000000000000000000005 /* Frameworks */,
+				B30000000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			fileSystemSynchronizedGroups = (
+				B30000000000000000000003 /* NetlockActivity */,
+			);
+			name = NetlockActivity;
+			productName = NetlockActivity;
+			productReference = B30000000000000000000001 /* NetlockActivity.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -149,6 +235,12 @@
 						CreatedOnToolsVersion = 27.1;
 					};
 					A100000000000000000000E1 = {
+						CreatedOnToolsVersion = 27.1;
+					};
+					B20000000000000000000008 = {
+						CreatedOnToolsVersion = 27.1;
+					};
+					B30000000000000000000008 = {
 						CreatedOnToolsVersion = 27.1;
 					};
 				};
@@ -169,6 +261,8 @@
 			targets = (
 				234841CF30C74EEB00B30B6B /* Netlock */,
 				A100000000000000000000E1 /* NetlockSafari */,
+				B20000000000000000000008 /* NetlockVPN */,
+				B30000000000000000000008 /* NetlockActivity */,
 			);
 		};
 /* End PBXProject section */
@@ -184,6 +278,16 @@
 			files = (
 			);
 		};
+		B20000000000000000000006 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
+		B30000000000000000000006 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -193,6 +297,16 @@
 			);
 		};
 		A100000000000000000000E4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+			);
+		};
+		B20000000000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+			);
+		};
+		B30000000000000000000007 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			files = (
 			);
@@ -332,6 +446,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Netlock/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Netlock;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -342,7 +457,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.joshc.Netlock;
 				PRODUCT_NAME = Netlock;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -368,6 +483,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Netlock/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Netlock;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -378,7 +494,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.joshc.Netlock;
 				PRODUCT_NAME = Netlock;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -437,6 +553,106 @@
 			};
 			name = Release;
 		};
+		B20000000000000000000009 /* Debug configuration for PBXNativeTarget "NetlockVPN" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = NetlockVPN/NetlockVPN.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 11;
+				DEVELOPMENT_TEAM = FN6JAJTUFC;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = NetlockVPN/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.joshc.Netlock.VPN;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		B2000000000000000000000A /* Release configuration for PBXNativeTarget "NetlockVPN" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = NetlockVPN/NetlockVPN.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 11;
+				DEVELOPMENT_TEAM = FN6JAJTUFC;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = NetlockVPN/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.joshc.Netlock.VPN;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		B30000000000000000000009 /* Debug configuration for PBXNativeTarget "NetlockActivity" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = NetlockActivity/NetlockActivity.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 11;
+				DEVELOPMENT_TEAM = FN6JAJTUFC;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = NetlockActivity/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.joshc.Netlock.Activity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		B3000000000000000000000A /* Release configuration for PBXNativeTarget "NetlockActivity" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = NetlockActivity/NetlockActivity.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 11;
+				DEVELOPMENT_TEAM = FN6JAJTUFC;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = NetlockActivity/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.joshc.Netlock.Activity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -461,6 +677,22 @@
 			buildConfigurations = (
 				A100000000000000000000E7 /* Debug configuration for PBXNativeTarget "NetlockSafari" */,
 				A100000000000000000000E8 /* Release configuration for PBXNativeTarget "NetlockSafari" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		B2000000000000000000000B /* Build configuration list for PBXNativeTarget "NetlockVPN" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B20000000000000000000009 /* Debug configuration for PBXNativeTarget "NetlockVPN" */,
+				B2000000000000000000000A /* Release configuration for PBXNativeTarget "NetlockVPN" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		B3000000000000000000000B /* Build configuration list for PBXNativeTarget "NetlockActivity" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B30000000000000000000009 /* Debug configuration for PBXNativeTarget "NetlockActivity" */,
+				B3000000000000000000000A /* Release configuration for PBXNativeTarget "NetlockActivity" */,
 			);
 			defaultConfigurationName = Release;
 		};

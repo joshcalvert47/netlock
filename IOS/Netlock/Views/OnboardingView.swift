@@ -14,12 +14,12 @@ struct OnboardingView: View {
     var startAtFirstIncomplete = false
 
     private enum Step: Int, CaseIterable, Identifiable {
-        case welcome, safari, screenTime, adult, dns, browsers, vpn, apps, pin, done
+        case welcome, safari, screenTime, adult, dns, browsers, apps, pin, done
 
         var id: Int { rawValue }
 
         /// The hands-on steps, in order. Welcome and the summary are not counted.
-        static let tasks: [Step] = [.safari, .screenTime, .adult, .dns, .browsers, .vpn, .apps, .pin]
+        static let tasks: [Step] = [.safari, .screenTime, .adult, .dns, .browsers, .apps, .pin]
 
         var isTask: Bool { Self.tasks.contains(self) }
 
@@ -36,7 +36,6 @@ struct OnboardingView: View {
             case .adult: "hand.raised.fill"
             case .dns: "network"
             case .browsers: "globe"
-            case .vpn: "shield.slash.fill"
             case .apps: "lock.fill"
             case .pin: "person.badge.key.fill"
             case .done: "checkmark.shield.fill"
@@ -49,9 +48,8 @@ struct OnboardingView: View {
             case .safari: "Turn on the Safari blocker"
             case .screenTime: "Allow Screen Time access"
             case .adult: "Filter adult websites"
-            case .dns: "Add encrypted DNS"
+            case .dns: "Turn on the filter VPN"
             case .browsers: "Block other browsers"
-            case .vpn: "Block VPN apps"
             case .apps: "Lock apps"
             case .pin: "Set a parent PIN"
             case .done: "You're all set"
@@ -69,13 +67,11 @@ struct OnboardingView: View {
             case .adult:
                 "Blocks adult websites in Safari and in browsers inside other apps."
             case .dns:
-                "Filters every app's internet traffic, not just the browser. VPN apps stay blocked while this is on."
+                "Netlock runs the VPN connection itself and filters DNS inside it, so every app is covered — and another VPN can't take its place."
             case .browsers:
                 "Browsers other than Safari skip Safari's blocker. Pick every browser on this iPhone except Safari."
-            case .vpn:
-                "A VPN can take over DNS and undo the filtering. Selected VPN apps are blocked for as long as Netlock has Screen Time access."
             case .apps:
-                "Optional. Selected apps can't be opened while protection is on."
+                "Selected apps can't be opened while protection is on."
             case .pin:
                 "The PIN is required before protection can be turned off inside Netlock. Also set a Screen Time passcode so Settings can't be changed."
             case .done:
@@ -90,9 +86,8 @@ struct OnboardingView: View {
             case .safari: "First up, let's switch on the Safari blocker."
             case .screenTime: "This is what lets Netlock do its job."
             case .adult: "Let's keep adult sites out of reach."
-            case .dns: "One profile filters every app, not just Safari."
+            case .dns: "Netlock becomes the VPN, so nothing slips past the filter."
             case .browsers: "Other browsers skip the filter, so let's block them."
-            case .vpn: "A VPN can undo all of this, so let's shut those out."
             case .apps: "Anything you'd rather lock away? Pick it here."
             case .pin: "Last step: a PIN only a parent knows."
             case .done: "All set. This iPhone is safer now."
@@ -102,7 +97,6 @@ struct OnboardingView: View {
 
     private enum PickerKind: String, Identifiable {
         case browsers = "Block Browsers"
-        case vpn = "Block VPN Apps"
         case apps = "Lock Apps"
         var id: String { rawValue }
     }
@@ -190,10 +184,6 @@ struct OnboardingView: View {
                         Task { await model.setBrowsersLocked(true) }
                     }
                 }
-            case .vpn:
-                AppPickerSheet(title: kind.rawValue, selection: model.vpnSelection) { selection in
-                    model.saveVPNSelection(selection)
-                }
             case .apps:
                 AppPickerSheet(title: kind.rawValue, selection: model.appSelection) {
                     model.saveAppSelection($0)
@@ -206,6 +196,17 @@ struct OnboardingView: View {
             }
         }
         .pinGate($pinRequest)
+        .task(id: step) {
+            // The tunnel takes a moment to connect. Keep reading it back so the
+            // step unlocks by itself instead of needing another tap.
+            guard step == .dns else { return }
+            for _ in 0..<20 {
+                if model.dnsEnabled { return }
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+                await model.refresh()
+            }
+        }
         .alert(
             "Netlock",
             isPresented: Binding(
@@ -227,8 +228,6 @@ struct OnboardingView: View {
         if !model.adultFilterOn { return .adult }
         if !(model.dnsInstalled && model.dnsEnabled) { return .dns }
         if model.blockedBrowsersCount == 0 || !model.browsersShielded || !model.unblockedBrowsers.isEmpty { return .browsers }
-        if !model.unblockedVPNs.isEmpty { return .vpn }
-        if model.vpnAppsCount > 0 && !model.vpnShielded { return .vpn }
         if model.lockedAppsCount == 0 || !model.appsShielded { return .apps }
         if !model.pinSet { return .pin }
         return nil
@@ -271,16 +270,11 @@ struct OnboardingView: View {
 
             Spacer(minLength: 0)
 
-            Group {
-                if step != .done {
-                    Button(step == .welcome ? "Skip setup" : "Skip step") { skip() }
-                        .font(.subheadline.weight(.medium))
-                        .tint(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-            }
-            .frame(width: 88, alignment: .trailing)
+            // No Skip. Setup is only protective once every layer is on, so the
+            // slot stays empty to keep the step counter optically centred.
+            Color.clear
+                .frame(width: 88, height: 32)
+                .accessibilityHidden(true)
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
@@ -356,7 +350,9 @@ struct OnboardingView: View {
         guard let targetIndex = all.firstIndex(of: target),
               let currentIndex = all.firstIndex(of: step) else { return }
         let goingForward = targetIndex > currentIndex
-        guard !goingForward || canAdvance else { return }
+        // Forward only ever means "the next step", never past one that is
+        // still off; the strip is a shortcut, not a way around setup.
+        guard !goingForward || (canAdvance && targetIndex == currentIndex + 1) else { return }
 
         isAdvancing = goingForward
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) {
@@ -459,7 +455,6 @@ struct OnboardingView: View {
         case .adult: adultContent
         case .dns: dnsContent
         case .browsers: browsersContent
-        case .vpn: vpnContent
         case .apps: appsContent
         case .pin: pinContent
         case .done: doneContent
@@ -473,7 +468,7 @@ struct OnboardingView: View {
                 Divider()
                 layerLine("hand.raised.fill", "Adult content filter", "Safari and in-app browsers")
                 Divider()
-                layerLine("network", "Encrypted DNS", "Every app's internet traffic")
+                layerLine("lock.shield.fill", "Filter VPN", "Every app's internet traffic")
                 Divider()
                 layerLine("globe", "Only Safari", "Other browsers blocked")
                 Divider()
@@ -563,14 +558,14 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 14) {
             card {
                 HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "server.rack")
+                    Image(systemName: "lock.shield")
                         .font(.subheadline)
                         .foregroundStyle(.tint)
                         .frame(width: 22)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(model.dnsProvider.name)
+                        Text("Netlock becomes the VPN")
                             .font(.subheadline.weight(.semibold))
-                        Text(model.dnsProvider.detail)
+                        Text("Every app's DNS goes through it, so blocked sites fail everywhere. Other VPN apps can't run at the same time.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -580,30 +575,65 @@ struct OnboardingView: View {
                 Divider()
 
                 statusLine(
-                    "Profile",
-                    value: model.dnsInstalled ? "Installed" : "Not installed",
-                    isOn: model.dnsInstalled
+                    "Tunnel",
+                    value: model.dnsEnabled
+                        ? "Connected"
+                        : model.tunnelConnecting ? "Connecting" : "Off",
+                    isOn: model.dnsEnabled
                 )
                 statusLine(
-                    "Filtering",
-                    value: model.dnsEnabled ? "Active" : "Inactive",
+                    "Resolver",
+                    value: model.dnsProvider.name,
                     isOn: model.dnsEnabled
                 )
             }
 
-            if model.dnsInstalled {
-                card {
-                    SettingsPathRow(target: .dns)
-                }
+            if model.dnsEnabled {
+                Label("Filtering every app", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.green)
+                    .padding(.horizontal, 4)
             } else {
-                primaryButton("Install DNS Profile", systemImage: "arrow.down.circle") {
+                primaryButton("Turn On Filter VPN", systemImage: "lock.shield") {
                     Task { await model.installDNS() }
                 }
-                .disabled(!model.isAuthorized)
 
-                if !model.isAuthorized {
-                    note("Screen Time access is required for DNS protection. Go back a step to allow it.")
+                note("iOS asks once for permission to add Netlock under VPN settings. After that the tunnel stays on by itself.")
+            }
+
+            if !model.detectedVPNs.isEmpty {
+                card {
+                    HStack {
+                        Text("VPN apps on this iPhone")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer(minLength: 8)
+                        Text("\(model.detectedVPNs.count)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+
+                    ForEach(model.detectedVPNs) { app in
+                        HStack(spacing: 12) {
+                            Image(systemName: app.symbol)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 22)
+                            Text(app.name)
+                                .font(.subheadline.weight(.semibold))
+                            Spacer(minLength: 8)
+                            Text("Remove")
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(.red)
+                        }
+                    }
+
+                    secondaryButton("Check again", systemImage: "arrow.clockwise") {
+                        Task { await model.refresh() }
+                    }
                 }
+
+                note("Delete these apps from the Home Screen. They install again in seconds and a VPN app can take DNS from the filter even while shielded, so none can stay.")
             }
         }
     }
@@ -676,84 +706,6 @@ struct OnboardingView: View {
         }
     }
 
-    private var vpnContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            card {
-                selectionLine(title: "VPN apps to block", count: model.vpnAppsCount) {
-                    picker = .vpn
-                }
-                .disabled(!model.isAuthorized)
-
-                Divider()
-
-                statusLine(
-                    "Blocked now",
-                    detail: "While protection is on",
-                    value: model.vpnShielded ? "Blocked" : "Not blocked",
-                    isOn: model.vpnShielded
-                )
-            }
-
-            if !model.detectedVPNs.isEmpty {
-                card {
-                    HStack {
-                        Text("Found on this iPhone")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer(minLength: 8)
-                        Text("\(model.detectedVPNs.count - model.unblockedVPNs.count) of \(model.detectedVPNs.count) blocked")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-
-                    ForEach(model.detectedVPNs) { app in
-                        HStack(spacing: 12) {
-                            Image(systemName: app.symbol)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .frame(width: 22)
-                            Text(app.name)
-                                .font(.subheadline.weight(.semibold))
-                            Spacer(minLength: 8)
-                            Text(model.isVPNBlocked(app) ? "Blocked" : "Allowed")
-                                .font(.footnote.weight(.medium))
-                                .foregroundStyle(model.isVPNBlocked(app) ? Color.green : Color.red)
-                        }
-                    }
-
-                    if !model.unblockedVPNs.isEmpty {
-                        secondaryButton("Block all found VPN apps", systemImage: "shield.slash") {
-                            model.blockDetectedVPNs()
-                        }
-                        .disabled(!model.isAuthorized)
-                    }
-                }
-            }
-
-            if model.vpnConnected {
-                card {
-                    Label {
-                        Text("A VPN is connected right now")
-                            .font(.subheadline.weight(.semibold))
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                    }
-                    Text("Until it is turned off, the filter is bypassed.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    SettingsPathRow(target: .vpn)
-                }
-            }
-
-            card {
-                SettingsPathRow(target: .appInstalls)
-            }
-
-            note("Pick every VPN app on this iPhone. To keep new ones off, set Installing Apps to Don't Allow.")
-        }
-    }
-
     private var appsContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             card {
@@ -776,7 +728,7 @@ struct OnboardingView: View {
                 .disabled(!model.isAuthorized || model.lockedAppsCount == 0)
             }
 
-            note("Optional. Skip this if you only want web protection.")
+            note("Lock at least one app. Every step is required, so this one is too.")
         }
     }
 
@@ -827,16 +779,16 @@ struct OnboardingView: View {
                 Divider()
                 checkLine("Adult content filter", model.isAuthorized && model.adultFilterOn)
                 Divider()
-                checkLine("Encrypted DNS", model.dnsInstalled)
+                checkLine("Filter VPN", model.dnsInstalled && model.dnsEnabled)
                 Divider()
                 checkLine("Only Safari", model.browsersShielded)
                 Divider()
-                checkLine("VPN apps blocked", model.vpnShielded)
+                checkLine("VPN apps blocked", model.isVPNLayerActive)
                 Divider()
                 checkLine("Parent PIN", model.pinSet)
             }
 
-            note("Anything still off can be finished from the tabs in the app.")
+            note("Every line above has to be on before setup can finish.")
         }
     }
 
@@ -856,7 +808,7 @@ struct OnboardingView: View {
             .animation(.smooth(duration: 0.3), value: primaryTitle)
 
             if step == .welcome {
-                Text("You can finish later from the Protection tab.")
+                Text("Every step has to be finished — protection only works with all of them on.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -870,14 +822,7 @@ struct OnboardingView: View {
     }
 
     private var primaryTitle: String {
-        if step == .browsers && !canAdvance {
-            return model.unblockedBrowsers.isEmpty
-                ? "Select browsers to continue"
-                : "Block every browser to continue"
-        }
-        if step == .vpn && !canAdvance {
-            return "Block every VPN app to continue"
-        }
+        guard canAdvance else { return blockedTitle }
         return switch step {
         case .welcome: "Start"
         case .done: "Finish"
@@ -885,15 +830,72 @@ struct OnboardingView: View {
         }
     }
 
+    /// Says what is still missing instead of leaving a dead "Continue" button.
+    private var blockedTitle: String {
+        switch step {
+        case .safari: "Turn on the Safari blocker"
+        case .screenTime: "Allow Screen Time access"
+        case .adult: "Turn on adult filtering"
+        case .dns:
+            model.dnsEnabled
+                ? "Remove every VPN app first"
+                : "Turn on the filter VPN"
+        case .browsers:
+            model.unblockedBrowsers.isEmpty
+                ? "Select browsers to continue"
+                : "Block every browser to continue"
+        case .apps: "Lock at least one app"
+        case .pin: "Set a parent PIN"
+        case .done: "Finish every step to continue"
+        case .welcome: "Continue"
+        }
+    }
+
+    /// Every step is required. The app is only protective when all of these
+    /// layers are really on, so none of them can be tapped past.
     private var canAdvance: Bool {
-        guard step == .browsers || step == .vpn else { return true }
-        guard model.isAuthorized else { return true }
-        if step == .vpn { return model.unblockedVPNs.isEmpty }
-        guard !model.detectedBrowsers.isEmpty else { return model.blockedBrowsersCount > 0 }
-        return model.unblockedBrowsers.isEmpty && model.browsersShielded
+        switch step {
+        case .welcome:
+            return true
+        case .safari:
+            return model.safariEnabled == true
+        case .screenTime:
+            return model.isAuthorized
+        case .adult:
+            return model.adultFilterOn
+        case .dns:
+            return model.dnsInstalled && model.dnsEnabled && model.detectedVPNs.isEmpty
+        case .browsers:
+            guard model.isAuthorized else { return false }
+            guard !model.detectedBrowsers.isEmpty else { return model.blockedBrowsersCount > 0 }
+            return model.unblockedBrowsers.isEmpty && model.browsersShielded
+        case .apps:
+            return model.lockedAppsCount > 0 && model.appsShielded
+        case .pin:
+            return model.pinSet
+        case .done:
+            return allTasksComplete
+        }
+    }
+
+    /// What Finish checks — the same list the summary on the last screen shows.
+    private var allTasksComplete: Bool {
+        model.safariEnabled == true
+            && model.isAuthorized
+            && model.adultFilterOn
+            && model.dnsInstalled
+            && model.dnsEnabled
+            && model.detectedVPNs.isEmpty
+            && model.blockedBrowsersCount > 0
+            && model.browsersShielded
+            && model.unblockedBrowsers.isEmpty
+            && model.lockedAppsCount > 0
+            && model.appsShielded
+            && model.pinSet
     }
 
     private func advance() {
+        guard canAdvance else { return }
         guard step != .done else {
             finish()
             return
@@ -917,17 +919,9 @@ struct OnboardingView: View {
         }
     }
 
-    /// Skips the current step only. Leaving the whole wizard is a separate choice
-    /// offered on the welcome screen, so an accidental tap cannot end setup.
-    private func skip() {
-        guard step != .welcome else {
-            finish()
-            return
-        }
-        advance()
-    }
-
+    /// The only way out of setup, and only once every layer is actually on.
     private func finish() {
+        guard allTasksComplete else { return }
         didComplete = true
         Task { await model.refresh() }
         dismiss()

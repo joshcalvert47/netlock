@@ -12,6 +12,7 @@ Usage:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
@@ -21,6 +22,59 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / "Scripts" / "lists"
 OUTPUT = ROOT / "IOS" / "NetlockSafari" / "blockerList.json"
+# The filter VPN answers these names itself, so it ships a plain list instead of
+# Safari rules. It is deliberately smaller than the blocker: the tunnel holds it
+# in memory while it runs, and untested names still go to the filtered resolver.
+TUNNEL_OUTPUT = ROOT / "IOS" / "NetlockVPN" / "blocklist.txt"
+TUNNEL_ADULT_BUDGET = 60_000
+TUNNEL_THREAT_BUDGET = 25_000
+
+# Public encrypted-DNS resolvers. An app that hard-codes one of these hostnames
+# would otherwise resolve it through the tunnel and then talk DoH/DoT straight
+# past the filter. (A hard-coded IP address still gets through; that needs a
+# full tunnel, not a DNS one.)
+DOH_DOMAINS = {
+    "dns.google",
+    "dns.google.com",
+    "cloudflare-dns.com",
+    "mozilla.cloudflare-dns.com",
+    "one.one.one.one",
+    "doh.opendns.com",
+    "dns.quad9.net",
+    "doh.cleanbrowsing.org",
+    "dns.adguard-dns.com",
+    "dns.adguard.com",
+    "doh.libredns.gr",
+    "dns.nextdns.io",
+    "doh.mullvad.net",
+    "dns.alidns.com",
+    "doh.pub",
+}
+
+# VPN vendors' own sites. A child cannot install a VPN app Netlock does not know
+# about, but blocking the sign-up pages removes the obvious workaround.
+VPN_DOMAINS = {
+    "nordvpn.com",
+    "expressvpn.com",
+    "surfshark.com",
+    "protonvpn.com",
+    "mullvad.net",
+    "windscribe.com",
+    "ipvanish.com",
+    "privateinternetaccess.com",
+    "tunnelbear.com",
+    "cyberghostvpn.com",
+    "hide.me",
+    "vyprvpn.com",
+    "psiphon.ca",
+    "speedify.com",
+    "purevpn.com",
+    "hotspotshield.com",
+    "atlasvpn.com",
+    "openvpn.net",
+    "wireguard.com",
+    "tailscale.com",
+}
 
 ADULT_URL = "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn/hosts"
 THREAT_URL = "https://phishing.army/download/phishing_army_blocklist_extended.txt"
@@ -123,6 +177,34 @@ def parse_plain(text: str) -> set[str]:
     return domains
 
 
+def sample(domains: set[str], budget: int) -> set[str]:
+    """A deterministic, alphabetically unbiased slice of a larger feed.
+
+    Taking the first N sorted names would block only the beginning of the
+    alphabet; hashing first spreads the selection over the whole list.
+    """
+    if len(domains) <= budget:
+        return domains
+    ordered = sorted(domains, key=lambda d: hashlib.sha256(d.encode()).hexdigest())
+    return set(ordered[:budget])
+
+
+def write_tunnel_list(adult: set[str], threat: set[str]) -> None:
+    domains = sorted(
+        sample(adult, TUNNEL_ADULT_BUDGET)
+        | sample(threat, TUNNEL_THREAT_BUDGET)
+        | VPN_DOMAINS
+        | DOH_DOMAINS
+    )
+    TUNNEL_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    TUNNEL_OUTPUT.write_text("\n".join(domains) + "\n")
+    size = TUNNEL_OUTPUT.stat().st_size
+    print(
+        f"tunnel domains={len(domains)} size={size / 1024:.0f}KB "
+        f"-> {TUNNEL_OUTPUT.relative_to(ROOT)}"
+    )
+
+
 def rules_for(domains: set[str]) -> list[dict]:
     ordered = sorted(domains)
     rules: list[dict] = []
@@ -165,6 +247,8 @@ def main() -> int:
     adult = set(sorted(adult)[:ADULT_BUDGET])
     threat = set(sorted(threat - adult)[:THREAT_BUDGET])
     combined = adult | threat
+
+    write_tunnel_list(adult, threat)
 
     rules = rules_for(combined)
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)

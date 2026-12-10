@@ -1,0 +1,134 @@
+import Foundation
+import Network
+import NetworkExtension
+
+/// The filter itself. The tunnel only routes DNS into here, so every packet is
+/// a lookup: refused names are answered on the spot, everything else is
+/// resolved through the encrypted upstream.
+///
+/// State is confined to `queue`; the sendable hop is only the detached resolve
+/// work, which returns to that queue before touching anything.
+final class DNSProxy: @unchecked Sendable {
+    private struct Client {
+        let address: UInt32
+        let port: UInt16
+        /// The DNS server the app sent the query to, used as the reply's source.
+        let server: UInt32
+    }
+
+    private let queue = DispatchQueue(label: "com.joshc.netlock.dns", qos: .userInitiated)
+    private let upstream: DNSUpstream
+    private let dohHost: String
+    private let dohAddress: UInt32
+
+    private var flow: NEPacketTunnelFlow?
+    private var filter = DomainFilter(domains: [])
+    private var isRunning = false
+
+    init(upstream: DNSUpstream, dohHost: String, dohAddress: UInt32) {
+        self.upstream = upstream
+        self.dohHost = dohHost
+        self.dohAddress = dohAddress
+    }
+
+    func start(flow: NEPacketTunnelFlow, filter: DomainFilter) {
+        self.flow = flow
+        self.filter = filter
+        isRunning = true
+        readPackets()
+    }
+
+    func stop() {
+        isRunning = false
+        flow = nil
+        upstream.cancel()
+    }
+
+    private func readPackets() {
+        guard isRunning, let flow else { return }
+        flow.readPackets { [weak self] packets, protocols in
+            guard let self else { return }
+            self.queue.async {
+                guard self.isRunning else { return }
+                for (index, packet) in packets.enumerated() {
+                    let family = index < protocols.count ? protocols[index].int32Value : AF_INET
+                    guard family == AF_INET else { continue }
+                    self.handle(packet)
+                }
+                self.readPackets()
+            }
+        }
+    }
+
+    private func handle(_ packet: Data) {
+        guard let datagram = IPv4Packet.parse(packet),
+              datagram.protocolNumber == 17,
+              datagram.destinationPort == 53,
+              let query = DNSMessage.query(in: datagram.payload)
+        else { return }
+
+        let client = Client(
+            address: datagram.source,
+            port: datagram.sourcePort,
+            server: datagram.destination
+        )
+
+        if filter.blocks(query.name) {
+            send(
+                DNSMessage.reply(to: query, in: datagram.payload, rcode: DNSMessage.rcodeNXDomain),
+                to: client
+            )
+            return
+        }
+
+        // The proxy's own encrypted lookups need the endpoint's address before
+        // they can ask anybody. Answering them here keeps resolving the
+        // resolver from looping back into this tunnel.
+        if query.name == dohHost {
+            let answer = query.type == DNSMessage.typeAAAA ? [] : IPv4Packet.bytes(dohAddress)
+            send(
+                DNSMessage.reply(
+                    to: query,
+                    in: datagram.payload,
+                    rcode: DNSMessage.rcodeSuccess,
+                    answer: answer
+                ),
+                to: client
+            )
+            return
+        }
+
+        let request = datagram.payload
+        Task { [weak self] in
+            guard let self else { return }
+            let response = await self.upstream.resolve(request)
+            self.queue.async {
+                guard self.isRunning else { return }
+                if let response {
+                    self.send(response, to: client)
+                } else {
+                    self.send(
+                        DNSMessage.reply(
+                            to: query,
+                            in: request,
+                            rcode: DNSMessage.rcodeServFail
+                        ),
+                        to: client
+                    )
+                }
+            }
+        }
+    }
+
+    private func send(_ payload: Data, to client: Client) {
+        guard isRunning, let flow else { return }
+        let packet = IPv4Packet.datagram(
+            payload: payload,
+            source: client.server,
+            sourcePort: 53,
+            destination: client.address,
+            destinationPort: client.port
+        )
+        flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
+    }
+}

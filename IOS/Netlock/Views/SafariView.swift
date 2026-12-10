@@ -24,9 +24,9 @@ struct SafariView: View {
                         isEnabled: model.isAuthorized
                     )
 
-                    Divider()
-
                     if SystemSettings.canOpenSafariExtensions {
+                        Divider()
+
                         Button {
                             SystemSettings.openSafariExtensions()
                         } label: {
@@ -34,11 +34,7 @@ struct SafariView: View {
                         }
                         .buttonStyle(PressableStyle())
                         .tint(.primary)
-
-                        Divider()
                     }
-
-                    SettingsPathRow(target: .safariExtension)
                 }
 
                 if model.safariEnabled == false, model.isAuthorized {
