@@ -54,7 +54,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             NEIPv4Route(destinationAddress: "198.18.0.0", subnetMask: "255.255.255.0")
         ]
         settings.ipv4Settings = ipv4
-        settings.dnsSettings = NEDNSSettings(servers: [Self.serverAddress])
+        let dns = NEDNSSettings(servers: [Self.serverAddress])
+        // This is a split tunnel: the default route stays outside, so iOS only
+        // sends lookups to this resolver when it is the default match domain.
+        // Without this, every query keeps using the physical network's DNS and
+        // the filter never sees a packet, even while the tunnel reports
+        // connected — which is exactly what the leak check calls a bypass.
+        dns.matchDomains = [""]
+        settings.dnsSettings = dns
 
         setTunnelNetworkSettings(settings) { [weak self] error in
             guard let self else {
