@@ -99,6 +99,17 @@ final class FilterVPNController {
         try await removeConfiguration()
     }
 
+    /// Stops the tunnel and clears the on-demand rule, but keeps the
+    /// configuration. That is what lets a parent hand the one VPN slot to
+    /// another app and start filtering again without a new permission prompt.
+    func pause() async throws {
+        guard let manager = try await load() else { throw ControllerError.notInstalled }
+        manager.isOnDemandEnabled = false
+        try await save(manager)
+        manager.connection.stopVPNTunnel()
+        cached = manager
+    }
+
     /// Puts the on-demand rule back if anything turned it off. The rule is what
     /// brings the tunnel back after a reboot or a network change, and it is the
     /// one part of the configuration an app can restore on its own.

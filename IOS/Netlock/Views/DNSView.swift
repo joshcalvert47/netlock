@@ -16,7 +16,7 @@ struct DNSView: View {
                 if !model.isAuthorized {
                     CardGroup(
                         title: "Access",
-                        footer: "Screen Time access is what lets Netlock block the other VPN apps that would take DNS away from this one."
+                        footer: "Screen Time access is what lets Netlock lock apps, filter browsers and lock the phone when the tunnel drops."
                     ) {
                         Button {
                             Task { await model.authorize(as: .individual) }
@@ -30,14 +30,16 @@ struct DNSView: View {
 
                 CardGroup(
                     title: "Filter VPN",
-                    footer: "Netlock runs this iPhone's VPN connection, so every app's lookups go through the filter — not just Safari's. iOS allows one VPN at a time, and if another VPN app replaces this one Netlock reconnects the tunnel on its own."
+                    footer: "Netlock runs this iPhone's VPN connection, so every app's lookups go through the filter — not just Safari's. iOS allows one VPN at a time, which is why it also stops another VPN from taking DNS while it runs."
                 ) {
                     CardToggle(
                         symbol: "lock.shield.fill",
                         title: "Filter every app",
-                        subtitle: model.dnsInstalled
-                            ? "On-demand: iOS keeps it on"
-                            : "Adds Netlock to Settings → VPN",
+                        subtitle: model.filterPaused
+                            ? "Paused: another VPN can run now"
+                            : (model.dnsInstalled
+                                ? "On-demand: iOS keeps it on"
+                                : "Adds Netlock to Settings → VPN"),
                         isOn: filterBinding
                     )
 
@@ -64,12 +66,6 @@ struct DNSView: View {
                         isOn: model.canaryResult == .filtered
                     )
 
-                    StatusRow(
-                        symbol: "shield.slash",
-                        title: "VPN apps",
-                        value: vpnAppsValue,
-                        isOn: model.isVPNLayerActive
-                    )
                 }
 
                 if model.vpnConnected {
@@ -104,24 +100,45 @@ struct DNSView: View {
                 }
 
                 CardGroup(
-                    title: "Other VPN apps",
-                    footer: "VPN apps have to be removed, not just blocked: a shielded app keeps its configuration and can be switched back on. Blocking new installs in the Screen Time tab stops replacements arriving. On iOS 26.4 and later Netlock sees every installed app, not only the ones in its list."
+                    title: "Tailscale and other VPNs",
+                    footer: "iOS runs one VPN at a time, so Netlock and a tailnet cannot both connect. Pause the filter first, then start the other VPN: the tailnet works and nothing is filtered or locked while the pause lasts. The parent PIN is needed to pause; turning filtering back on needs no PIN."
                 ) {
-                    if model.detectedVPNs.isEmpty {
-                        Text("None found on this iPhone.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(model.detectedVPNs) { app in
-                            StatusRow(
-                                symbol: app.symbol,
-                                title: app.name,
-                                value: "Remove",
-                                isOn: false
-                            )
-                        }
-                    }
+                    if model.filterPaused {
+                        StatusRow(
+                            symbol: "pause.circle.fill",
+                            title: "Filter paused",
+                            value: "Off",
+                            isOn: false
+                        )
 
+                        Divider()
+
+                        Button {
+                            Task { await model.resumeFilter() }
+                        } label: {
+                            CardRow(
+                                symbol: "play.circle",
+                                title: "Resume filtering",
+                                showsChevron: false
+                            )
+                            .font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(PressableStyle())
+                        .disabled(model.isWorking)
+                    } else {
+                        Button {
+                            pauseVPN()
+                        } label: {
+                            CardRow(
+                                symbol: "pause.circle",
+                                title: "Pause filter for another VPN",
+                                showsChevron: false
+                            )
+                            .font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(PressableStyle())
+                        .disabled(!model.dnsInstalled || model.isWorking)
+                    }
                 }
 
                 if !model.events.isEmpty {
@@ -181,6 +198,9 @@ struct DNSView: View {
     // MARK: - Copy
 
     private var headerSubtitle: String {
+        if model.filterPaused {
+            return "Paused so another VPN can run. Nothing is filtered."
+        }
         if model.vpnConnected {
             return "Another VPN has taken DNS from the filter."
         }
@@ -197,6 +217,7 @@ struct DNSView: View {
     }
 
     private var tunnelValue: String {
+        if model.filterPaused { return "Paused" }
         if model.dnsEnabled { return "Connected" }
         if model.tunnelConnecting { return "Connecting" }
         return model.dnsInstalled ? "Off" : "Not set up"
@@ -212,17 +233,11 @@ struct DNSView: View {
         }
     }
 
-    private var vpnAppsValue: String {
-        if !model.isAuthorized { return "Needs access" }
-        guard !model.detectedVPNs.isEmpty else { return "None installed" }
-        return "\(model.detectedVPNs.count) to remove"
-    }
-
     // MARK: - Actions
 
     private var filterBinding: Binding<Bool> {
         Binding(
-            get: { model.dnsInstalled },
+            get: { model.dnsInstalled && !model.filterPaused },
             set: { value in
                 if !value, model.pinSet {
                     pinRequest = PINRequest(
@@ -235,6 +250,16 @@ struct DNSView: View {
                 Task { await model.setFilterVPN(value) }
             }
         )
+    }
+
+    private func pauseVPN() {
+        guard model.pinSet else {
+            Task { await model.pauseFilter() }
+            return
+        }
+        pinRequest = PINRequest(
+            title: "Enter your parent PIN to pause filtering for another VPN."
+        ) { await model.pauseFilter() }
     }
 
     private func removeVPN() {

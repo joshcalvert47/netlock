@@ -227,7 +227,7 @@ struct OnboardingView: View {
         if !model.isAuthorized { return .screenTime }
         if !model.adultFilterOn { return .adult }
         if !(model.dnsInstalled && model.dnsEnabled) { return .dns }
-        if model.blockedBrowsersCount == 0 || !model.browsersShielded || !model.unblockedBrowsers.isEmpty { return .browsers }
+        if !model.browsersCovered { return .browsers }
         if model.lockedAppsCount == 0 || !model.appsShielded { return .apps }
         if !model.pinSet { return .pin }
         return nil
@@ -470,7 +470,7 @@ struct OnboardingView: View {
                 Divider()
                 layerLine("lock.shield.fill", "Filter VPN", "Every app's internet traffic")
                 Divider()
-                layerLine("globe", "Only Safari", "Other browsers blocked")
+                layerLine("globe", "Other browsers", "Filtered, not blocked")
                 Divider()
                 layerLine("shield.slash.fill", "VPN apps", "Blocked while DNS is on")
                 Divider()
@@ -565,7 +565,7 @@ struct OnboardingView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Netlock becomes the VPN")
                             .font(.subheadline.weight(.semibold))
-                        Text("Every app's DNS goes through it, so blocked sites fail everywhere. Other VPN apps can't run at the same time.")
+                        Text("Every app's DNS goes through it, so blocked sites fail everywhere. iOS runs one VPN at a time; the VPN tab can pause filtering when you need a tailnet.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -600,76 +600,38 @@ struct OnboardingView: View {
 
                 note("iOS asks once for permission to add Netlock under VPN settings. After that the tunnel stays on by itself.")
             }
-
-            if !model.detectedVPNs.isEmpty {
-                card {
-                    HStack {
-                        Text("VPN apps on this iPhone")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer(minLength: 8)
-                        Text("\(model.detectedVPNs.count)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-
-                    ForEach(model.detectedVPNs) { app in
-                        HStack(spacing: 12) {
-                            Image(systemName: app.symbol)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .frame(width: 22)
-                            Text(app.name)
-                                .font(.subheadline.weight(.semibold))
-                            Spacer(minLength: 8)
-                            Text("Remove")
-                                .font(.footnote.weight(.medium))
-                                .foregroundStyle(.red)
-                        }
-                    }
-
-                    secondaryButton("Check again", systemImage: "arrow.clockwise") {
-                        Task { await model.refresh() }
-                    }
-                }
-
-                note("Delete these apps from the Home Screen. They install again in seconds and a VPN app can take DNS from the filter even while shielded, so none can stay.")
-            }
         }
     }
 
     private var browsersContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             card {
-                selectionLine(title: "Browsers to block", count: model.blockedBrowsersCount) {
-                    picker = .browsers
-                }
-                .disabled(!model.isAuthorized)
+                statusLine(
+                    "Browsers filtered",
+                    value: model.browsersFiltered
+                        ? "On"
+                        : "Needs the adult filter and the filter VPN",
+                    isOn: model.browsersFiltered
+                )
 
                 Divider()
 
-                Toggle(isOn: browsersBinding) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Only Safari")
-                            .font(.subheadline.weight(.semibold))
-                        Text("Block every selected browser")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .disabled(!model.isAuthorized)
+                statusLine(
+                    "Safari blocker",
+                    value: model.safariEnabled == true ? "On" : "Off",
+                    isOn: model.safariEnabled == true
+                )
             }
 
             if !model.detectedBrowsers.isEmpty {
                 card {
                     HStack {
-                        Text("Found on this iPhone")
+                        Text("Browsers on this iPhone")
                             .font(.subheadline.weight(.semibold))
                         Spacer(minLength: 8)
-                        Text("\(model.detectedBrowsers.count - model.unblockedBrowsers.count) of \(model.detectedBrowsers.count) blocked")
+                        Text(model.browsersFiltered ? "Filtered" : "Not filtered")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .monospacedDigit()
                     }
 
                     ForEach(model.detectedBrowsers) { browser in
@@ -681,28 +643,15 @@ struct OnboardingView: View {
                             Text(browser.name)
                                 .font(.subheadline.weight(.semibold))
                             Spacer(minLength: 8)
-                            Text(model.isBlocked(browser) ? "Blocked" : "Allowed")
+                            Text(model.isBlocked(browser) ? "Blocked" : "Filtered")
                                 .font(.footnote.weight(.medium))
-                                .foregroundStyle(model.isBlocked(browser) ? Color.green : Color.red)
+                                .foregroundStyle(.green)
                         }
-                    }
-
-                    if !model.unblockedBrowsers.isEmpty {
-                        secondaryButton("Block all found browsers", systemImage: "shield.lefthalf.filled") {
-                            model.blockDetectedBrowsers()
-                        }
-                        .disabled(!model.isAuthorized)
                     }
                 }
             }
 
-            if !model.unblockedBrowsers.isEmpty {
-                note("These browsers are installed on this iPhone and can open any site. Block them to continue.")
-            } else if model.blockedBrowsersCount == 0 {
-                note("Select at least one browser to continue. Safari is never blocked.")
-            } else {
-                note("Safari is never blocked. Everything else stays out of reach.")
-            }
+            note("Chrome, Firefox and every other browser stay usable. The adult filter and the filter VPN clean their pages, so you do not have to block them. Safari is never blocked and is filtered the same way.")
         }
     }
 
@@ -781,9 +730,7 @@ struct OnboardingView: View {
                 Divider()
                 checkLine("Filter VPN", model.dnsInstalled && model.dnsEnabled)
                 Divider()
-                checkLine("Only Safari", model.browsersShielded)
-                Divider()
-                checkLine("VPN apps blocked", model.isVPNLayerActive)
+                checkLine("Browsers filtered", model.browsersCovered)
                 Divider()
                 checkLine("Parent PIN", model.pinSet)
             }
@@ -836,14 +783,9 @@ struct OnboardingView: View {
         case .safari: "Turn on the Safari blocker"
         case .screenTime: "Allow Screen Time access"
         case .adult: "Turn on adult filtering"
-        case .dns:
-            model.dnsEnabled
-                ? "Remove every VPN app first"
-                : "Turn on the filter VPN"
+        case .dns: "Turn on the filter VPN"
         case .browsers:
-            model.unblockedBrowsers.isEmpty
-                ? "Select browsers to continue"
-                : "Block every browser to continue"
+            "Turn on the adult filter and filter VPN first"
         case .apps: "Lock at least one app"
         case .pin: "Set a parent PIN"
         case .done: "Finish every step to continue"
@@ -864,11 +806,11 @@ struct OnboardingView: View {
         case .adult:
             return model.adultFilterOn
         case .dns:
-            return model.dnsInstalled && model.dnsEnabled && model.detectedVPNs.isEmpty
+            return model.dnsInstalled && model.dnsEnabled
         case .browsers:
-            guard model.isAuthorized else { return false }
-            guard !model.detectedBrowsers.isEmpty else { return model.blockedBrowsersCount > 0 }
-            return model.unblockedBrowsers.isEmpty && model.browsersShielded
+            // Other browsers are filtered by the adult filter and the filter
+            // VPN, so nothing has to be blocked to continue.
+            return model.browsersCovered
         case .apps:
             return model.lockedAppsCount > 0 && model.appsShielded
         case .pin:
@@ -885,10 +827,7 @@ struct OnboardingView: View {
             && model.adultFilterOn
             && model.dnsInstalled
             && model.dnsEnabled
-            && model.detectedVPNs.isEmpty
-            && model.blockedBrowsersCount > 0
-            && model.browsersShielded
-            && model.unblockedBrowsers.isEmpty
+            && model.browsersCovered
             && model.lockedAppsCount > 0
             && model.appsShielded
             && model.pinSet
@@ -1086,17 +1025,6 @@ struct OnboardingView: View {
             set: { value in
                 gate(isOff: !value, title: "Enter your parent PIN to turn off adult content filtering.") {
                     await model.setAdultFilter(value)
-                }
-            }
-        )
-    }
-
-    private var browsersBinding: Binding<Bool> {
-        Binding(
-            get: { model.browsersShielded },
-            set: { value in
-                gate(isOff: !value, title: "Enter your parent PIN to allow other browsers.") {
-                    await model.setBrowsersLocked(value)
                 }
             }
         )

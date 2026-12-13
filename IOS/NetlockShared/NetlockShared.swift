@@ -17,6 +17,20 @@ enum NetlockShared {
         static let lockdownArmedAt = "netlock.lockdownArmedAt"
         static let lockdownReason = "netlock.lockdownReason"
         static let essentialsOn = "netlock.essentialsOn"
+        static let paused = "netlock.paused"
+    }
+
+    // MARK: - Pause
+
+    /// The parent handed the VPN slot to another app on purpose. The extension
+    /// reads this in `stopTunnel` so a deliberate stop does not arm the
+    /// dead-man switch.
+    static var isPaused: Bool {
+        defaults.bool(forKey: Key.paused)
+    }
+
+    static func setPaused(_ paused: Bool) {
+        defaults.set(paused, forKey: Key.paused)
     }
 
     // MARK: - Essentials

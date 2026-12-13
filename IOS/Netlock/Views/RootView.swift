@@ -36,9 +36,6 @@ struct RootView: View {
         )
         .task {
             await model.refresh()
-            // Windows for the DeviceActivity monitor: iOS re-applies the VPN
-            // shields at each boundary even when the app is closed.
-            ActivitySchedule.start()
             if !didCompleteOnboarding {
                 showOnboarding = true
             }

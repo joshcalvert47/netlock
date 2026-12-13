@@ -34,7 +34,7 @@ struct ScreenTimeView: View {
                 symbol: "hourglass",
                 title: "Screen Time",
                 subtitle: model.isAuthorized
-                    ? "\(controlsOn) of 3 controls on"
+                                            ? "\(controlsOn) of 2 controls on"
                     : "Access is off, so none of these controls can run."
             ) {
                 if !model.isAuthorized {
@@ -90,41 +90,53 @@ struct ScreenTimeView: View {
 
                 CardGroup(
                     title: "Browsers",
-                    footer: "Select every browser except Safari. Safari stays available."
+                    footer: "Chrome, Firefox and the rest stay usable. The adult filter and the filter VPN clean their pages, so blocking a browser is optional. Safari is never blocked and is filtered the same way."
                 ) {
-                    Button {
-                        choose(.browsers)
-                    } label: {
-                        CardRow(
-                            symbol: "globe",
-                            title: "Blocked browsers",
-                            value: "\(model.blockedBrowsersCount)"
-                        )
-                    }
-                    .buttonStyle(PressableStyle())
-                    .disabled(!model.isAuthorized)
+                    StatusRow(
+                        symbol: "globe",
+                        title: "Browsers filtered",
+                        value: model.browsersFiltered ? "Filtered" : "Not filtered",
+                        isOn: model.browsersFiltered
+                    )
 
                     Divider()
 
                     CardToggle(
                         symbol: "safari.fill",
-                        title: "Only Safari",
+                        title: "Block other browsers",
+                        subtitle: "Optional, on top of filtering",
                         isOn: browsersLockedBinding,
                         isEnabled: model.isAuthorized
                     )
+
+                    Divider()
+
+                    Button {
+                        choose(.browsers)
+                    } label: {
+                        CardRow(
+                            symbol: "hand.raised.fill",
+                            title: "Browsers to block",
+                            value: "\(model.blockedBrowsersCount)"
+                        )
+                    }
+                    .buttonStyle(PressableStyle())
+                    .disabled(!model.isAuthorized)
                 }
 
                 if !model.detectedBrowsers.isEmpty {
                     CardGroup(
                         title: "Browsers found",
-                        footer: "iOS publishes no list of installed apps, so Netlock checks the browsers it knows. A browser that isn't found here has to be picked by hand above."
+                        footer: "iOS publishes no list of installed apps, so Netlock checks the browsers it knows. Every browser here is filtered, whether or not it is blocked."
                     ) {
                         ForEach(model.detectedBrowsers) { browser in
                             StatusRow(
                                 symbol: browser.symbol,
                                 title: browser.name,
-                                value: model.isBlocked(browser) ? "Blocked" : "Allowed",
-                                isOn: model.isBlocked(browser)
+                                value: model.isBlocked(browser)
+                                    ? "Blocked"
+                                    : (model.browsersFiltered ? "Filtered" : "Allowed"),
+                                isOn: model.isBlocked(browser) || model.browsersFiltered
                             )
                         }
 
@@ -150,37 +162,16 @@ struct ScreenTimeView: View {
 
                 CardGroup(
                     title: "VPN",
-                    footer: "Netlock's own VPN is the DNS filter, and iOS allows only one at a time. A VPN app has to be removed rather than just shielded: its configuration can be switched back on. Blocking new app installs below stops new ones arriving."
+                    footer: "Netlock's own VPN is the DNS filter. iOS allows one VPN at a time, so another VPN stops it and the lock stays on until it is back. To use a tailnet on purpose, pause the filter on the VPN tab first."
                 ) {
                     StatusRow(
                         symbol: "lock.shield",
                         title: "Netlock filter VPN",
-                        value: model.dnsEnabled ? "Connected" : "Off",
+                        value: model.filterPaused
+                            ? "Paused"
+                            : (model.dnsEnabled ? "Connected" : "Off"),
                         isOn: model.dnsEnabled
                     )
-
-                    Divider()
-
-                    StatusRow(
-                        symbol: "shield.slash",
-                        title: "VPN apps installed",
-                        value: vpnStatus,
-                        isOn: model.detectedVPNs.isEmpty
-                    )
-
-                    if !model.detectedVPNs.isEmpty {
-                        Divider()
-
-                        ForEach(model.detectedVPNs) { app in
-                            StatusRow(
-                                symbol: app.symbol,
-                                title: app.name,
-                                value: "Remove",
-                                isOn: false
-                            )
-                        }
-                    }
-
                 }
 
                 CardGroup(
@@ -282,18 +273,11 @@ struct ScreenTimeView: View {
         }
     }
 
-    private var vpnStatus: String {
-        if !model.isAuthorized { return "Needs access" }
-        if model.detectedVPNs.isEmpty { return "None installed" }
-        return "Remove \(model.detectedVPNs.count)"
-    }
-
     /// How many of the three Screen Time controls the system reports as on.
     private var controlsOn: Int {
         var count = 0
         if model.appsShielded { count += 1 }
         if model.browsersShielded { count += 1 }
-        if model.vpnShielded { count += 1 }
         return count
     }
 

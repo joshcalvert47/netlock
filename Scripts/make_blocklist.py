@@ -33,47 +33,48 @@ TUNNEL_THREAT_BUDGET = 25_000
 # would otherwise resolve it through the tunnel and then talk DoH/DoT straight
 # past the filter. (A hard-coded IP address still gets through; that needs a
 # full tunnel, not a DNS one.)
+#
+# `DomainFilter.bypassDomains` in the extension ships the same hosts in code, so
+# an older list cannot reopen the hole. Keep the two in step.
 DOH_DOMAINS = {
     "dns.google",
     "dns.google.com",
+    "dns64.dns.google",
     "cloudflare-dns.com",
     "mozilla.cloudflare-dns.com",
     "one.one.one.one",
+    "1dot1dot1dot1.cloudflare-dns.com",
     "doh.opendns.com",
     "dns.quad9.net",
+    "dns9.quad9.net",
+    "doh.quad9.net",
     "doh.cleanbrowsing.org",
+    "dns.cleanbrowsing.org",
     "dns.adguard-dns.com",
     "dns.adguard.com",
+    "doh.adguard-dns.com",
     "doh.libredns.gr",
     "dns.nextdns.io",
+    "doh.nextdns.io",
     "doh.mullvad.net",
+    "dns.mullvad.net",
+    "doh.controld.com",
+    "dns.controld.com",
+    "doh.dns.sb",
+    "doh.applied-privacy.net",
+    "doh.ffmuc.net",
+    "doh.digitale-gesellschaft.ch",
+    "dnsforge.de",
+    "doh.dnsforge.de",
     "dns.alidns.com",
+    "doh.alidns.com",
     "doh.pub",
-}
-
-# VPN vendors' own sites. A child cannot install a VPN app Netlock does not know
-# about, but blocking the sign-up pages removes the obvious workaround.
-VPN_DOMAINS = {
-    "nordvpn.com",
-    "expressvpn.com",
-    "surfshark.com",
-    "protonvpn.com",
-    "mullvad.net",
-    "windscribe.com",
-    "ipvanish.com",
-    "privateinternetaccess.com",
-    "tunnelbear.com",
-    "cyberghostvpn.com",
-    "hide.me",
-    "vyprvpn.com",
-    "psiphon.ca",
-    "speedify.com",
-    "purevpn.com",
-    "hotspotshield.com",
-    "atlasvpn.com",
-    "openvpn.net",
-    "wireguard.com",
-    "tailscale.com",
+    "dot.pub",
+    "doh.360.cn",
+    "doh.bunny.net",
+    "dns0.eu",
+    "zero.dns0.eu",
+    "public.dns.iij.jp",
 }
 
 ADULT_URL = "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn/hosts"
@@ -193,7 +194,6 @@ def write_tunnel_list(adult: set[str], threat: set[str]) -> None:
     domains = sorted(
         sample(adult, TUNNEL_ADULT_BUDGET)
         | sample(threat, TUNNEL_THREAT_BUDGET)
-        | VPN_DOMAINS
         | DOH_DOMAINS
     )
     TUNNEL_OUTPUT.parent.mkdir(parents=True, exist_ok=True)

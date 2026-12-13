@@ -73,17 +73,11 @@ final class DNSProxy: @unchecked Sendable {
             server: datagram.destination
         )
 
-        if filter.blocks(query.name) {
-            send(
-                DNSMessage.reply(to: query, in: datagram.payload, rcode: DNSMessage.rcodeNXDomain),
-                to: client
-            )
-            return
-        }
-
         // The proxy's own encrypted lookups need the endpoint's address before
         // they can ask anybody. Answering them here keeps resolving the
-        // resolver from looping back into this tunnel.
+        // resolver from looping back into this tunnel. This has to come before
+        // the blocklist: the resolver may share a parent domain with a public
+        // DoH endpoint that is on the list.
         if query.name == dohHost {
             let answer = query.type == DNSMessage.typeAAAA ? [] : IPv4Packet.bytes(dohAddress)
             send(
@@ -98,12 +92,35 @@ final class DNSProxy: @unchecked Sendable {
             return
         }
 
+        if filter.blocks(query.name) {
+            send(
+                DNSMessage.reply(to: query, in: datagram.payload, rcode: DNSMessage.rcodeNXDomain),
+                to: client
+            )
+            return
+        }
+
         let request = datagram.payload
         Task { [weak self] in
             guard let self else { return }
             let response = await self.upstream.resolve(request)
             self.queue.async {
                 guard self.isRunning else { return }
+                // The query name was clean, but the answer can point at a
+                // blocked host through a CNAME. Refuse it instead of leaking
+                // the address that the name resolved to.
+                if let response,
+                   DNSMessage.containsBlockedCNAME(in: response, isBlocked: self.filter.blocks) {
+                    self.send(
+                        DNSMessage.reply(
+                            to: query,
+                            in: request,
+                            rcode: DNSMessage.rcodeNXDomain
+                        ),
+                        to: client
+                    )
+                    return
+                }
                 if let response {
                     self.send(response, to: client)
                 } else {

@@ -36,7 +36,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let extraDomains = configuration["domains"] as? [String] ?? []
 
         let address = IPv4Packet.address(fallback) ?? IPv4Packet.address("1.1.1.3")!
-        let filter = DomainFilter(bundle: .main, extra: extraDomains)
+        // The tunnel's own resolver is allowed through: it is answered locally
+        // by DNSProxy, and blocking it would break encrypted lookups.
+        let filter = DomainFilter(
+            bundle: .main,
+            extra: extraDomains,
+            allowed: [dohHost]
+        )
         let upstream = DNSUpstream(endpoint: endpoint, fallbackAddress: fallback)
         let proxy = DNSProxy(upstream: upstream, dohHost: dohHost, dohAddress: address)
         self.proxy = proxy
@@ -87,15 +93,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     ) {
         proxy?.stop()
         proxy = nil
-        // iOS stops this tunnel when another VPN claims the one VPN slot, and it
-        // does that with Netlock suspended, so the app cannot react. The lock is
-        // armed here instead — the extension is the only Netlock code the system
-        // is running at that moment. A PIN-approved shutdown clears it again
-        // from the app once the tunnel is gone.
-        armLockdown()
-        // Through the App Group, so the app can show when filtering stopped and
-        // why, even if that was hours ago with the app closed.
-        NetlockShared.markLockdownArmed(reason: Self.describe(reason))
+        // A pause is deliberate: the parent gave the VPN slot away, so the lock
+        // must not come on. Anything else — another VPN, a removed
+        // configuration — arms it here, because iOS stops this tunnel with
+        // Netlock suspended and the app cannot react in time.
+        if !NetlockShared.isPaused {
+            armLockdown()
+            // Through the App Group, so the app can show when filtering stopped
+            // and why, even if that was hours ago with the app closed.
+            NetlockShared.markLockdownArmed(reason: Self.describe(reason))
+        }
         completionHandler()
     }
 

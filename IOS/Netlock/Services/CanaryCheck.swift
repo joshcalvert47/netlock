@@ -2,11 +2,12 @@ import Foundation
 
 /// Proves the filter is working instead of trusting the tunnel's own status.
 ///
-/// The two hosts below are on Netlock's blocklist (VPN vendors' sites) but not on
-/// Cloudflare for Families' list, so a refusal can only have come from our
-/// tunnel. If they resolve, lookups are leaving through something else — another
-/// VPN, a hard-coded DoH client, or a misinstalled configuration — and the app
-/// says so even though `NEVPNStatus` reports connected.
+/// The two hosts below are public encrypted-DNS endpoints: Netlock's own list
+/// refuses them by name, and Cloudflare for Families resolves them. So a refusal
+/// can only have come from our tunnel. If they resolve, lookups are leaving
+/// through something else — another VPN, a hard-coded DoH client, or a
+/// misinstalled configuration — and the app says so even though `NEVPNStatus`
+/// reports connected.
 enum CanaryCheck {
     enum Result {
         /// Every canary host was refused: the filter answered.
@@ -17,7 +18,7 @@ enum CanaryCheck {
         case unknown
     }
 
-    private static let hosts = ["nordvpn.com", "expressvpn.com"]
+    private static let hosts = ["dns.google", "one.one.one.one"]
 
     static func run() async -> Result {
         #if targetEnvironment(simulator)

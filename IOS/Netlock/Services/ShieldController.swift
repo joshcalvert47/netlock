@@ -12,7 +12,6 @@ final class ShieldController {
     private let settings = ManagedSettingsStore()
     private let apps = ManagedSettingsStore(named: ManagedSettingsStore.Name("Netlock.Apps"))
     private let browsers = ManagedSettingsStore(named: ManagedSettingsStore.Name("Netlock.Browsers"))
-    private let vpn = ManagedSettingsStore(named: ManagedSettingsStore.Name("Netlock.VPN"))
     private let lockdown = ManagedSettingsStore(named: ManagedSettingsStore.Name("Netlock.Lockdown"))
 
     var authorizationStatus: AuthorizationStatus {
@@ -81,36 +80,6 @@ final class ShieldController {
     var areBrowsersShielded: Bool {
         browsers.shield.applications?.isEmpty == false
             || browsers.shield.applicationCategories != nil
-    }
-
-    // MARK: - VPN apps
-
-    /// VPN apps are shielded for as long as Netlock holds Screen Time access,
-    /// because a VPN can take over DNS and silently undo the filtering.
-    /// `detected` carries the tokens the installed-app list handed over, so an
-    /// app outside the catalogue can still be shielded immediately.
-    func applyVPN(
-        _ selection: FamilyActivitySelection,
-        bundleIDs: Set<String> = [],
-        tokens detected: Set<ApplicationToken> = []
-    ) {
-        let tokens = selection.applicationTokens
-            .union(tokens(for: bundleIDs))
-            .union(detected)
-        vpn.shield.applications = tokens.isEmpty ? nil : tokens
-        vpn.shield.applicationCategories = selection.categoryTokens.isEmpty
-            ? nil
-            : .specific(selection.categoryTokens)
-    }
-
-    func clearVPN() {
-        vpn.shield.applications = nil
-        vpn.shield.applicationCategories = nil
-    }
-
-    var areVPNShielded: Bool {
-        vpn.shield.applications?.isEmpty == false
-            || vpn.shield.applicationCategories != nil
     }
 
     // MARK: - Tokens

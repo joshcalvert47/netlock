@@ -13,6 +13,7 @@ enum DNSMessage {
     }
 
     static let typeA: UInt16 = 1
+    static let typeCNAME: UInt16 = 5
     static let typeAAAA: UInt16 = 28
 
     static let rcodeSuccess: UInt8 = 0
@@ -60,6 +61,87 @@ enum DNSMessage {
             end: offset + 4,
             type: be16(data, offset)
         )
+    }
+
+    /// True when a name in the answer's CNAME chain is on the blocklist.
+    ///
+    /// A tracker can hide behind a clean first-party name: the query looks
+    /// innocent, but the answer points at a blocked host. Checking the chain
+    /// closes that gap, which the query name alone cannot.
+    static func containsBlockedCNAME(in data: Data, isBlocked: (String) -> Bool) -> Bool {
+        guard data.count >= 12 else { return false }
+        let questions = Int(be16(data, 4))
+        let answers = Int(be16(data, 6))
+        guard answers > 0 else { return false }
+
+        var offset = 12
+        for _ in 0..<questions {
+            guard let (_, next) = name(in: data, at: offset) else { return false }
+            offset = next + 4
+        }
+
+        for _ in 0..<answers {
+            guard let (_, afterName) = name(in: data, at: offset),
+                  afterName + 10 <= data.count
+            else { return false }
+
+            let type = be16(data, afterName)
+            let length = Int(be16(data, afterName + 8))
+            let start = afterName + 10
+            guard start + length <= data.count else { return false }
+
+            if type == typeCNAME,
+               let (target, _) = name(in: data, at: start),
+               isBlocked(target) {
+                return true
+            }
+            offset = start + length
+        }
+        return false
+    }
+
+    /// Reads a name that may use compression pointers. Returns the name and the
+    /// offset just past it in the original position (pointers are followed, but
+    /// the record after the name starts after the pointer).
+    private static func name(in data: Data, at start: Int) -> (String, Int)? {
+        var labels: [String] = []
+        var offset = start
+        var next = start
+        var first = true
+        var jumps = 0
+
+        while true {
+            guard offset < data.count else { return nil }
+            let length = Int(data[offset])
+
+            if length == 0 {
+                if first { next = offset + 1 }
+                break
+            }
+
+            if length & 0xC0 == 0xC0 {
+                guard offset + 1 < data.count else { return nil }
+                let pointer = Int(be16(data, offset) & 0x3FFF)
+                if first { next = offset + 2 }
+                first = false
+                guard jumps < 32, pointer < data.count else { return nil }
+                jumps += 1
+                offset = pointer
+                continue
+            }
+
+            guard length <= 63,
+                  offset + 1 + length <= data.count,
+                  labels.count < 32,
+                  let label = String(data: data[(offset + 1)..<(offset + 1 + length)], encoding: .utf8)
+            else { return nil }
+
+            labels.append(label)
+            offset += 1 + length
+            if first { next = offset }
+        }
+
+        return (labels.joined(separator: ".").lowercased(), next)
     }
 
     /// A reply that echoes the question. `answer` carries the address bytes of

@@ -147,7 +147,7 @@ struct HomeView: View {
 
     private var layersSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(title: "Layers", detail: "\(model.activeLayers) of 6 on")
+            SectionTitle(title: "Layers", detail: "\(model.activeLayers) of 5 on")
 
             LazyVGrid(columns: columns, spacing: 12) {
                 layerTile(
@@ -189,20 +189,12 @@ struct HomeView: View {
                 layerTile(
                     .screenTime,
                     symbol: "globe",
-                    title: "Only Safari",
+                    title: "Other browsers",
                     detail: browsersSubtitle,
-                    status: model.blockedBrowsersCount > 0 ? "\(model.blockedBrowsersCount) blocked" : "None",
-                    isOn: model.browsersShielded
+                    status: browserStatus,
+                    isOn: model.browsersCovered
                 )
 
-                layerTile(
-                    .screenTime,
-                    symbol: "shield.slash",
-                    title: "VPN apps",
-                    detail: vpnSubtitle,
-                    status: vpnStatus,
-                    isOn: model.isVPNLayerActive
-                )
             }
 
             Text("Every value is read back from the system. Tap a tile to open the screen that controls it.")
@@ -254,6 +246,7 @@ struct HomeView: View {
     // MARK: - Copy
 
     private var dnsStatus: String {
+        if model.filterPaused { return "Paused" }
         if model.vpnConnected { return "Bypassed" }
         if model.tunnelConnecting { return "Connecting" }
         return model.dnsEnabled ? "On" : "Off"
@@ -265,6 +258,7 @@ struct HomeView: View {
     }
 
     private var dnsSubtitle: String {
+        if model.filterPaused { return "Paused for another VPN" }
         if model.vpnConnected { return "Another VPN is on" }
         guard model.dnsInstalled else { return "Not set up yet" }
         return model.dnsEnabled ? "Every app, filtered" : "Set up, not connected"
@@ -283,23 +277,16 @@ struct HomeView: View {
     }
 
     private var browsersSubtitle: String {
-        guard model.blockedBrowsersCount > 0 else { return "None selected" }
-        return model.browsersShielded
-            ? "\(model.blockedBrowsersCount) blocked"
-            : "\(model.blockedBrowsersCount) selected, not blocked"
+        if model.browsersShielded {
+            return "\(model.blockedBrowsersCount) blocked"
+        }
+        guard model.browsersFiltered else { return "Filtering is off" }
+        guard !model.detectedBrowsers.isEmpty else { return "Filtered by DNS" }
+        return "\(model.detectedBrowsers.count) filtered, not blocked"
     }
 
-    private var vpnSubtitle: String {
-        if model.vpnConnected { return "Another VPN is on" }
-        if !model.isAuthorized { return "Needs Screen Time access" }
-        guard model.vpnAppsCount > 0 else { return "No VPN apps installed" }
-        return "Remove \(model.vpnAppsCount) VPN app\(model.vpnAppsCount == 1 ? "" : "s")"
-    }
-
-    private var vpnStatus: String {
-        if model.vpnConnected { return "Bypassed" }
-        if !model.isAuthorized { return "Off" }
-        if model.vpnAppsCount == 0 { return "None" }
-        return "\(model.vpnAppsCount) installed"
+    private var browserStatus: String {
+        if model.browsersShielded { return "Blocked" }
+        return model.browsersFiltered ? "Filtered" : "Off"
     }
 }
