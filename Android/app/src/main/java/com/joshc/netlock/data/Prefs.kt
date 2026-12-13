@@ -13,6 +13,7 @@ object Prefs {
     const val KEY_WANTED = "filterWanted"
     const val KEY_PAUSED = "paused"
     const val KEY_REVOKED = "revoked"
+    const val KEY_SCHEDULED = "scheduledPause"
 
     private lateinit var prefs: SharedPreferences
 
@@ -31,4 +32,9 @@ object Prefs {
     var revoked: Boolean
         get() = prefs.getBoolean(KEY_REVOKED, false)
         set(value) = prefs.edit().putBoolean(KEY_REVOKED, value).apply()
+
+    /** True while quiet hours hold the filter down, so they can lift it again. */
+    var scheduled: Boolean
+        get() = prefs.getBoolean(KEY_SCHEDULED, false)
+        set(value) = prefs.edit().putBoolean(KEY_SCHEDULED, value).apply()
 }

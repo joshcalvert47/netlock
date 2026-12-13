@@ -6,6 +6,7 @@ import com.joshc.netlock.dns.Dns
 import com.joshc.netlock.dns.DohClient
 import com.joshc.netlock.dns.DomainFilter
 import com.joshc.netlock.dns.Ipv4
+import com.joshc.netlock.dns.Ipv6
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
@@ -21,7 +22,8 @@ class DnsProxy(
     private val tun: ParcelFileDescriptor,
     private val filter: DomainFilter,
     private val dohHost: String,
-    private val dohAddress: Int
+    private val dohAddress: Int,
+    private val dohAddress6: ByteArray
 ) : Thread("netlock-dns") {
 
     companion object {
@@ -30,7 +32,8 @@ class DnsProxy(
         private const val MAX_PACKET = 32767
     }
 
-    private data class Client(val address: Int, val port: Int, val server: Int)
+    /** A client, plus the way its address family wraps an answer. */
+    private data class Client(val port: Int, val wrap: (ByteArray) -> ByteArray)
 
     @Volatile
     private var running = true
@@ -51,16 +54,51 @@ class DnsProxy(
             }
             if (length <= 0 || !running) continue
 
-            val datagram = Ipv4.parse(buffer, length) ?: continue
-            val query = Dns.query(datagram.payload) ?: continue
-            val client = Client(datagram.source, datagram.sourcePort, datagram.destination)
-            handle(query, datagram.payload, client, output)
+            // Both families are handled: an IPv6-only network gets an IPv6
+            // resolver address from the tunnel.
+            val v4 = Ipv4.parse(buffer, length)
+            val v6 = if (v4 == null) Ipv6.parse(buffer, length) else null
+            val payload = when {
+                v4 != null -> v4.payload
+                v6 != null -> v6.payload
+                else -> continue
+            }
+            val query = Dns.query(payload) ?: continue
+            val client = if (v4 != null) {
+                Client(v4.sourcePort) { answer ->
+                    Ipv4.datagram(
+                        payload = answer,
+                        source = v4.destination,
+                        sourcePort = 53,
+                        destination = v4.source,
+                        destinationPort = v4.sourcePort
+                    )
+                }
+            } else {
+                val packet = v6!!
+                Client(packet.sourcePort) { answer ->
+                    Ipv6.datagram(
+                        source = packet.destination,
+                        destination = packet.source,
+                        sourcePort = 53,
+                        destinationPort = packet.sourcePort,
+                        payload = answer
+                    )
+                }
+            }
+            handle(query, payload, client, output)
         }
     }
 
     private fun handle(question: Dns.Question, request: ByteArray, client: Client, output: OutputStream) {
         if (question.name == dohHost) {
-            val answer = if (question.type == Dns.TYPE_AAAA) ByteArray(0) else Ipv4.bytes(dohAddress)
+            // Answer both families here, so the app's own HTTPS connection never
+            // needs the network's resolver.
+            val answer = when (question.type) {
+                Dns.TYPE_A -> Ipv4.bytes(dohAddress)
+                Dns.TYPE_AAAA -> dohAddress6
+                else -> ByteArray(0)
+            }
             deliver(Dns.reply(request, question, Dns.RCODE_OK, answer), client, output)
             return
         }
@@ -97,13 +135,7 @@ class DnsProxy(
 
     private fun deliver(payload: ByteArray, client: Client, output: OutputStream) {
         if (!running) return
-        val packet = Ipv4.datagram(
-            payload = payload,
-            source = client.server,
-            sourcePort = 53,
-            destination = client.address,
-            destinationPort = client.port
-        )
+        val packet = client.wrap(payload)
         synchronized(output) {
             try {
                 output.write(packet)

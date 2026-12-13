@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Netlock</string>
+    <string name="filter_channel">DNS-Filter</string>
+    <string name="filter_running">DNS für alle Apps wird gefiltert</string>
+    <string name="filter_stop">Stoppen</string>
+
+    <!-- Status card -->
+    <string name="status_takeover_title">Ein anderes VPN hat übernommen</string>
+    <string name="status_takeover_detail">Die DNS-Filterung ist gestoppt. Schalte den Filter wieder ein.</string>
+    <string name="status_paused_title">Filter pausiert</string>
+    <string name="status_paused_detail">Das Tailnet darf den VPN-Platz nutzen. Schalte den Filter danach wieder ein.</string>
+    <string name="status_running_title">Alle Apps werden gefiltert</string>
+    <string name="status_running_detail">Alle DNS-Anfragen gehen zuerst durch die Sperrliste, dann an Cloudflare for Families.</string>
+    <string name="status_off_title">Filter ist aus</string>
+    <string name="status_off_detail">Keine App wird gefiltert, solange das VPN aus ist.</string>
+    <string name="stat_queries">Anfragen</string>
+    <string name="stat_blocked">Blockiert</string>
+    <string name="stat_leak">Leck-Test</string>
+
+    <!-- Filter card -->
+    <string name="filter_title">Filter-VPN</string>
+    <string name="filter_body">Netlock nimmt DNS von jeder App und beantwortet gesperrte Namen selbst. Nur die Adresse des Resolvers läuft durch den Tunnel. Der Webverkehr bleibt auf seinem normalen Weg.</string>
+    <string name="line_tunnel">Tunnel</string>
+    <string name="line_resolver">Resolver</string>
+    <string name="line_leak">Leck-Test</string>
+    <string name="resolver_name">Cloudflare for Families</string>
+    <string name="tunnel_connected">Verbunden</string>
+    <string name="tunnel_paused">Pausiert</string>
+    <string name="tunnel_off">Aus</string>
+    <string name="action_resume">Filter wieder einschalten</string>
+    <string name="action_check_again">Erneut prüfen</string>
+    <string name="action_pause">Pausieren</string>
+    <string name="action_turn_off">Ausschalten</string>
+    <string name="action_turn_on">Filter-VPN einschalten</string>
+    <string name="action_run_leak">Leck-Test starten</string>
+    <string name="action_remove_filter">Filter stattdessen entfernen</string>
+    <string name="leak_confirmed">Bestätigt</string>
+    <string name="leak_bypassed">Umgangen</string>
+    <string name="leak_not_tested">Nicht geprüft</string>
+
+    <!-- Extra blocked sites -->
+    <string name="sites_title">Zusätzlich gesperrte Seiten</string>
+    <string name="sites_body">Zusätzlich zur mitgelieferten Liste. Bis zu 50 Seiten.</string>
+    <string name="sites_placeholder">beispiel.de</string>
+    <string name="sites_empty">Noch nichts eingetragen.</string>
+    <string name="sites_add">Seite hinzufügen</string>
+    <string name="sites_remove">%1$s entfernen</string>
+
+    <!-- Quiet hours -->
+    <string name="quiet_title">Ruhezeiten</string>
+    <string name="quiet_body">Der Filter pausiert in diesem Zeitfenster jeden Tag.</string>
+    <string name="quiet_on">Täglich pausiert von %1$s bis %2$s.</string>
+    <string name="quiet_start">Beginnt %1$s</string>
+    <string name="quiet_end">Endet %1$s</string>
+
+    <!-- Parent PIN -->
+    <string name="pin_title">Eltern-PIN</string>
+    <string name="pin_on">An. Ausschalten, Pausieren oder eine gesperrte Seite entfernen braucht die PIN.</string>
+    <string name="pin_off">Aus. Jeder kann den Filter ausschalten. Setze eine PIN.</string>
+    <string name="pin_change">PIN ändern</string>
+    <string name="pin_remove">PIN entfernen</string>
+    <string name="pin_set">PIN setzen</string>
+    <string name="pin_dialog_title">Eltern-PIN</string>
+    <string name="pin_hint">4 bis 8 Ziffern</string>
+    <string name="recovery_title">Wiederherstellung per App</string>
+    <string name="recovery_on">An. Ein Code aus deiner Authenticator-App kann die PIN löschen.</string>
+    <string name="recovery_off">Aus. Wenn die PIN vergessen wird, gibt es keinen Weg zurück.</string>
+    <string name="recovery_show">Code zeigen</string>
+    <string name="recovery_disable">Ausschalten</string>
+    <string name="recovery_setup">Wiederherstellung einrichten</string>
+    <string name="recovery_use">Authenticator-Code nutzen</string>
+    <string name="recovery_dialog_title">Wiederherstellung per App</string>
+    <string name="recovery_instructions">Trage dieses Geheimnis in Google Authenticator, Authy oder eine andere Authenticator-App ein. Bewahre die App sicher auf. Das Geheimnis wird nur hier angezeigt.</string>
+    <string name="recovery_secret_label">Geheimnis</string>
+    <string name="recovery_uri_label">Link</string>
+    <string name="recovery_code_hint">6-stelliger Code</string>
+
+    <!-- Managed mode -->
+    <string name="managed_title">Verwalteter Modus</string>
+    <string name="managed_off_body">Ein Elternteil kann das Telefon verwalten. Dafür sind ein Werksreset und ein adb-Befehl nötig. Das schaltet App-Sperren, deinstall-Schutz und den dauerhaften Filter frei.</string>
+    <string name="managed_owner_body">Dieses Telefon wird von Netlock verwaltet. Die Schalter gelten sofort.</string>
+    <string name="managed_always_on">Filter immer eingeschaltet lassen</string>
+    <string name="managed_uninstall">Deinstallation von Netlock sperren</string>
+    <string name="managed_lock_now">Bildschirm jetzt sperren</string>
+    <string name="managed_apps">Apps sperren</string>
+    <string name="managed_apps_empty">Keine Apps gefunden.</string>
+
+    <!-- Log -->
+    <string name="log_title">Protokoll</string>
+    <string name="log_body">Nur auf diesem Telefon. Neueste zuerst.</string>
+    <string name="log_empty">Noch nichts.</string>
+    <string name="log_clear">Leeren</string>
+
+    <!-- Android limits -->
+    <string name="limits_title">Grenzen von Android</string>
+    <string name="limits_body">Diese Version ist der Filter, und sie läuft auf jedem Telefon. Android hat kein Gegenstück zu Screen Time. App-Sperren, Browser-Sperren, Installations-Sperren und die Systemsperre nach einem Tunnelabbruch kann eine normale App nicht setzen. Dafür braucht es den Device-Owner-Modus oder einen Accessibility-Dienst.</string>
+    <string name="limits_vpn_slot">Eine VPN-App belegt weiter den einen VPN-Platz. Das stoppt den Filter. Schalte den Filter danach wieder ein.</string>
+
+    <!-- Shared -->
+    <string name="ok">OK</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="close">Schließen</string>
+
+    <!-- View model messages -->
+    <string name="pin_stop_title">Gib die Eltern-PIN ein, um den Filter auszuschalten.</string>
+    <string name="pin_pause_title">Gib die Eltern-PIN ein, um den Filter zu pausieren.</string>
+    <string name="pin_remove_site_title">Gib die Eltern-PIN ein, um %1$s zu entfernen.</string>
+    <string name="pin_create_title">Wähle eine PIN mit 4 bis 8 Ziffern.</string>
+    <string name="pin_change_title">Gib die Eltern-PIN ein, um sie zu ändern.</string>
+    <string name="pin_remove_title">Gib die Eltern-PIN ein, um sie zu entfernen.</string>
+    <string name="pin_create_new_title">Wähle eine neue PIN mit 4 bis 8 Ziffern.</string>
+    <string name="pin_error_length">Nutze 4 bis 8 Ziffern.</string>
+    <string name="pin_error_save">Die PIN konnte nicht gespeichert werden.</string>
+    <string name="pin_error_wrong">Falsche PIN.</string>
+    <string name="pin_set_first">Setze zuerst eine Eltern-PIN.</string>
+    <string name="recovery_code_title">Gib den 6-stelligen Code aus deiner Authenticator-App ein.</string>
+    <string name="recovery_error_wrong">Der Code ist falsch. Versuche es erneut.</string>
+    <string name="site_error">Nutze einen Domainnamen, höchstens %1$d Seiten.</string>
+    <string name="lockout_seconds">Zu viele Versuche. Versuche es in %1$d Sekunden erneut.</string>
+    <string name="lockout_minute">Zu viele Versuche. Versuche es in 1 Minute erneut.</string>
+    <string name="lockout_minutes">Zu viele Versuche. Versuche es in %1$d Minuten erneut.</string>
+</resources>

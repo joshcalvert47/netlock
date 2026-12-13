@@ -1,5 +1,7 @@
 package com.joshc.netlock.ui
 
+import android.app.TimePickerDialog
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -24,6 +27,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -31,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -43,14 +48,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.joshc.netlock.R
+import com.joshc.netlock.admin.AdminManager
 import com.joshc.netlock.canary.Canary
 import com.joshc.netlock.data.EventLog
 import com.joshc.netlock.data.PinStore
+import com.joshc.netlock.data.Schedule
+import com.joshc.netlock.data.Totp
 import com.joshc.netlock.vm.MainViewModel
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -68,7 +80,7 @@ fun NetlockApp(
 
     NetlockTheme {
         Scaffold(
-            topBar = { TopAppBar(title = { Text("Netlock") }) }
+            topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }) }
         ) { padding ->
             Column(
                 modifier = Modifier
@@ -91,10 +103,33 @@ fun NetlockApp(
                     onAdd = model::addSite,
                     onRemove = model::requestRemoveSite
                 )
+                QuietHoursCard(
+                    enabled = state.scheduleOn,
+                    start = state.scheduleStart,
+                    end = state.scheduleEnd,
+                    onToggle = model::setScheduleEnabled,
+                    onStart = model::setScheduleStart,
+                    onEnd = model::setScheduleEnd
+                )
                 PinCard(
                     pinSet = state.pinSet,
+                    recoverySet = state.recoverySet,
                     onSet = model::setPin,
-                    onRemove = model::removePin
+                    onRemove = model::removePin,
+                    onRecoverySetup = model::enableRecovery,
+                    onRecoveryShow = model::showRecovery,
+                    onRecoveryRemove = model::removeRecovery
+                )
+                ManagedCard(
+                    owner = state.owner,
+                    apps = state.managedApps,
+                    locked = state.lockedApps,
+                    alwaysOn = state.alwaysOn,
+                    uninstallBlocked = state.uninstallBlocked,
+                    onToggleApp = model::toggleLockedApp,
+                    onAlwaysOn = model::setAlwaysOn,
+                    onUninstall = model::setUninstallBlocked,
+                    onLockNow = model::lockNow
                 )
                 LogCard(events = state.events, onClear = model::clearLog)
                 LimitsCard()
@@ -109,9 +144,16 @@ fun NetlockApp(
         state.pinDialog?.let { dialog ->
             PinDialog(
                 dialog = dialog,
+                canRecover = state.pinSet && state.recoverySet,
                 onDismiss = model::dismissPin,
-                onSubmit = model::submitPin
+                onSubmit = model::submitPin,
+                onSubmitRecovery = model::submitRecovery,
+                onRecovery = model::startRecovery
             )
+        }
+
+        state.recoverySecret?.let { secret ->
+            RecoveryDialog(secret = secret, onClose = model::hideRecovery)
         }
     }
 }
@@ -121,16 +163,16 @@ fun NetlockApp(
 @Composable
 private fun StatusCard(state: MainViewModel.UiState) {
     val headline = when {
-        state.revoked -> "Another VPN took over"
-        state.paused -> "Filter paused"
-        state.running -> "Filtering every app"
-        else -> "Filter is off"
+        state.revoked -> stringResource(R.string.status_takeover_title)
+        state.paused -> stringResource(R.string.status_paused_title)
+        state.running -> stringResource(R.string.status_running_title)
+        else -> stringResource(R.string.status_off_title)
     }
     val detail = when {
-        state.revoked -> "DNS filtering stopped. Turn the filter back on to resume."
-        state.paused -> "The tailnet can use the VPN slot. Turn filtering back on when you are done."
-        state.running -> "Every app's lookups go through the blocklist, then Cloudflare for Families."
-        else -> "No app is filtered until the VPN is turned on."
+        state.revoked -> stringResource(R.string.status_takeover_detail)
+        state.paused -> stringResource(R.string.status_paused_detail)
+        state.running -> stringResource(R.string.status_running_detail)
+        else -> stringResource(R.string.status_off_detail)
     }
     val tint = if (state.running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
 
@@ -156,9 +198,9 @@ private fun StatusCard(state: MainViewModel.UiState) {
             Divider()
 
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Stat("Queries", state.queries.toString())
-                Stat("Blocked", state.blocked.toString())
-                Stat("Leak check", canaryLabel(state))
+                Stat(stringResource(R.string.stat_queries), state.queries.toString())
+                Stat(stringResource(R.string.stat_blocked), state.blocked.toString())
+                Stat(stringResource(R.string.stat_leak), canaryLabel(state))
             }
         }
     }
@@ -188,32 +230,32 @@ private fun FilterCard(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Filter VPN", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.filter_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                "Netlock takes DNS from every app and answers blocked names itself. Only the resolver's address is routed into the tunnel, so web traffic keeps its normal path.",
+                stringResource(R.string.filter_body),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             StatusLine(
                 icon = Icons.Rounded.Lock,
-                title = "Tunnel",
+                title = stringResource(R.string.line_tunnel),
                 value = when {
-                    state.running -> "Connected"
-                    state.paused -> "Paused"
-                    else -> "Off"
+                    state.running -> stringResource(R.string.tunnel_connected)
+                    state.paused -> stringResource(R.string.tunnel_paused)
+                    else -> stringResource(R.string.tunnel_off)
                 },
                 on = state.running
             )
             StatusLine(
                 icon = Icons.Rounded.Language,
-                title = "Resolver",
-                value = "Cloudflare for Families",
+                title = stringResource(R.string.line_resolver),
+                value = stringResource(R.string.resolver_name),
                 on = state.running
             )
             StatusLine(
                 icon = Icons.Rounded.Shield,
-                title = "Leak check",
+                title = stringResource(R.string.line_leak),
                 value = canaryLabel(state),
                 on = state.canary == Canary.Result.FILTERED
             )
@@ -224,29 +266,29 @@ private fun FilterCard(
                         Button(onClick = onResume) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text("Resume filtering")
+                            Text(stringResource(R.string.action_resume))
                         }
                     }
 
                     state.running -> {
-                        Button(onClick = onTurnOn) { Text("Check again") }
+                        Button(onClick = onTurnOn) { Text(stringResource(R.string.action_check_again)) }
                         TextButton(onClick = onPause) {
                             Icon(Icons.Rounded.Pause, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text("Pause")
+                            Text(stringResource(R.string.action_pause))
                         }
-                        TextButton(onClick = onTurnOff) { Text("Turn off") }
+                        TextButton(onClick = onTurnOff) { Text(stringResource(R.string.action_turn_off)) }
                     }
 
                     else -> {
-                        Button(onClick = onTurnOn) { Text("Turn on filter VPN") }
-                        TextButton(onClick = onCheck) { Text("Run leak check") }
+                        Button(onClick = onTurnOn) { Text(stringResource(R.string.action_turn_on)) }
+                        TextButton(onClick = onCheck) { Text(stringResource(R.string.action_run_leak)) }
                     }
                 }
             }
 
             if (state.paused) {
-                TextButton(onClick = onTurnOff) { Text("Remove the filter instead") }
+                TextButton(onClick = onTurnOff) { Text(stringResource(R.string.action_remove_filter)) }
             }
         }
     }
@@ -288,9 +330,9 @@ private fun SitesCard(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("Extra blocked sites", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.sites_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                "On top of the bundled list. Up to 50 sites.",
+                stringResource(R.string.sites_body),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -301,7 +343,7 @@ private fun SitesCard(
                     onValueChange = { input = it },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    placeholder = { Text("example.com") },
+                    placeholder = { Text(stringResource(R.string.sites_placeholder)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
                 )
                 Spacer(Modifier.width(8.dp))
@@ -311,13 +353,13 @@ private fun SitesCard(
                         input = ""
                     }
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Add site")
+                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.sites_add))
                 }
             }
 
             if (sites.isEmpty()) {
                 Text(
-                    "Nothing added yet.",
+                    stringResource(R.string.sites_empty),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -336,7 +378,7 @@ private fun SitesCard(
                         IconButton(onClick = { onRemove(site) }) {
                             Icon(
                                 Icons.Rounded.Delete,
-                                contentDescription = "Remove $site",
+                                contentDescription = stringResource(R.string.sites_remove, site),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -347,13 +389,80 @@ private fun SitesCard(
     }
 }
 
+// MARK: - Quiet hours
+
+@Composable
+private fun QuietHoursCard(
+    enabled: Boolean,
+    start: Int,
+    end: Int,
+    onToggle: (Boolean) -> Unit,
+    onStart: (Int) -> Unit,
+    onEnd: (Int) -> Unit
+) {
+    val context = LocalContext.current
+
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.quiet_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(checked = enabled, onCheckedChange = onToggle)
+            }
+            Text(
+                stringResource(R.string.quiet_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextButton(onClick = { pickTime(context, start, onStart) }) {
+                    Text(stringResource(R.string.quiet_start, Schedule.label(start)))
+                }
+                TextButton(onClick = { pickTime(context, end, onEnd) }) {
+                    Text(stringResource(R.string.quiet_end, Schedule.label(end)))
+                }
+            }
+            if (enabled) {
+                Text(
+                    stringResource(R.string.quiet_on, Schedule.label(start), Schedule.label(end)),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+/** The platform's own clock dialog, which already follows the phone's language. */
+private fun pickTime(context: Context, minute: Int, onPicked: (Int) -> Unit) {
+    TimePickerDialog(
+        context,
+        { _, hour, min -> onPicked(hour * 60 + min) },
+        minute / 60,
+        minute % 60,
+        true
+    ).show()
+}
+
 // MARK: - PIN
 
 @Composable
 private fun PinCard(
     pinSet: Boolean,
+    recoverySet: Boolean,
     onSet: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onRecoverySetup: () -> Unit,
+    onRecoveryShow: () -> Unit,
+    onRecoveryRemove: () -> Unit
 ) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(
@@ -368,23 +477,41 @@ private fun PinCard(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.width(10.dp))
-                Text("Parent PIN", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.pin_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
             Text(
-                if (pinSet) {
-                    "On. Turning the filter off, pausing it or removing a blocked site needs the PIN."
-                } else {
-                    "Off. Anyone can turn the filter off. Set a PIN to stop that."
-                },
+                stringResource(if (pinSet) R.string.pin_on else R.string.pin_off),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (pinSet) {
-                    Button(onClick = onSet) { Text("Change PIN") }
-                    TextButton(onClick = onRemove) { Text("Remove PIN") }
+                    Button(onClick = onSet) { Text(stringResource(R.string.pin_change)) }
+                    TextButton(onClick = onRemove) { Text(stringResource(R.string.pin_remove)) }
                 } else {
-                    Button(onClick = onSet) { Text("Set a PIN") }
+                    Button(onClick = onSet) { Text(stringResource(R.string.pin_set)) }
+                }
+            }
+
+            if (pinSet) {
+                Divider()
+                Text(
+                    stringResource(R.string.recovery_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    stringResource(if (recoverySet) R.string.recovery_on else R.string.recovery_off),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (recoverySet) {
+                        TextButton(onClick = onRecoveryShow) { Text(stringResource(R.string.recovery_show)) }
+                        TextButton(onClick = onRecoveryRemove) { Text(stringResource(R.string.recovery_disable)) }
+                    } else {
+                        Button(onClick = onRecoverySetup) { Text(stringResource(R.string.recovery_setup)) }
+                    }
                 }
             }
         }
@@ -394,9 +521,14 @@ private fun PinCard(
 @Composable
 private fun PinDialog(
     dialog: MainViewModel.PinDialog,
+    canRecover: Boolean,
     onDismiss: () -> Unit,
-    onSubmit: (String) -> Unit
+    onSubmit: (String) -> Unit,
+    onSubmitRecovery: (String) -> Unit,
+    onRecovery: () -> Unit
 ) {
+    val recovery = dialog.mode == MainViewModel.PinMode.RECOVER
+    val limit = if (recovery) 6 else PinStore.MAX_LENGTH
     var text by remember(dialog.mode, dialog.title) { mutableStateOf("") }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -409,23 +541,30 @@ private fun PinDialog(
     }
 
     val locked = dialog.lockedUntil > now
-    val ready = text.length in PinStore.MIN_LENGTH..PinStore.MAX_LENGTH && text.all { it.isDigit() }
+    val ready = if (recovery) {
+        text.length == 6
+    } else {
+        text.length in PinStore.MIN_LENGTH..PinStore.MAX_LENGTH && text.all { it.isDigit() }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Parent PIN") },
+        title = { Text(stringResource(R.string.pin_dialog_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(dialog.title, style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = text,
                     onValueChange = { input ->
-                        text = input.filter { it.isDigit() }.take(PinStore.MAX_LENGTH)
+                        text = input.filter { it.isDigit() }.take(limit)
                     },
                     enabled = !locked,
                     singleLine = true,
-                    placeholder = { Text("4 to 8 digits") },
-                    visualTransformation = PasswordVisualTransformation(),
+                    placeholder = {
+                        Text(stringResource(if (recovery) R.string.recovery_code_hint else R.string.pin_hint))
+                    },
+                    visualTransformation = if (recovery) androidx.compose.ui.text.input.VisualTransformation.None
+                    else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -436,18 +575,132 @@ private fun PinDialog(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
+                if (!recovery && canRecover && !locked) {
+                    TextButton(onClick = onRecovery) { Text(stringResource(R.string.recovery_use)) }
+                }
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { onSubmit(text) },
+                onClick = { if (recovery) onSubmitRecovery(text) else onSubmit(text) },
                 enabled = ready && !locked
-            ) { Text("OK") }
+            ) { Text(stringResource(R.string.ok)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
     )
+}
+
+@Composable
+private fun RecoveryDialog(secret: String, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.recovery_dialog_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    stringResource(R.string.recovery_instructions),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    stringResource(R.string.recovery_secret_label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                SelectionContainer {
+                    Text(secret, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                }
+                Text(
+                    stringResource(R.string.recovery_uri_label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                SelectionContainer {
+                    Text(
+                        Totp.uri(secret),
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onClose) { Text(stringResource(R.string.close)) }
+        }
+    )
+}
+
+// MARK: - Managed mode
+
+@Composable
+private fun ManagedCard(
+    owner: Boolean,
+    apps: List<AdminManager.ManagedApp>,
+    locked: List<String>,
+    alwaysOn: Boolean,
+    uninstallBlocked: Boolean,
+    onToggleApp: (String) -> Unit,
+    onAlwaysOn: (Boolean) -> Unit,
+    onUninstall: (Boolean) -> Unit,
+    onLockNow: () -> Unit
+) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                stringResource(R.string.managed_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                stringResource(if (owner) R.string.managed_owner_body else R.string.managed_off_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (owner) {
+                ToggleRow(stringResource(R.string.managed_always_on), alwaysOn, onAlwaysOn)
+                ToggleRow(stringResource(R.string.managed_uninstall), uninstallBlocked, onUninstall)
+                TextButton(onClick = onLockNow) { Text(stringResource(R.string.managed_lock_now)) }
+
+                Text(
+                    stringResource(R.string.managed_apps),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (apps.isEmpty()) {
+                    Text(
+                        stringResource(R.string.managed_apps_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    // The first 40 keep the screen short enough to use.
+                    apps.take(40).forEach { app ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = app.packageName in locked,
+                                onCheckedChange = { onToggleApp(app.packageName) }
+                            )
+                            Text(app.label, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
 }
 
 // MARK: - Log
@@ -462,20 +715,20 @@ private fun LogCard(events: List<EventLog.Event>, onClear: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Log", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.log_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
                 if (events.isNotEmpty()) {
-                    TextButton(onClick = onClear) { Text("Clear") }
+                    TextButton(onClick = onClear) { Text(stringResource(R.string.log_clear)) }
                 }
             }
             Text(
-                "Kept on this phone only. Newest first.",
+                stringResource(R.string.log_body),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (events.isEmpty()) {
                 Text(
-                    "Nothing yet.",
+                    stringResource(R.string.log_empty),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -504,14 +757,14 @@ private fun LimitsCard() {
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Android limits", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.limits_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                "This build is the filter, and it works on any phone. Android has no Screen Time equivalent, so app locks, browser blocking, install blocking and the system lock that follows a dropped tunnel cannot be applied by a normal app. Those need Device Owner mode or an Accessibility service.",
+                stringResource(R.string.limits_body),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                "A VPN app still takes the one VPN slot, which stops the filter. Turn the filter back on to close the gap.",
+                stringResource(R.string.limits_vpn_slot),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -523,14 +776,15 @@ private fun LimitsCard() {
 private fun MessageDialog(message: String, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
-        title = { Text("Netlock") },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ok)) } },
+        title = { Text(stringResource(R.string.app_name)) },
         text = { Text(message) }
     )
 }
 
+@Composable
 private fun canaryLabel(state: MainViewModel.UiState): String = when (state.canary) {
-    Canary.Result.FILTERED -> "Confirmed"
-    Canary.Result.LEAKING -> "Bypassed"
-    Canary.Result.UNKNOWN -> "Not tested"
+    Canary.Result.FILTERED -> stringResource(R.string.leak_confirmed)
+    Canary.Result.LEAKING -> stringResource(R.string.leak_bypassed)
+    Canary.Result.UNKNOWN -> stringResource(R.string.leak_not_tested)
 }

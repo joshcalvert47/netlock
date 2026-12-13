@@ -16,6 +16,9 @@ object PinStore {
     private const val KEY_FAILS = "pinFails"
     private const val KEY_UNTIL = "pinUntil"
     private const val KEY_LEVEL = "pinLevel"
+    private const val KEY_RECOVERY = "pinRecoverySecret"
+    private const val KEY_RECOVERY_FAILS = "pinRecoveryFails"
+    private const val KEY_RECOVERY_UNTIL = "pinRecoveryUntil"
 
     const val MIN_LENGTH = 4
     const val MAX_LENGTH = 8
@@ -101,6 +104,68 @@ object PinStore {
             .remove(KEY_UNTIL)
             .remove(KEY_LEVEL)
             .apply()
+    }
+
+    // MARK: - Authenticator recovery
+
+    val hasRecovery: Boolean
+        get() = prefs.getString(KEY_RECOVERY, null) != null
+
+    fun recoverySecret(): String? = prefs.getString(KEY_RECOVERY, null)
+
+    /** Turns on recovery, and clears any half-finished attempts. */
+    fun enableRecovery(secret: String) {
+        prefs.edit()
+            .putString(KEY_RECOVERY, secret)
+            .putInt(KEY_RECOVERY_FAILS, 0)
+            .remove(KEY_RECOVERY_UNTIL)
+            .apply()
+    }
+
+    fun clearRecovery() {
+        prefs.edit()
+            .remove(KEY_RECOVERY)
+            .remove(KEY_RECOVERY_FAILS)
+            .remove(KEY_RECOVERY_UNTIL)
+            .apply()
+    }
+
+    fun recoveryLockedMillis(): Long {
+        val until = prefs.getLong(KEY_RECOVERY_UNTIL, 0)
+        if (until == 0L) return 0
+        val left = until - System.currentTimeMillis()
+        if (left <= 0) {
+            prefs.edit().remove(KEY_RECOVERY_UNTIL).apply()
+            return 0
+        }
+        return left
+    }
+
+    /**
+     * Clears the PIN with a code from the parent's authenticator app. This works
+     * while the PIN itself is locked, otherwise a parent could be shut out. Five
+     * wrong codes lock recovery on their own for a minute.
+     */
+    fun recoverWithCode(code: String): Boolean {
+        if (recoveryLockedMillis() > 0) return false
+        val secret = recoverySecret() ?: return false
+
+        if (!Totp.verify(secret, code)) {
+            val fails = prefs.getInt(KEY_RECOVERY_FAILS, 0) + 1
+            if (fails >= 5) {
+                prefs.edit()
+                    .putInt(KEY_RECOVERY_FAILS, 0)
+                    .putLong(KEY_RECOVERY_UNTIL, System.currentTimeMillis() + 60_000)
+                    .apply()
+            } else {
+                prefs.edit().putInt(KEY_RECOVERY_FAILS, fails).apply()
+            }
+            return false
+        }
+
+        remove()
+        clearRecovery()
+        return true
     }
 
     private fun digest(pin: String, salt: ByteArray): ByteArray {

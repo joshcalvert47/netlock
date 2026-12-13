@@ -13,7 +13,8 @@ import javax.net.ssl.HttpsURLConnection
  */
 class DohClient(
     private val endpoint: String,
-    private val fallbackAddress: String
+    private val fallbackAddress: String,
+    private val fallbackAddress6: String? = null
 ) {
     fun resolve(query: ByteArray): ByteArray? = overHttps(query) ?: overUdp(query)
 
@@ -41,12 +42,20 @@ class DohClient(
         }
     }
 
+    /** The IPv4 literal first, then the IPv6 literal for a v6-only network. */
     private fun overUdp(query: ByteArray): ByteArray? {
+        for (target in listOfNotNull(fallbackAddress, fallbackAddress6)) {
+            overUdp(target, query)?.let { return it }
+        }
+        return null
+    }
+
+    private fun overUdp(target: String, query: ByteArray): ByteArray? {
         var socket: DatagramSocket? = null
         return try {
             socket = DatagramSocket()
             socket.soTimeout = 5000
-            val address = InetAddress.getByName(fallbackAddress)
+            val address = InetAddress.getByName(target)
             socket.send(DatagramPacket(query, query.size, address, 53))
 
             val buffer = ByteArray(4096)

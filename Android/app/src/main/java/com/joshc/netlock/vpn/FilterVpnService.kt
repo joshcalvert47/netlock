@@ -15,6 +15,7 @@ import com.joshc.netlock.MainActivity
 import com.joshc.netlock.R
 import com.joshc.netlock.data.EventLog
 import com.joshc.netlock.data.Prefs
+import com.joshc.netlock.data.Schedule
 import com.joshc.netlock.dns.DomainFilter
 import com.joshc.netlock.dns.Ipv4
 
@@ -39,6 +40,11 @@ class FilterVpnService : VpnService() {
         private const val CLIENT = "10.111.222.1"
         private const val SERVER = "10.111.222.2"
         private const val FALLBACK_IP = "1.1.1.3"
+
+        /** The same pair over IPv6, for a network with no IPv4 at all. */
+        private const val CLIENT6 = "fd11:222::1"
+        private const val SERVER6 = "fd11:222::2"
+        private const val FALLBACK_IP6 = "2606:4700:4700::1113"
 
         fun start(context: Context) {
             val intent = Intent(context, FilterVpnService::class.java).setAction(ACTION_START)
@@ -96,6 +102,9 @@ class FilterVpnService : VpnService() {
                 .addAddress(CLIENT, 32)
                 .addDnsServer(SERVER)
                 .addRoute(SERVER, 32)
+                .addAddress(CLIENT6, 128)
+                .addDnsServer(SERVER6)
+                .addRoute(SERVER6, 128)
                 .establish()
         } catch (error: Exception) {
             null
@@ -116,9 +125,15 @@ class FilterVpnService : VpnService() {
             tun = descriptor,
             filter = filter,
             dohHost = DOH_HOST,
-            dohAddress = Ipv4.address(FALLBACK_IP)
+            dohAddress = Ipv4.address(FALLBACK_IP),
+            dohAddress6 = try {
+                java.net.InetAddress.getByName(FALLBACK_IP6).address
+            } catch (error: Exception) {
+                ByteArray(0)
+            }
         ).also { it.start() }
 
+        Schedule.arm(this)
         Prefs.wanted = true
         Prefs.paused = false
         Prefs.revoked = false

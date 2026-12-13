@@ -4,4 +4,120 @@
     <string name="filter_channel">DNS filter</string>
     <string name="filter_running">Filtering DNS for every app</string>
     <string name="filter_stop">Stop</string>
+
+    <!-- Status card -->
+    <string name="status_takeover_title">Another VPN took over</string>
+    <string name="status_takeover_detail">DNS filtering stopped. Turn the filter back on to resume.</string>
+    <string name="status_paused_title">Filter paused</string>
+    <string name="status_paused_detail">The tailnet can use the VPN slot. Turn filtering back on when you are done.</string>
+    <string name="status_running_title">Filtering every app</string>
+    <string name="status_running_detail">Every app’s lookups go through the blocklist, then Cloudflare for Families.</string>
+    <string name="status_off_title">Filter is off</string>
+    <string name="status_off_detail">No app is filtered until the VPN is turned on.</string>
+    <string name="stat_queries">Queries</string>
+    <string name="stat_blocked">Blocked</string>
+    <string name="stat_leak">Leak check</string>
+
+    <!-- Filter card -->
+    <string name="filter_title">Filter VPN</string>
+    <string name="filter_body">Netlock takes DNS from every app and answers blocked names itself. Only the resolver’s address is routed into the tunnel, so web traffic keeps its normal path.</string>
+    <string name="line_tunnel">Tunnel</string>
+    <string name="line_resolver">Resolver</string>
+    <string name="line_leak">Leak check</string>
+    <string name="resolver_name">Cloudflare for Families</string>
+    <string name="tunnel_connected">Connected</string>
+    <string name="tunnel_paused">Paused</string>
+    <string name="tunnel_off">Off</string>
+    <string name="action_resume">Resume filtering</string>
+    <string name="action_check_again">Check again</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_turn_off">Turn off</string>
+    <string name="action_turn_on">Turn on filter VPN</string>
+    <string name="action_run_leak">Run leak check</string>
+    <string name="action_remove_filter">Remove the filter instead</string>
+    <string name="leak_confirmed">Confirmed</string>
+    <string name="leak_bypassed">Bypassed</string>
+    <string name="leak_not_tested">Not tested</string>
+
+    <!-- Extra blocked sites -->
+    <string name="sites_title">Extra blocked sites</string>
+    <string name="sites_body">On top of the bundled list. Up to 50 sites.</string>
+    <string name="sites_placeholder">example.com</string>
+    <string name="sites_empty">Nothing added yet.</string>
+    <string name="sites_add">Add site</string>
+    <string name="sites_remove">Remove %1$s</string>
+
+    <!-- Quiet hours -->
+    <string name="quiet_title">Quiet hours</string>
+    <string name="quiet_body">The filter pauses itself in this window each day.</string>
+    <string name="quiet_on">Paused from %1$s to %2$s every day.</string>
+    <string name="quiet_start">Starts %1$s</string>
+    <string name="quiet_end">Ends %1$s</string>
+
+    <!-- Parent PIN -->
+    <string name="pin_title">Parent PIN</string>
+    <string name="pin_on">On. Turning the filter off, pausing it or removing a blocked site needs the PIN.</string>
+    <string name="pin_off">Off. Anyone can turn the filter off. Set a PIN to stop that.</string>
+    <string name="pin_change">Change PIN</string>
+    <string name="pin_remove">Remove PIN</string>
+    <string name="pin_set">Set a PIN</string>
+    <string name="pin_dialog_title">Parent PIN</string>
+    <string name="pin_hint">4 to 8 digits</string>
+    <string name="recovery_title">Authenticator recovery</string>
+    <string name="recovery_on">Recovery is on. A code from your authenticator app can clear the PIN.</string>
+    <string name="recovery_off">Off. If the PIN is forgotten, there is no way back in.</string>
+    <string name="recovery_show">Show code</string>
+    <string name="recovery_disable">Turn off</string>
+    <string name="recovery_setup">Set up authenticator recovery</string>
+    <string name="recovery_use">Use authenticator code</string>
+    <string name="recovery_dialog_title">Authenticator recovery</string>
+    <string name="recovery_instructions">Add this secret to Google Authenticator, Authy or another authenticator app, then keep that app somewhere safe. The secret is shown only here.</string>
+    <string name="recovery_secret_label">Secret</string>
+    <string name="recovery_uri_label">Link</string>
+    <string name="recovery_code_hint">6-digit code</string>
+
+    <!-- Managed mode -->
+    <string name="managed_title">Managed mode</string>
+    <string name="managed_off_body">A parent can make this phone managed with a factory reset and one adb command. That unlocks app locks, uninstall blocking and the always-on filter.</string>
+    <string name="managed_owner_body">This phone is managed by Netlock. These switches apply at once.</string>
+    <string name="managed_always_on">Keep the filter always on</string>
+    <string name="managed_uninstall">Block uninstall of Netlock</string>
+    <string name="managed_lock_now">Lock screen now</string>
+    <string name="managed_apps">Apps to lock</string>
+    <string name="managed_apps_empty">No apps found.</string>
+
+    <!-- Log -->
+    <string name="log_title">Log</string>
+    <string name="log_body">Kept on this phone only. Newest first.</string>
+    <string name="log_empty">Nothing yet.</string>
+    <string name="log_clear">Clear</string>
+
+    <!-- Android limits -->
+    <string name="limits_title">Android limits</string>
+    <string name="limits_body">This build is the filter, and it works on any phone. Android has no Screen Time equivalent, so app locks, browser blocking, install blocking and the system lock that follows a dropped tunnel cannot be applied by a normal app. Those need Device Owner mode or an Accessibility service.</string>
+    <string name="limits_vpn_slot">A VPN app still takes the one VPN slot, which stops the filter. Turn the filter back on to close the gap.</string>
+
+    <!-- Shared -->
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+
+    <!-- View model messages -->
+    <string name="pin_stop_title">Enter your parent PIN to turn the filter off.</string>
+    <string name="pin_pause_title">Enter your parent PIN to pause the filter.</string>
+    <string name="pin_remove_site_title">Enter your parent PIN to remove %1$s.</string>
+    <string name="pin_create_title">Choose a PIN from 4 to 8 digits.</string>
+    <string name="pin_change_title">Enter your parent PIN to change it.</string>
+    <string name="pin_remove_title">Enter your parent PIN to remove it.</string>
+    <string name="pin_create_new_title">Choose a new PIN from 4 to 8 digits.</string>
+    <string name="pin_error_length">Use 4 to 8 digits.</string>
+    <string name="pin_error_save">Could not save the PIN.</string>
+    <string name="pin_error_wrong">Incorrect PIN.</string>
+    <string name="pin_set_first">Set a parent PIN first.</string>
+    <string name="recovery_code_title">Enter the 6-digit code from your authenticator app.</string>
+    <string name="recovery_error_wrong">That code is wrong. Try again.</string>
+    <string name="site_error">Use a domain name, and no more than %1$d sites.</string>
+    <string name="lockout_seconds">Too many attempts. Try again in %1$d seconds.</string>
+    <string name="lockout_minute">Too many attempts. Try again in 1 minute.</string>
+    <string name="lockout_minutes">Too many attempts. Try again in %1$d minutes.</string>
 </resources>

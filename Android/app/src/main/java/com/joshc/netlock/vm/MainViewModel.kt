@@ -3,11 +3,15 @@ package com.joshc.netlock.vm
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.joshc.netlock.R
+import com.joshc.netlock.admin.AdminManager
 import com.joshc.netlock.canary.Canary
 import com.joshc.netlock.data.EventLog
 import com.joshc.netlock.data.PinStore
 import com.joshc.netlock.data.Prefs
+import com.joshc.netlock.data.Schedule
 import com.joshc.netlock.data.Sites
+import com.joshc.netlock.data.Totp
 import com.joshc.netlock.vpn.FilterState
 import com.joshc.netlock.vpn.FilterVpnService
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +23,7 @@ import kotlinx.coroutines.withContext
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
-    enum class PinMode { VERIFY, CREATE }
+    enum class PinMode { VERIFY, CREATE, RECOVER }
 
     /** What runs when the PIN is accepted. */
     sealed interface After {
@@ -45,16 +49,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val revoked: Boolean = false,
         val pinSet: Boolean = false,
         val pinDialog: PinDialog? = null,
+        val recoverySet: Boolean = false,
+        val recoverySecret: String? = null,
         val sites: List<String> = emptyList(),
         val events: List<EventLog.Event> = emptyList(),
         val queries: Long = 0,
         val blocked: Long = 0,
         val canary: Canary.Result = Canary.Result.UNKNOWN,
         val canaryCheckedAt: Long = 0,
-        val message: String? = null
+        val message: String? = null,
+        val scheduleOn: Boolean = false,
+        val scheduleStart: Int = 21 * 60,
+        val scheduleEnd: Int = 7 * 60,
+        val owner: Boolean = false,
+        val managedApps: List<AdminManager.ManagedApp> = emptyList(),
+        val lockedApps: List<String> = emptyList(),
+        val uninstallBlocked: Boolean = false,
+        val alwaysOn: Boolean = false
     )
 
-    private val _state = MutableStateFlow(UiState(pinSet = PinStore.isSet))
+    private val _state = MutableStateFlow(
+        UiState(
+            pinSet = PinStore.isSet,
+            recoverySet = PinStore.hasRecovery,
+            scheduleOn = Schedule.enabled,
+            scheduleStart = Schedule.startMinute,
+            scheduleEnd = Schedule.endMinute
+        )
+    )
     val state: StateFlow<UiState> = _state
 
     init {
@@ -80,12 +102,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             EventLog.flow.collect { events -> _state.update { it.copy(events = events) } }
         }
         refreshFlags()
+        refreshManaged()
     }
 
     /** Called when the app comes back to the foreground. */
     fun refresh() {
         refreshFlags()
-        _state.update { it.copy(pinSet = PinStore.isSet) }
+        refreshManaged()
         if (_state.value.running) runCanary()
     }
 
@@ -100,22 +123,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resume() {
         Prefs.paused = false
+        Prefs.scheduled = false
         startService()
     }
 
     /** A PIN is needed when one is set, so a child cannot switch the filter off. */
     fun requestStop() {
-        requirePin(After.Stop, "Enter your parent PIN to turn the filter off.") { stopNow() }
+        requirePin(After.Stop, text(R.string.pin_stop_title)) { stopNow() }
     }
 
     fun requestPause() {
-        requirePin(After.Pause, "Enter your parent PIN to pause the filter.") { pauseNow() }
+        requirePin(After.Pause, text(R.string.pin_pause_title)) { pauseNow() }
     }
 
     private fun stopNow() {
         FilterVpnService.stop(getApplication())
         Prefs.wanted = false
         Prefs.paused = false
+        Prefs.scheduled = false
         refreshFlags()
     }
 
@@ -123,6 +148,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         FilterVpnService.pause(getApplication())
         Prefs.paused = true
         Prefs.wanted = true
+        Prefs.scheduled = false
         refreshFlags()
     }
 
@@ -133,16 +159,90 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             EventLog.log("site", "Blocked ${raw.trim().lowercase()}")
         } else {
             _state.update {
-                it.copy(message = "Use a domain name, and no more than ${Sites.MAX} sites.")
+                it.copy(message = text(R.string.site_error, Sites.MAX))
             }
         }
     }
 
     fun requestRemoveSite(site: String) {
-        requirePin(After.RemoveSite(site), "Enter your parent PIN to remove $site.") {
+        requirePin(After.RemoveSite(site), text(R.string.pin_remove_site_title, site)) {
             Sites.remove(site)
             EventLog.log("site", "Removed $site")
         }
+    }
+
+    // MARK: - Quiet hours
+
+    fun setScheduleEnabled(enabled: Boolean) {
+        Schedule.enabled = enabled
+        Schedule.arm(getApplication())
+        EventLog.log(
+            "schedule",
+            if (enabled) {
+                "Quiet hours set ${Schedule.label(Schedule.startMinute)} to ${Schedule.label(Schedule.endMinute)}"
+            } else {
+                "Quiet hours off"
+            }
+        )
+        _state.update { it.copy(scheduleOn = enabled) }
+    }
+
+    fun setScheduleStart(minute: Int) {
+        Schedule.startMinute = minute
+        Schedule.arm(getApplication())
+        _state.update { it.copy(scheduleStart = Schedule.startMinute) }
+    }
+
+    fun setScheduleEnd(minute: Int) {
+        Schedule.endMinute = minute
+        Schedule.arm(getApplication())
+        _state.update { it.copy(scheduleEnd = Schedule.endMinute) }
+    }
+
+    // MARK: - Managed mode
+
+    fun refreshManaged() {
+        if (!AdminManager.isOwner) {
+            _state.update { it.copy(owner = false) }
+            return
+        }
+        _state.update {
+            it.copy(
+                owner = true,
+                managedApps = AdminManager.launchableApps(),
+                lockedApps = AdminManager.lockedApps(),
+                uninstallBlocked = AdminManager.isUninstallBlocked(),
+                alwaysOn = AdminManager.isAlwaysOn()
+            )
+        }
+    }
+
+    fun toggleLockedApp(packageName: String) {
+        val current = _state.value.lockedApps
+        val next = if (packageName in current) current - packageName else current + packageName
+        AdminManager.lockApps(next)
+        EventLog.log(
+            "admin",
+            if (packageName in next) "Locked $packageName" else "Unlocked $packageName"
+        )
+        _state.update { it.copy(lockedApps = next) }
+    }
+
+    fun setUninstallBlocked(blocked: Boolean) {
+        AdminManager.setUninstallBlocked(blocked)
+        EventLog.log("admin", if (blocked) "Uninstall blocked" else "Uninstall allowed")
+        _state.update { it.copy(uninstallBlocked = blocked) }
+    }
+
+    fun setAlwaysOn(enabled: Boolean) {
+        AdminManager.setAlwaysOn(enabled)
+        EventLog.log("admin", if (enabled) "Always-on VPN on" else "Always-on VPN off")
+        _state.update { it.copy(alwaysOn = enabled) }
+    }
+
+    fun lockNow() {
+        AdminManager.lockPhoneNow()
+        EventLog.log("admin", "Screen locked")
     }
 
     // MARK: - PIN
@@ -153,7 +253,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         _state.update {
-            it.copy(pinDialog = PinDialog(PinMode.CREATE, "Choose a PIN from 4 to 8 digits."))
+            it.copy(pinDialog = PinDialog(PinMode.CREATE, text(R.string.pin_create_title)))
         }
     }
 
@@ -166,7 +266,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 pinDialog = PinDialog(
                     mode = PinMode.VERIFY,
-                    title = "Enter your parent PIN to change it.",
+                    title = text(R.string.pin_change_title),
                     after = After.ChangePin
                 )
             )
@@ -179,7 +279,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 pinDialog = PinDialog(
                     mode = PinMode.VERIFY,
-                    title = "Enter your parent PIN to remove it.",
+                    title = text(R.string.pin_remove_title),
                     after = After.RemovePin
                 )
             )
@@ -196,11 +296,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         when (dialog.mode) {
             PinMode.CREATE -> {
                 if (!PinStore.valid(pin)) {
-                    updateDialog { it.copy(error = "Use 4 to 8 digits.") }
+                    updateDialog { it.copy(error = text(R.string.pin_error_length)) }
                     return
                 }
                 if (!PinStore.save(pin)) {
-                    updateDialog { it.copy(error = "Could not save the PIN.") }
+                    updateDialog { it.copy(error = text(R.string.pin_error_save)) }
                     return
                 }
                 EventLog.log("pin", "Parent PIN set")
@@ -209,15 +309,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
             PinMode.VERIFY -> {
                 if (PinStore.isLockedOut) {
-                    lockDialog()
+                    lockDialog(PinStore.remainingMillis())
                     return
                 }
                 if (!PinStore.verify(pin)) {
                     EventLog.log("pin", "Wrong parent PIN")
                     if (PinStore.isLockedOut) {
-                        lockDialog()
+                        lockDialog(PinStore.remainingMillis())
                     } else {
-                        updateDialog { it.copy(error = "Incorrect PIN.") }
+                        updateDialog { it.copy(error = text(R.string.pin_error_wrong)) }
                     }
                     return
                 }
@@ -226,8 +326,82 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(pinDialog = null, pinSet = PinStore.isSet) }
                 if (after != null) execute(after)
             }
+
+            PinMode.RECOVER -> {
+                // Codes are submitted by submitRecovery, not here.
+                return
+            }
         }
     }
+
+    // MARK: - Authenticator recovery
+
+    /** Creates a secret and shows it once, so the parent can add it to an app. */
+    fun enableRecovery() {
+        if (!PinStore.isSet) {
+            _state.update { it.copy(message = text(R.string.pin_set_first)) }
+            return
+        }
+        val secret = Totp.newSecret()
+        PinStore.enableRecovery(secret)
+        EventLog.log("pin", "Authenticator recovery set up")
+        _state.update { it.copy(recoverySet = true, recoverySecret = secret) }
+    }
+
+    fun showRecovery() {
+        val secret = PinStore.recoverySecret() ?: return
+        _state.update { it.copy(recoverySecret = secret) }
+    }
+
+    fun hideRecovery() {
+        _state.update { it.copy(recoverySecret = null) }
+    }
+
+    fun removeRecovery() {
+        PinStore.clearRecovery()
+        EventLog.log("pin", "Authenticator recovery removed")
+        _state.update { it.copy(recoverySet = false, recoverySecret = null) }
+    }
+
+    fun startRecovery() {
+        if (!PinStore.hasRecovery) return
+        _state.update {
+            it.copy(
+                pinDialog = PinDialog(
+                    mode = PinMode.RECOVER,
+                    title = text(R.string.recovery_code_title)
+                )
+            )
+        }
+    }
+
+    fun submitRecovery(code: String) {
+        val dialog = _state.value.pinDialog ?: return
+        if (dialog.mode != PinMode.RECOVER) return
+
+        val wait = PinStore.recoveryLockedMillis()
+        if (wait > 0) {
+            lockDialog(wait)
+            return
+        }
+
+        if (!PinStore.recoverWithCode(code)) {
+            EventLog.log("pin", "Wrong authenticator code")
+            if (PinStore.recoveryLockedMillis() > 0) {
+                lockDialog(PinStore.recoveryLockedMillis())
+            } else {
+                updateDialog { it.copy(error = text(R.string.recovery_error_wrong)) }
+            }
+            return
+        }
+
+        EventLog.log("pin", "PIN cleared with an authenticator code")
+        _state.update {
+            it.copy(pinDialog = null, pinSet = false, recoverySet = false, recoverySecret = null)
+        }
+    }
+
+    // MARK: - Helpers
 
     private fun requirePin(after: After, title: String, run: () -> Unit) {
         if (!PinStore.isSet) {
@@ -245,15 +419,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             After.Pause -> pauseNow()
             After.RemovePin -> {
                 PinStore.remove()
+                PinStore.clearRecovery()
                 EventLog.log("pin", "Parent PIN removed")
-                _state.update { it.copy(pinSet = false) }
+                _state.update { it.copy(pinSet = false, recoverySet = false, recoverySecret = null) }
             }
             After.ChangePin -> {
                 _state.update {
                     it.copy(
                         pinDialog = PinDialog(
                             mode = PinMode.CREATE,
-                            title = "Choose a new PIN from 4 to 8 digits."
+                            title = text(R.string.pin_create_new_title)
                         )
                     )
                 }
@@ -271,8 +446,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun lockDialog() {
-        val remaining = PinStore.remainingMillis()
+    private fun lockDialog(remaining: Long) {
         updateDialog {
             it.copy(
                 error = lockoutMessage(remaining),
@@ -314,7 +488,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 wanted = Prefs.wanted,
                 paused = Prefs.paused,
                 revoked = Prefs.revoked,
-                pinSet = PinStore.isSet
+                pinSet = PinStore.isSet,
+                recoverySet = PinStore.hasRecovery,
+                scheduleOn = Schedule.enabled,
+                scheduleStart = Schedule.startMinute,
+                scheduleEnd = Schedule.endMinute
             )
         }
     }
@@ -322,9 +500,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun lockoutMessage(millis: Long): String {
         val seconds = ((millis + 999) / 1000).coerceAtLeast(1)
         if (seconds < 60) {
-            return "Too many attempts. Try again in $seconds seconds."
+            return text(R.string.lockout_seconds, seconds.toInt())
         }
         val minutes = (seconds + 59) / 60
-        return "Too many attempts. Try again in $minutes minute${if (minutes == 1L) "" else "s"}."
+        return if (minutes == 1L) {
+            text(R.string.lockout_minute)
+        } else {
+            text(R.string.lockout_minutes, minutes.toInt())
+        }
     }
+
+    private fun text(id: Int, vararg args: Any): String =
+        getApplication<Application>().getString(id, *args)
 }
