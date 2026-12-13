@@ -76,8 +76,10 @@ struct PINPromptView: View {
             withAnimation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.3)) {
                 unlocked = true
             }
+            // Short dwell: the unlock is confirmed by the dots and the haptic,
+            // so the waiting action should not sit behind a long animation.
             Task {
-                try? await Task.sleep(for: .milliseconds(500))
+                try? await Task.sleep(for: .milliseconds(280))
                 dismiss()
                 await onSuccess()
             }
@@ -97,12 +99,29 @@ struct PINPromptView: View {
         digits.removeLast()
     }
 
-    /// Keeps the pad disabled while locked out, then re-enables it on its own.
+    /// Keeps the pad disabled while locked out and counts down on screen. The
+    /// old version always waited 61 seconds, so a 5-minute lockout looked ready
+    /// long before it was.
     private func showLockout() async {
         digits = ""
-        error = "Too many attempts. Try again in a minute."
-        try? await Task.sleep(for: .seconds(61))
+        while PINStore.shared.isLockedOut {
+            let seconds = max(1, Int(PINStore.shared.lockoutRemaining.rounded(.up)))
+            error = PINLockout.text(seconds)
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+        }
         error = nil
+    }
+}
+
+/// Wording shared by both PIN screens.
+private enum PINLockout {
+    static func text(_ seconds: Int) -> String {
+        if seconds < 60 {
+            return "Too many attempts. Try again in \(seconds) seconds."
+        }
+        let minutes = Int((Double(seconds) / 60).rounded(.up))
+        return "Too many attempts. Try again in \(minutes) minute\(minutes == 1 ? "" : "s")."
     }
 }
 
@@ -211,7 +230,7 @@ struct PINSetupView: View {
                 saved = true
             }
             Task {
-                try? await Task.sleep(for: .milliseconds(650))
+                try? await Task.sleep(for: .milliseconds(420))
                 dismiss()
                 onComplete()
             }
@@ -234,11 +253,15 @@ struct PINSetupView: View {
         withAnimation(.linear(duration: 0.4)) { shake += 1 }
     }
 
-    /// Keeps the pad disabled while locked out, then re-enables it on its own.
+    /// Counts down to the real expiry, so the pad re-enables on time.
     private func showLockout() async {
         digits = ""
-        error = "Too many attempts. Try again in a minute."
-        try? await Task.sleep(for: .seconds(61))
+        while PINStore.shared.isLockedOut {
+            let seconds = max(1, Int(PINStore.shared.lockoutRemaining.rounded(.up)))
+            error = PINLockout.text(seconds)
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+        }
         error = nil
     }
 }

@@ -31,6 +31,9 @@ terminal with Gradle installed, run `gradle wrapper` once in `Android/`, then
 | Restart after reboot | Works (`BootReceiver`) |
 | Takeover by another VPN | Detected; notification only |
 | Usage counters | Works in memory |
+| Parent PIN on stop, pause and site removal | Works (salted hash, 5-try lockout) |
+| Log of filter and PIN events | Works, on this phone only |
+| Dark theme | Follows the system setting |
 
 ## What Android cannot do without Device Owner
 
@@ -41,7 +44,10 @@ terminal with Gradle installed, run `gradle wrapper` once in `Android/`, then
 | Adult web filter for all browsers | None system-wide. The DNS filter covers known domains. |
 | Deny installs / protect from uninstall | Device Owner only. |
 | Lock the phone when the tunnel drops | Device Owner (`setLockTaskPackages`) or Accessibility. |
-| Parent PIN gate | Not needed for the filter. Adding a PIN would only guard this app's own UI. |
+
+The parent PIN guards this app's own controls (turn off, pause, remove a blocked
+site). It cannot stop a child from changing Android's VPN settings, because
+that screen belongs to the system.
 
 The app states these limits on screen instead of pretending they are enforced.
 
@@ -54,5 +60,8 @@ The app states these limits on screen instead of pretending they are enforced.
 - `dns/DomainFilter` suffix-matches the bundled list plus the parent's sites, and
   always allows the resolver's own hostname.
 - `dns/Dns` parses the wire format and walks CNAME chains.
-- `vm/MainViewModel` and `ui/` draw the dashboard, filter, sites and limits
-  screens.
+- `data/PinStore` keeps a salted SHA-256 hash of the parent PIN, with a lockout
+  that grows from 1 minute to 1 hour.
+- `data/EventLog` keeps the last 50 events as JSON in the app's preferences.
+- `vm/MainViewModel` and `ui/` draw the dashboard, filter, sites, PIN, log and
+  limits screens.

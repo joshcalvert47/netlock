@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -34,28 +35,34 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.joshc.netlock.canary.Canary
+import com.joshc.netlock.data.EventLog
+import com.joshc.netlock.data.PinStore
 import com.joshc.netlock.vm.MainViewModel
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NetlockApp(
     model: MainViewModel,
     onTurnOn: () -> Unit,
-    onResume: () -> Unit,
-    onPause: () -> Unit,
-    onTurnOff: () -> Unit
+    onResume: () -> Unit
 ) {
     val state by model.state.collectAsStateWithLifecycle()
 
@@ -75,15 +82,21 @@ fun NetlockApp(
                     state = state,
                     onTurnOn = onTurnOn,
                     onResume = onResume,
-                    onPause = onPause,
-                    onTurnOff = onTurnOff,
+                    onPause = model::requestPause,
+                    onTurnOff = model::requestStop,
                     onCheck = model::runCanary
                 )
                 SitesCard(
                     sites = state.sites,
                     onAdd = model::addSite,
-                    onRemove = model::removeSite
+                    onRemove = model::requestRemoveSite
                 )
+                PinCard(
+                    pinSet = state.pinSet,
+                    onSet = model::setPin,
+                    onRemove = model::removePin
+                )
+                LogCard(events = state.events, onClear = model::clearLog)
                 LimitsCard()
                 Spacer(Modifier.size(12.dp))
             }
@@ -91,6 +104,14 @@ fun NetlockApp(
 
         state.message?.let { message ->
             MessageDialog(message = message, onDismiss = model::dismissMessage)
+        }
+
+        state.pinDialog?.let { dialog ->
+            PinDialog(
+                dialog = dialog,
+                onDismiss = model::dismissPin,
+                onSubmit = model::submitPin
+            )
         }
     }
 }
@@ -121,7 +142,7 @@ private fun StatusCard(state: MainViewModel.UiState) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = if (state.running) Icons.Rounded.Shield else Icons.Rounded.Warning,
-                    contentDescription = null,
+                    contentDescription = headline,
                     tint = tint,
                     modifier = Modifier.size(34.dp)
                 )
@@ -326,6 +347,154 @@ private fun SitesCard(
     }
 }
 
+// MARK: - PIN
+
+@Composable
+private fun PinCard(
+    pinSet: Boolean,
+    onSet: () -> Unit,
+    onRemove: () -> Unit
+) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Rounded.Lock,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(10.dp))
+                Text("Parent PIN", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+            Text(
+                if (pinSet) {
+                    "On. Turning the filter off, pausing it or removing a blocked site needs the PIN."
+                } else {
+                    "Off. Anyone can turn the filter off. Set a PIN to stop that."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (pinSet) {
+                    Button(onClick = onSet) { Text("Change PIN") }
+                    TextButton(onClick = onRemove) { Text("Remove PIN") }
+                } else {
+                    Button(onClick = onSet) { Text("Set a PIN") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinDialog(
+    dialog: MainViewModel.PinDialog,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit
+) {
+    var text by remember(dialog.mode, dialog.title) { mutableStateOf("") }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(dialog.lockedUntil) {
+        while (dialog.lockedUntil > System.currentTimeMillis()) {
+            now = System.currentTimeMillis()
+            delay(1_000)
+        }
+        now = System.currentTimeMillis()
+    }
+
+    val locked = dialog.lockedUntil > now
+    val ready = text.length in PinStore.MIN_LENGTH..PinStore.MAX_LENGTH && text.all { it.isDigit() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Parent PIN") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(dialog.title, style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { input ->
+                        text = input.filter { it.isDigit() }.take(PinStore.MAX_LENGTH)
+                    },
+                    enabled = !locked,
+                    singleLine = true,
+                    placeholder = { Text("4 to 8 digits") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                dialog.error?.let { error ->
+                    Text(
+                        error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSubmit(text) },
+                enabled = ready && !locked
+            ) { Text("OK") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+// MARK: - Log
+
+@Composable
+private fun LogCard(events: List<EventLog.Event>, onClear: () -> Unit) {
+    val format = remember { SimpleDateFormat("d MMM HH:mm", Locale.getDefault()) }
+
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Log", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                if (events.isNotEmpty()) {
+                    TextButton(onClick = onClear) { Text("Clear") }
+                }
+            }
+            Text(
+                "Kept on this phone only. Newest first.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (events.isEmpty()) {
+                Text(
+                    "Nothing yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                events.take(12).forEach { event ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            format.format(Date(event.at)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(event.detail, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Limits
 
 @Composable
@@ -352,7 +521,7 @@ private fun LimitsCard() {
 
 @Composable
 private fun MessageDialog(message: String, onDismiss: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
         title = { Text("Netlock") },

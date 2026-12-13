@@ -58,14 +58,18 @@ final class PINStore {
 
     var isSet: Bool { record() != nil }
 
-    var isLockedOut: Bool {
-        guard let lockoutUntil else { return false }
-        guard lockoutUntil > .now else {
+    /// Seconds left on a lockout, rounded up. Reading it also clears an expired
+    /// lockout, so the pad re-enables at the real expiry rather than after a
+    /// fixed minute — the later attempts wait 5, 15 and 60 minutes.
+    var lockoutRemaining: TimeInterval {
+        guard let lockoutUntil, lockoutUntil > .now else {
             self.lockoutUntil = nil
-            return false
+            return 0
         }
-        return true
+        return lockoutUntil.timeIntervalSinceNow
     }
+
+    var isLockedOut: Bool { lockoutRemaining > 0 }
 
     /// Stores a new PIN, replacing any existing one.
     @discardableResult

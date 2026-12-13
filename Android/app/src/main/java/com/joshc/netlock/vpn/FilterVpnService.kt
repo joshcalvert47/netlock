@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import com.joshc.netlock.MainActivity
 import com.joshc.netlock.R
+import com.joshc.netlock.data.EventLog
 import com.joshc.netlock.data.Prefs
 import com.joshc.netlock.dns.DomainFilter
 import com.joshc.netlock.dns.Ipv4
@@ -61,6 +62,7 @@ class FilterVpnService : VpnService() {
             ACTION_PAUSE -> {
                 Prefs.paused = true
                 Prefs.wanted = true
+                EventLog.log("filter", "Filter paused for another VPN")
                 stopFilter()
                 stopSelf()
                 return START_NOT_STICKY
@@ -69,6 +71,7 @@ class FilterVpnService : VpnService() {
             ACTION_STOP -> {
                 Prefs.wanted = false
                 Prefs.paused = false
+                EventLog.log("filter", "Filter turned off")
                 stopFilter()
                 stopSelf()
                 return START_NOT_STICKY
@@ -100,6 +103,7 @@ class FilterVpnService : VpnService() {
 
         if (descriptor == null) {
             // Consent was withdrawn, or another VPN holds the only slot.
+            EventLog.log("filter", "Could not start: consent refused or another VPN holds the slot")
             Prefs.wanted = false
             stopFilter()
             stopSelf()
@@ -120,6 +124,7 @@ class FilterVpnService : VpnService() {
         Prefs.revoked = false
         FilterState.setRevoked(false)
         FilterState.setRunning(true)
+        EventLog.log("filter", "Filter started")
     }
 
     private fun stopFilter() {
@@ -147,6 +152,7 @@ class FilterVpnService : VpnService() {
         Prefs.revoked = true
         Prefs.wanted = true
         FilterState.setRevoked(true)
+        EventLog.log("takeover", "Another VPN took the connection")
         notifyRevoked()
         stopSelf()
     }
@@ -165,21 +171,21 @@ class FilterVpnService : VpnService() {
             )
         }
 
+        // One action, and it opens the app: turning the filter off or pausing it
+        // has to pass the parent PIN, and a notification button would skip it.
         val notification = notificationBuilder()
             .setContentText(getString(R.string.filter_running))
             .setOngoing(true)
             .addAction(
                 Notification.Action.Builder(
-                    Icon.createWithResource(this, android.R.drawable.ic_media_pause),
-                    "Pause",
-                    actionPendingIntent(ACTION_PAUSE)
-                ).build()
-            )
-            .addAction(
-                Notification.Action.Builder(
-                    Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
-                    getString(R.string.filter_stop),
-                    actionPendingIntent(ACTION_STOP)
+                    Icon.createWithResource(this, android.R.drawable.ic_menu_view),
+                    "Open Netlock",
+                    PendingIntent.getActivity(
+                        this,
+                        0,
+                        Intent(this, MainActivity::class.java),
+                        PendingIntent.FLAG_IMMUTABLE
+                    )
                 ).build()
             )
             .build()
@@ -212,10 +218,5 @@ class FilterVpnService : VpnService() {
             .setContentIntent(open)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setCategory(Notification.CATEGORY_SERVICE)
-    }
-
-    private fun actionPendingIntent(action: String): PendingIntent {
-        val intent = Intent(this, FilterVpnService::class.java).setAction(action)
-        return PendingIntent.getService(this, action.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE)
     }
 }

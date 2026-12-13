@@ -38,9 +38,7 @@ class MainActivity : ComponentActivity() {
             NetlockApp(
                 model = model,
                 onTurnOn = ::turnOn,
-                onResume = { model.resume() },
-                onPause = { model.pause() },
-                onTurnOff = { model.stop() }
+                onResume = { model.resume() }
             )
         }
     }
