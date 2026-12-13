@@ -2,8 +2,8 @@ import SwiftUI
 
 // MARK: - Motion
 
-/// Presses shrink the control slightly, the way Duolingo and Apple's own
-/// buttons respond, so every tap feels acknowledged before it navigates.
+/// Presses shrink the control slightly, so every tap feels acknowledged before
+/// it navigates.
 struct PressableStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -38,40 +38,41 @@ struct ScoreRing: View {
 
     private var color: Color {
         switch score {
-        case 85...: .green
-        case 45..<85: .orange
-        default: .red
+        case 85...: Theme.accent
+        case 45..<85: Theme.orange
+        default: Theme.red
         }
     }
 
     var body: some View {
         ZStack {
             Circle()
-                .stroke(.quaternary, lineWidth: 10)
+                .stroke(Theme.track, lineWidth: 13)
 
             Circle()
                 .trim(from: 0, to: CGFloat(min(max(score, 0), 100)) / 100)
                 .stroke(
                     AngularGradient(
-                        colors: [color.opacity(0.55), color],
+                        colors: [color.opacity(0.6), color],
                         center: .center,
                         startAngle: .degrees(-90),
                         endAngle: .degrees(270)
                     ),
-                    style: StrokeStyle(lineWidth: 10, lineCap: .round)
+                    style: StrokeStyle(lineWidth: 13, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
                 .animation(reduceMotion ? nil : .spring(duration: 0.7, bounce: 0.15), value: score)
 
             VStack(spacing: 0) {
                 Text("\(score)")
-                    .font(.system(size: 32, weight: .semibold, design: .rounded))
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(Theme.ink)
                     .monospacedDigit()
                     .contentTransition(.numericText(value: Double(score)))
                     .animation(.snappy, value: score)
                 Text("of 100")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Theme.body)
             }
         }
         .frame(width: 112, height: 112)
@@ -80,42 +81,18 @@ struct ScoreRing: View {
     }
 }
 
-/// The setup actions: a rounded Liquid Glass capsule on iOS 26+, and the same
-/// capsule shape in the older bordered styles on releases without glass.
+/// The setup actions: a tinted glass capsule for the main step, a plain glass
+/// capsule for the rest.
 struct SetupButtonStyle: ViewModifier {
     var prominent = false
 
-    @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            if prominent {
-                content
-                    .buttonStyle(.glassProminent)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.large)
-            } else {
-                content
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.large)
-            }
-        } else if prominent {
-            content
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-        } else {
-            content
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-                .tint(.primary)
-        }
+        content.buttonStyle(GlassButtonStyle(prominent: prominent))
     }
 }
 
 extension View {
-    /// Rounded, glassy treatment for the setup actions.
+    /// Thick, rounded treatment for the setup actions.
     func setupButton(prominent: Bool = false) -> some View {
         modifier(SetupButtonStyle(prominent: prominent))
     }
@@ -172,14 +149,17 @@ struct SettingsPathRow: View {
 /// left edge and the same visual weight.
 struct SymbolTile: View {
     let symbol: String
-    var tint: Color = .accentColor
+    var tint: Color = Theme.accent
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(size: 14, weight: .bold))
             .foregroundStyle(tint)
-            .frame(width: 28, height: 28)
-            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(width: 32, height: 32)
+            .background(
+                tint.opacity(0.14),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
             .accessibilityHidden(true)
     }
 }
@@ -187,7 +167,7 @@ struct SymbolTile: View {
 /// A read-only row that reports what the system says, rather than a switch.
 struct StatusRow: View {
     let symbol: String
-    var tint: Color = .accentColor
+    var tint: Color = Theme.accent
     let title: String
     let value: String
     /// Drives the colour of the value: green when the thing is working, red when
@@ -196,9 +176,9 @@ struct StatusRow: View {
 
     private var valueColor: Color {
         switch isOn {
-        case true: .green
-        case false: .red
-        case nil: .secondary
+        case true: Theme.accent
+        case false: Theme.red
+        case nil: Theme.body
         }
     }
 
@@ -206,9 +186,11 @@ struct StatusRow: View {
         HStack(spacing: 12) {
             SymbolTile(symbol: symbol, tint: tint)
             Text(title)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.ink)
             Spacer(minLength: 8)
             Text(value)
-                .font(.subheadline.weight(.medium))
+                .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(valueColor)
                 .contentTransition(.opacity)
                 .animation(.snappy, value: isOn)
@@ -229,10 +211,11 @@ struct NoticeCard: View {
             SymbolTile(symbol: symbol, tint: tint)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Theme.ink)
                 Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.body)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -248,18 +231,18 @@ struct CompletionBadge: View {
     var body: some View {
         ZStack {
             Circle()
-                .fill(.green.opacity(0.12))
+                .fill(Theme.accent.opacity(0.12))
                 .frame(width: 112, height: 112)
                 .scaleEffect(appeared ? 1 : 0.7)
 
             Circle()
-                .strokeBorder(.green.opacity(0.25), lineWidth: 1)
+                .strokeBorder(Theme.accent.opacity(0.25), lineWidth: 1)
                 .frame(width: 112, height: 112)
                 .scaleEffect(appeared ? 1 : 0.85)
 
             Image(systemName: "checkmark.shield.fill")
-                .font(.system(size: 46, weight: .semibold))
-                .foregroundStyle(.green)
+                .font(.system(size: 46, weight: .bold))
+                .foregroundStyle(Theme.accent)
                 .symbolEffect(.bounce, value: appeared)
                 .scaleEffect(appeared ? 1 : 0.5)
         }

@@ -16,23 +16,25 @@ struct MascotFace: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var breathing = false
 
+    /// The pale blue of the shield in the app icon, a touch deeper when the
+    /// phone needs attention.
     private var faceGradient: LinearGradient {
         switch mood {
         case .happy:
             LinearGradient(
-                colors: [Color(red: 0.35, green: 0.88, blue: 0.81), Color(red: 0.07, green: 0.63, blue: 0.61)],
+                colors: [Color(red: 0.72, green: 0.85, blue: 1.00), Color(red: 0.30, green: 0.55, blue: 0.98)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
         case .calm:
             LinearGradient(
-                colors: [Color(red: 0.44, green: 0.90, blue: 0.85), Color(red: 0.13, green: 0.70, blue: 0.67)],
+                colors: [Color(red: 0.66, green: 0.80, blue: 1.00), Color(red: 0.24, green: 0.48, blue: 0.94)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
         case .worried:
             LinearGradient(
-                colors: [Color(red: 0.31, green: 0.82, blue: 0.77), Color(red: 0.10, green: 0.56, blue: 0.56)],
+                colors: [Color(red: 0.60, green: 0.74, blue: 0.98), Color(red: 0.18, green: 0.40, blue: 0.86)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
@@ -47,7 +49,7 @@ struct MascotFace: View {
         }
     }
 
-    private let ink = Color(red: 0.04, green: 0.25, blue: 0.27)
+    private let ink = Color(red: 0.05, green: 0.09, blue: 0.24)
 
     /// A continuous-corner shape instead of a hard circle: same size, but the
     /// curve runs out further, which reads as a slightly rounder face.

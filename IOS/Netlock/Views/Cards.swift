@@ -10,31 +10,32 @@ struct TopBar: View {
     let symbol: String
     let title: String
     var subtitle: String?
-    var tint: Color = .accentColor
+    var tint: Color = Theme.accent
 
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
-                Circle()
-                    .fill(tint.opacity(0.14))
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .fill(tint.opacity(0.16))
                 Image(systemName: symbol)
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(tint)
                     .symbolEffect(.bounce, value: title)
             }
-            .frame(width: 44, height: 44)
+            .frame(width: 46, height: 46)
             .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.title2.bold())
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(Theme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .contentTransition(.opacity)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.body)
                         .lineLimit(1)
                         .contentTransition(.opacity)
                 }
@@ -54,7 +55,6 @@ struct TopBar: View {
         .padding(.bottom, 12)
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
-        .background(Color(.systemGroupedBackground))
     }
 }
 
@@ -64,7 +64,7 @@ struct ScreenScaffold<Content: View>: View {
     let symbol: String
     let title: String
     let subtitle: String
-    var tint: Color = .accentColor
+    var tint: Color = Theme.accent
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -72,7 +72,7 @@ struct ScreenScaffold<Content: View>: View {
             TopBar(symbol: symbol, title: title, subtitle: subtitle, tint: tint)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 20) {
                     content
                 }
                 .padding(.horizontal, 20)
@@ -83,7 +83,7 @@ struct ScreenScaffold<Content: View>: View {
             }
             .scrollIndicators(.hidden)
         }
-        .background(Color(.systemGroupedBackground))
+        .themeBackdrop()
         .toolbar(.hidden, for: .navigationBar)
     }
 }
@@ -100,10 +100,7 @@ struct Card<Content: View>: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
-        )
+        .sectionCard()
     }
 }
 
@@ -116,7 +113,8 @@ struct CardGroup<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.headline)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(Theme.ink)
                 .padding(.horizontal, 4)
 
             Card {
@@ -125,8 +123,8 @@ struct CardGroup<Content: View>: View {
 
             if let footer {
                 Text(footer)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.body)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
             }
@@ -139,29 +137,31 @@ struct CardGroup<Content: View>: View {
 /// A card row that opens something, with a value and a chevron on the right.
 struct CardRow: View {
     let symbol: String
-    var tint: Color = .accentColor
+    var tint: Color = Theme.accent
     let title: String
     var value: String?
     /// Green for on, red for off, secondary for a neutral count.
-    var valueTint: Color = .secondary
+    var valueTint: Color = Theme.body
     var showsChevron = true
 
     var body: some View {
         HStack(spacing: 12) {
             SymbolTile(symbol: symbol, tint: tint)
             Text(title)
-                .foregroundStyle(.primary)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.ink)
             Spacer(minLength: 8)
             if let value {
                 Text(value)
+                    .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(valueTint)
                     .monospacedDigit()
                     .contentTransition(.numericText())
             }
             if showsChevron {
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.body.opacity(0.6))
                     .accessibilityHidden(true)
             }
         }
@@ -173,7 +173,7 @@ struct CardRow: View {
 /// A switch with the same tiled icon and two-line label as the rest of the cards.
 struct CardToggle: View {
     let symbol: String
-    var tint: Color = .accentColor
+    var tint: Color = Theme.accent
     let title: String
     var subtitle: String?
     @Binding var isOn: Bool
@@ -185,17 +185,18 @@ struct CardToggle: View {
                 SymbolTile(symbol: symbol, tint: tint)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.ink)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.body)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
         }
-        .tint(.accentColor)
+        .tint(Theme.accent)
         .disabled(!isEnabled)
         .sensoryFeedback(.selection, trigger: isOn)
     }
@@ -212,30 +213,35 @@ struct SectionTitle: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
-                .font(.headline)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(Theme.ink)
             Spacer(minLength: 8)
             if let detail {
                 Text(detail)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.body)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Theme.track, in: Capsule())
             }
         }
         .padding(.horizontal, 4)
     }
 }
 
-/// A small tinted capsule that labels the state of a card at a glance.
+/// A solid tinted capsule that labels the state of a card at a glance.
 struct StatusBadge: View {
     let text: String
-    var tint: Color = .green
+    var tint: Color = Theme.accent
 
     var body: some View {
-        Text(text)
-            .font(.caption.weight(.semibold))
+        Text(text.uppercased())
+            .font(.system(size: 12, weight: .semibold))
+            .tracking(0.6)
             .foregroundStyle(tint)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(tint.opacity(0.13), in: Capsule())
+            .background(tint.opacity(0.14), in: Capsule())
     }
 }
 
@@ -251,71 +257,81 @@ struct CircleIconButton: View {
                 if isBusy {
                     ProgressView()
                         .controlSize(.small)
+                        .tint(Theme.accent)
                 } else {
                     Image(systemName: symbol)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.accent)
                 }
             }
-            .frame(width: 40, height: 40)
-            .background(Color(.secondarySystemGroupedBackground), in: Circle())
-            .overlay {
-                Circle()
-                    .strokeBorder(.primary.opacity(0.06), lineWidth: 1)
-            }
+            .frame(width: 44, height: 44)
+            .glassControl(cornerRadius: 22)
         }
         .buttonStyle(PressableStyle())
-        .tint(.primary)
+        .tint(Theme.accent)
     }
 }
 
-/// A half-width card: bold title, tinted glyph in the corner, a short status
-/// line and a capsule reading the state, so six controls scan as a grid.
+/// A half-width card: a bold icon badge, a thick title, a short status line and
+/// a solid capsule reading the state, so the layers scan as a colourful grid.
 struct LayerTile: View {
     let symbol: String
     let title: String
-    let detail: String
+    var detail: String? = nil
     let status: String
     let isOn: Bool
 
-    private var tint: Color { isOn ? .green : .red }
+    private var tint: Color { isOn ? Theme.accent : Theme.orange }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 8) {
-                Text(title)
-                    .font(.subheadline.weight(.bold))
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(tint.opacity(0.16))
+                    Image(systemName: symbol)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(tint)
+                }
+                .frame(width: 40, height: 40)
+                .accessibilityHidden(true)
+
                 Spacer(minLength: 0)
-                Image(systemName: symbol)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+
+                Image(systemName: isOn ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .font(.system(size: 19, weight: .bold))
+                    .foregroundStyle(tint)
                     .accessibilityHidden(true)
             }
 
-            Text(detail)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Text(title)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.ink)
+                .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
+
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.body)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             Spacer(minLength: 0)
 
             Text(status)
-                .font(.caption.weight(.semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 7)
-                .background(Color(.tertiarySystemFill), in: Capsule())
+                .padding(.vertical, 6)
+                .background(tint.opacity(0.14), in: Capsule())
         }
         .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 138, alignment: .topLeading)
-        .background(
-            Color(.secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
+        .sectionCard(cornerRadius: Theme.corner)
+        .contentShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

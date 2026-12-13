@@ -20,6 +20,7 @@ final class ProtectionModel {
         static let denyRemoval = "denyAppRemovalWanted"
         static let denyInstalls = "denyAppInstallsWanted"
         static let paused = "filterVPNPaused"
+        static let screenTimePasscode = "screenTimePasscodeConfirmed"
     }
 
     private let shields = ShieldController()
@@ -55,6 +56,11 @@ final class ProtectionModel {
     var browserSelection: FamilyActivitySelection
     var blockedDomains: [String]
     var pinSet = PINStore.shared.isSet
+    /// The parent says a Screen Time passcode is set. iOS has no API to read
+    /// this, so it is a confirmation, not a check. Without that passcode the
+    /// Screen Time switch in Settings can be turned off by anyone holding the
+    /// phone, which also lifts app-removal protection.
+    var screenTimePasscodeConfirmed = false
     /// The parent handed the one VPN slot to another app (Tailscale, say).
     /// Nothing is filtered or locked while this is true: the dead-man switch is
     /// off on purpose, and only the PIN can set it.
@@ -80,6 +86,16 @@ final class ProtectionModel {
     @ObservationIgnored private var canaryTask: Task<Void, Never>?
     var isWorking = false
     var isRefreshing = false
+
+    /// Family Controls answers `.denied` for a moment on a cold start, before the
+    /// daemon answers properly. That is not a revocation, so the warning screen
+    /// reads this flag instead, and the flag only turns on when a second read a
+    /// second later still says `.denied`.
+    var accessRevoked = false
+    /// True once one read has finished, so a screen drawn during launch can hold
+    /// back its "access is off" card until there is an answer to show.
+    var hasLoaded = false
+    private var accessCheck: Task<Void, Never>?
     var lastRefresh: Date?
 
     init() {
@@ -91,6 +107,7 @@ final class ProtectionModel {
             defaults.data(forKey: Key.apps) ?? defaults.data(forKey: "shieldSelection")
         )
         browserSelection = Self.decodeSelection(defaults.data(forKey: Key.browsers))
+        screenTimePasscodeConfirmed = defaults.bool(forKey: Key.screenTimePasscode)
         tamperLog = (try? JSONDecoder().decode(
             [TamperEvent].self,
             from: defaults.data(forKey: Key.tamperLog) ?? Data()
@@ -101,13 +118,33 @@ final class ProtectionModel {
 
     // MARK: - Derived state
 
-    var isAuthorized: Bool { authorizationStatus == .approved }
+    /// iOS 26.4 answers `.approvedWithDataAccess` when the parent also allows
+    /// app and usage data. That is a wider grant, not a narrower one, so both
+    /// approved states count as access.
+    var isAuthorized: Bool {
+        if authorizationStatus == .approved { return true }
+        if #available(iOS 26.4, *), authorizationStatus == .approvedWithDataAccess { return true }
+        return false
+    }
 
     /// Screen Time access was working and has been turned off in Settings. Every
     /// system lock Netlock applies lives behind that access, so this is the one
     /// state where nothing can be enforced at all.
     var isScreenTimeRevoked: Bool {
-        !isAuthorized && defaults.bool(forKey: Key.hadAuthorization)
+        accessRevoked
+    }
+
+    /// Setup is finished when every required layer is on. App locks are
+    /// optional, so a phone without them is still finished — the score can
+    /// never reach 100 without them, which is not the same thing. The Screen
+    /// Time passcode counts as required: it is what keeps the layers on.
+    var setupIncomplete: Bool {
+        safariEnabled != true
+            || !isAuthorized
+            || !adultFilterOn
+            || !(dnsInstalled && dnsEnabled)
+            || !pinSet
+            || !screenTimePasscodeConfirmed
     }
 
     /// Deletion protection is on unless a parent turned it off with the PIN:
@@ -257,6 +294,7 @@ final class ProtectionModel {
 
     func refresh() async {
         applyAuthorization(shields.authorizationStatus)
+        confirmAccess()
         adultFilterOn = shields.isAdultFilterOn
         appsShielded = shields.areAppsShielded
         browsersShielded = shields.areBrowsersShielded
@@ -276,6 +314,7 @@ final class ProtectionModel {
         trackAuthorization()
         await runCanaryIfDue()
         sharedEvents = NetlockShared.events()
+        hasLoaded = true
         Notifier.requestAuthorization()
         startTunnelWatchdog()
         startTunnelHeartbeat()
@@ -349,6 +388,28 @@ final class ProtectionModel {
         authorizationStatus = status
     }
 
+    /// A refusal is only acted on once a later read agrees with it. Without this
+    /// the revoked screen and the "access is off" alert fired for a second or
+    /// two on every cold start.
+    private func confirmAccess() {
+        guard authorizationStatus == .denied,
+              defaults.bool(forKey: Key.hadAuthorization) else {
+            accessRevoked = false
+            return
+        }
+        guard accessCheck == nil else { return }
+
+        accessCheck = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, !Task.isCancelled else { return }
+            let status = AuthorizationCenter.shared.authorizationStatus
+            self.accessCheck = nil
+            self.authorizationStatus = status
+            self.accessRevoked = status == .denied
+            self.trackAuthorization()
+        }
+    }
+
     private func recheckAuthorization() {
         guard authorizationRecheck == nil else { return }
         authorizationRecheck = Task { [weak self] in
@@ -361,6 +422,7 @@ final class ProtectionModel {
                 guard status != .notDetermined else { continue }
                 self.authorizationRecheck = nil
                 self.authorizationStatus = status
+                self.confirmAccess()
                 self.trackAuthorization()
                 return
             }
@@ -374,8 +436,10 @@ final class ProtectionModel {
     private func trackAuthorization() {
         if isAuthorized {
             defaults.set(true, forKey: Key.hadAuthorization)
+            accessRevoked = false
         } else if authorizationStatus == .denied,
-                  defaults.bool(forKey: Key.hadAuthorization) {
+                  defaults.bool(forKey: Key.hadAuthorization),
+                  accessRevoked {
             defaults.set(false, forKey: Key.hadAuthorization)
             recordTamper("Screen Time access was turned off in Settings.")
             NetlockShared.log("revoked", "Screen Time access was turned off in Settings.")
@@ -492,6 +556,14 @@ final class ProtectionModel {
             shields.setAppRemovalBlocked(false)
         }
         appRemovalBlocked = shields.isAppRemovalBlocked
+    }
+
+    /// Records the parent's answer about the Screen Time passcode. Nothing on
+    /// the phone can verify it, so the switch exists to stop setup claiming a
+    /// protection that is not there.
+    func setScreenTimePasscodeConfirmed(_ confirmed: Bool) {
+        screenTimePasscodeConfirmed = confirmed
+        defaults.set(confirmed, forKey: Key.screenTimePasscode)
     }
 
     func setAppInstallsBlocked(_ blocked: Bool) async {

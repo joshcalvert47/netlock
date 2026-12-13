@@ -344,8 +344,8 @@ private struct PINEntryScreen: View {
             Spacer(minLength: 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemGroupedBackground))
-        .presentationBackground(Color(.systemGroupedBackground))
+        .background { ThemeBackdrop() }
+        .presentationBackground(Theme.background)
         .accessibilityElement(children: .contain)
         // A tap on a key is confirmed on the spot, rather than waiting for the
         // sixth digit and the unlock animation.

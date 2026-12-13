@@ -14,12 +14,12 @@ struct OnboardingView: View {
     var startAtFirstIncomplete = false
 
     private enum Step: Int, CaseIterable, Identifiable {
-        case welcome, safari, screenTime, adult, dns, browsers, apps, pin, done
+        case welcome, safari, screenTime, adult, dns, apps, pin, done
 
         var id: Int { rawValue }
 
         /// The hands-on steps, in order. Welcome and the summary are not counted.
-        static let tasks: [Step] = [.safari, .screenTime, .adult, .dns, .browsers, .apps, .pin]
+        static let tasks: [Step] = [.safari, .screenTime, .adult, .dns, .apps, .pin]
 
         var isTask: Bool { Self.tasks.contains(self) }
 
@@ -35,7 +35,6 @@ struct OnboardingView: View {
             case .screenTime: "hourglass"
             case .adult: "hand.raised.fill"
             case .dns: "network"
-            case .browsers: "globe"
             case .apps: "lock.fill"
             case .pin: "person.badge.key.fill"
             case .done: "checkmark.shield.fill"
@@ -49,8 +48,7 @@ struct OnboardingView: View {
             case .screenTime: "Allow Screen Time access"
             case .adult: "Filter adult websites"
             case .dns: "Turn on the filter VPN"
-            case .browsers: "Block other browsers"
-            case .apps: "Lock apps"
+            case .apps: "Lock apps (optional)"
             case .pin: "Set a parent PIN"
             case .done: "You're all set"
             }
@@ -59,21 +57,19 @@ struct OnboardingView: View {
         var subtitle: String {
             switch self {
             case .welcome:
-                "Six layers keep adult content, other browsers and VPNs off this iPhone. Everything runs on the device — nothing is sent anywhere."
+                "Five layers keep adult content and VPNs off this iPhone. Everything runs on the device — nothing is sent anywhere."
             case .safari:
                 "Do this step first. iOS greys out Safari extensions while an app has Screen Time access."
             case .screenTime:
-                "Screen Time powers the web filter, app locks and browser blocking. Everything stays on this iPhone."
+                "Screen Time powers the web filter and app locks. Everything stays on this iPhone."
             case .adult:
                 "Blocks adult websites in Safari and in browsers inside other apps."
             case .dns:
                 "Netlock runs the VPN connection itself and filters DNS inside it, so every app is covered — and another VPN can't take its place."
-            case .browsers:
-                "Browsers other than Safari skip Safari's blocker. Pick every browser on this iPhone except Safari."
             case .apps:
-                "Selected apps can't be opened while protection is on."
+                "Selected apps can't be opened while protection is on. This step is optional."
             case .pin:
-                "The PIN is required before protection can be turned off inside Netlock. Also set a Screen Time passcode so Settings can't be changed."
+                "The PIN is required before protection can be turned off inside Netlock. A Screen Time passcode stops Settings being changed — set one here, or on the family organizer's iPhone."
             case .done:
                 "Protection is running. You can change any layer later from the tabs in the app."
             }
@@ -87,7 +83,6 @@ struct OnboardingView: View {
             case .screenTime: "This is what lets Netlock do its job."
             case .adult: "Let's keep adult sites out of reach."
             case .dns: "Netlock becomes the VPN, so nothing slips past the filter."
-            case .browsers: "Other browsers skip the filter, so let's block them."
             case .apps: "Anything you'd rather lock away? Pick it here."
             case .pin: "Last step: a PIN only a parent knows."
             case .done: "All set. This iPhone is safer now."
@@ -96,7 +91,6 @@ struct OnboardingView: View {
     }
 
     private enum PickerKind: String, Identifiable {
-        case browsers = "Block Browsers"
         case apps = "Lock Apps"
         var id: String { rawValue }
     }
@@ -150,7 +144,7 @@ struct OnboardingView: View {
                 }
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .themeBackdrop()
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
         .sensoryFeedback(.selection, trigger: step)
         .sensoryFeedback(.success, trigger: step == .done) { _, isDone in isDone }
@@ -174,16 +168,6 @@ struct OnboardingView: View {
         }
         .sheet(item: $picker) { kind in
             switch kind {
-            case .browsers:
-                AppPickerSheet(title: kind.rawValue, selection: model.browserSelection) { selection in
-                    model.saveBrowserSelection(selection)
-                    // Picking browsers is the whole intent of this step, so switch
-                    // the lock on instead of making the parent flip a second switch.
-                    if !selection.applicationTokens.isEmpty || !selection.categoryTokens.isEmpty {
-                        guard !model.browsersShielded else { return }
-                        Task { await model.setBrowsersLocked(true) }
-                    }
-                }
             case .apps:
                 AppPickerSheet(title: kind.rawValue, selection: model.appSelection) {
                     model.saveAppSelection($0)
@@ -227,9 +211,8 @@ struct OnboardingView: View {
         if !model.isAuthorized { return .screenTime }
         if !model.adultFilterOn { return .adult }
         if !(model.dnsInstalled && model.dnsEnabled) { return .dns }
-        if !model.browsersCovered { return .browsers }
-        if model.lockedAppsCount == 0 || !model.appsShielded { return .apps }
-        if !model.pinSet { return .pin }
+        if model.lockedAppsCount > 0, !model.appsShielded { return .apps }
+        if !model.pinSet || !model.screenTimePasscodeConfirmed { return .pin }
         return nil
     }
 
@@ -247,7 +230,7 @@ struct OnboardingView: View {
                         Image(systemName: "chevron.left")
                             .font(.subheadline.weight(.semibold))
                             .frame(width: 32, height: 32)
-                            .background(Color(.secondarySystemGroupedBackground), in: Circle())
+                            .background(Theme.surface, in: Circle())
                     }
                     .tint(.primary)
                     .accessibilityLabel("Back")
@@ -265,7 +248,7 @@ struct OnboardingView: View {
                     .lineLimit(1)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
-                    .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                    .background(Theme.surface, in: Capsule())
             }
 
             Spacer(minLength: 0)
@@ -339,7 +322,7 @@ struct OnboardingView: View {
         if done {
             return AnyShapeStyle(Color.accentColor.opacity(0.45))
         }
-        return AnyShapeStyle(Color(.systemFill))
+        return AnyShapeStyle(Theme.track)
     }
 
     /// Tapping backwards always works. Tapping forwards is held to the same rule
@@ -375,7 +358,7 @@ struct OnboardingView: View {
                     .padding(.vertical, 11)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(
-                        Color(.secondarySystemGroupedBackground),
+                        Theme.surface,
                         in: UnevenRoundedRectangle(
                             topLeadingRadius: 6,
                             bottomLeadingRadius: 18,
@@ -416,16 +399,16 @@ struct OnboardingView: View {
                 )
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
                 .strokeBorder(heroTint.opacity(0.16), lineWidth: 1)
         }
         .animation(.smooth(duration: 0.45), value: step)
     }
 
     private var heroTint: Color {
-        step == .done ? .green : .accentColor
+        step == .done ? Theme.accent : .accentColor
     }
 
     /// A small badge on the companion's shoulder carrying the step's symbol, so
@@ -435,7 +418,7 @@ struct OnboardingView: View {
             .font(.system(size: 11, weight: .bold))
             .foregroundStyle(heroTint)
             .frame(width: 24, height: 24)
-            .background(Color(.secondarySystemGroupedBackground), in: Circle())
+                                .background(Theme.surface, in: Circle())
             .overlay {
                 Circle()
                     .strokeBorder(.primary.opacity(0.06), lineWidth: 1)
@@ -454,7 +437,6 @@ struct OnboardingView: View {
         case .screenTime: screenTimeContent
         case .adult: adultContent
         case .dns: dnsContent
-        case .browsers: browsersContent
         case .apps: appsContent
         case .pin: pinContent
         case .done: doneContent
@@ -464,17 +446,15 @@ struct OnboardingView: View {
     private var welcomeContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             card {
-                layerLine("safari.fill", "Safari blocker", "Adult and phishing sites")
+                layerLine("safari.fill", "Safari blocker")
                 Divider()
-                layerLine("hand.raised.fill", "Adult content filter", "Safari and in-app browsers")
+                layerLine("hand.raised.fill", "Adult content filter")
                 Divider()
-                layerLine("lock.shield.fill", "Filter VPN", "Every app's internet traffic")
+                layerLine("lock.shield.fill", "Filter VPN")
                 Divider()
-                layerLine("globe", "Other browsers", "Filtered, not blocked")
+                layerLine("shield.slash.fill", "VPN apps")
                 Divider()
-                layerLine("shield.slash.fill", "VPN apps", "Blocked while DNS is on")
-                Divider()
-                layerLine("lock.fill", "App locks", "Optional")
+                layerLine("lock.fill", "App locks (optional)")
             }
 
             Label("Takes about two minutes", systemImage: "clock")
@@ -519,7 +499,7 @@ struct OnboardingView: View {
             if model.isAuthorized {
                 Label("Access granted", systemImage: "checkmark.circle.fill")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Theme.accent)
                     .padding(.horizontal, 4)
             } else {
                 primaryButton("Allow Screen Time Access", systemImage: "checkmark.shield") {
@@ -591,7 +571,7 @@ struct OnboardingView: View {
             if model.dnsEnabled {
                 Label("Filtering every app", systemImage: "checkmark.circle.fill")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Theme.accent)
                     .padding(.horizontal, 4)
             } else {
                 primaryButton("Turn On Filter VPN", systemImage: "lock.shield") {
@@ -600,58 +580,6 @@ struct OnboardingView: View {
 
                 note("iOS asks once for permission to add Netlock under VPN settings. After that the tunnel stays on by itself.")
             }
-        }
-    }
-
-    private var browsersContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            card {
-                statusLine(
-                    "Browsers filtered",
-                    value: model.browsersFiltered
-                        ? "On"
-                        : "Needs the adult filter and the filter VPN",
-                    isOn: model.browsersFiltered
-                )
-
-                Divider()
-
-                statusLine(
-                    "Safari blocker",
-                    value: model.safariEnabled == true ? "On" : "Off",
-                    isOn: model.safariEnabled == true
-                )
-            }
-
-            if !model.detectedBrowsers.isEmpty {
-                card {
-                    HStack {
-                        Text("Browsers on this iPhone")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer(minLength: 8)
-                        Text(model.browsersFiltered ? "Filtered" : "Not filtered")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    ForEach(model.detectedBrowsers) { browser in
-                        HStack(spacing: 12) {
-                            Image(systemName: browser.symbol)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .frame(width: 22)
-                            Text(browser.name)
-                                .font(.subheadline.weight(.semibold))
-                            Spacer(minLength: 8)
-                            Text(model.isBlocked(browser) ? "Blocked" : "Filtered")
-                                .font(.footnote.weight(.medium))
-                                .foregroundStyle(.green)
-                        }
-                    }
-                }
-            }
-
-            note("Chrome, Firefox and every other browser stay usable. The adult filter and the filter VPN clean their pages, so you do not have to block them. Safari is never blocked and is filtered the same way.")
         }
     }
 
@@ -677,7 +605,7 @@ struct OnboardingView: View {
                 .disabled(!model.isAuthorized || model.lockedAppsCount == 0)
             }
 
-            note("Lock at least one app. Every step is required, so this one is too.")
+            note("App locking is optional. Tap Continue without choosing any apps.")
         }
     }
 
@@ -689,31 +617,26 @@ struct OnboardingView: View {
                     value: model.pinSet ? "Set" : "Not set",
                     isOn: model.pinSet
                 )
-
-                Divider()
-
-                HStack(spacing: 12) {
-                    Image(systemName: "hourglass")
-                        .font(.title3)
-                        .foregroundStyle(.tint)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Screen Time passcode")
-                            .font(.subheadline.weight(.semibold))
-                        Text("Stops changes from the Settings app")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
             }
 
             primaryButton(model.pinSet ? "Change Parent PIN" : "Set a Parent PIN", systemImage: "key.fill") {
                 showPINSetup = true
             }
+
             card {
+                CardToggle(
+                    symbol: "hourglass",
+                    title: "Screen Time passcode",
+                    subtitle: "Set by you, or by a family organizer",
+                    isOn: passcodeBinding
+                )
+
+                Divider()
+
                 SettingsPathRow(target: .screenTime)
             }
 
-            note("Without a Screen Time passcode, the filters can be turned off in Settings.")
+            note("Turn the switch on once a passcode is set. Without one, the filters can be turned off in Settings, and the app can then be deleted.")
         }
     }
 
@@ -730,9 +653,9 @@ struct OnboardingView: View {
                 Divider()
                 checkLine("Filter VPN", model.dnsInstalled && model.dnsEnabled)
                 Divider()
-                checkLine("Browsers filtered", model.browsersCovered)
-                Divider()
                 checkLine("Parent PIN", model.pinSet)
+                Divider()
+                checkLine("Screen Time passcode", model.screenTimePasscodeConfirmed)
             }
 
             note("Every line above has to be on before setup can finish.")
@@ -765,7 +688,7 @@ struct OnboardingView: View {
         .padding(.bottom, 10)
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
-        .background(.ultraThinMaterial, ignoresSafeAreaEdges: .bottom)
+        .background(Theme.card, ignoresSafeAreaEdges: .bottom)
     }
 
     private var primaryTitle: String {
@@ -784,10 +707,8 @@ struct OnboardingView: View {
         case .screenTime: "Allow Screen Time access"
         case .adult: "Turn on adult filtering"
         case .dns: "Turn on the filter VPN"
-        case .browsers:
-            "Turn on the adult filter and filter VPN first"
-        case .apps: "Lock at least one app"
-        case .pin: "Set a parent PIN"
+        case .apps: "Continue"
+        case .pin: model.pinSet ? "Set a Screen Time passcode" : "Set a parent PIN"
         case .done: "Finish every step to continue"
         case .welcome: "Continue"
         }
@@ -807,14 +728,11 @@ struct OnboardingView: View {
             return model.adultFilterOn
         case .dns:
             return model.dnsInstalled && model.dnsEnabled
-        case .browsers:
-            // Other browsers are filtered by the adult filter and the filter
-            // VPN, so nothing has to be blocked to continue.
-            return model.browsersCovered
         case .apps:
-            return model.lockedAppsCount > 0 && model.appsShielded
+            // Optional: the parent may skip locking any apps.
+            return true
         case .pin:
-            return model.pinSet
+            return model.pinSet && model.screenTimePasscodeConfirmed
         case .done:
             return allTasksComplete
         }
@@ -827,10 +745,17 @@ struct OnboardingView: View {
             && model.adultFilterOn
             && model.dnsInstalled
             && model.dnsEnabled
-            && model.browsersCovered
-            && model.lockedAppsCount > 0
-            && model.appsShielded
             && model.pinSet
+            && model.screenTimePasscodeConfirmed
+    }
+
+    /// The passcode switch writes straight through: iOS cannot confirm the
+    /// passcode itself, so the parent's answer is the only record there is.
+    private var passcodeBinding: Binding<Bool> {
+        Binding(
+            get: { model.screenTimePasscodeConfirmed },
+            set: { model.setScreenTimePasscodeConfirmed($0) }
+        )
     }
 
     private func advance() {
@@ -874,10 +799,7 @@ struct OnboardingView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
-        )
+        .sectionCard()
     }
 
     private func statusLine(
@@ -906,7 +828,7 @@ struct OnboardingView: View {
 
     private func color(for isOn: Bool?) -> Color {
         switch isOn {
-        case true: .green
+        case true: Theme.accent
         case false: .red
         case nil: .secondary
         }
@@ -941,19 +863,14 @@ struct OnboardingView: View {
         .buttonStyle(PressableStyle())
     }
 
-    private func layerLine(_ symbol: String, _ title: String, _ detail: String) -> some View {
+    private func layerLine(_ symbol: String, _ title: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
                 .font(.subheadline)
                 .foregroundStyle(.tint)
                 .frame(width: 22)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Text(title)
+                .font(.subheadline.weight(.semibold))
         }
     }
 
@@ -964,7 +881,7 @@ struct OnboardingView: View {
             Spacer(minLength: 8)
             Text(passed ? "Done" : "Not yet")
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(passed ? Color.green : Color.red)
+                .foregroundStyle(passed ? Theme.accent : Theme.red)
         }
     }
 
