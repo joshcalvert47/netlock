@@ -1,0 +1,95 @@
+package com.joshc.netlock.dns
+
+import android.content.Context
+
+/**
+ * Blocks a name when it or any parent domain is listed, so "example.com" also
+ * covers "a.b.example.com". The list ships in assets; the parent's extra sites
+ * are passed in on each query so they never need writing to disk by the service.
+ */
+class DomainFilter private constructor(
+    private val base: Set<String>,
+    private val allowed: Set<String>
+) {
+    fun blocks(host: String, extra: List<String>): Boolean {
+        var name = host.lowercase().removeSuffix(".")
+        if (name.isEmpty()) return false
+
+        while (true) {
+            // An allowed name wins over a blocked parent: the tunnel's own
+            // resolver shares a domain with a public DoH endpoint on the list.
+            if (allowed.contains(name)) return false
+            if (base.contains(name) || extra.contains(name)) return true
+
+            val dot = name.indexOf('.')
+            if (dot < 0) return false
+            name = name.substring(dot + 1)
+            if (name.isEmpty()) return false
+        }
+    }
+
+    companion object {
+        /**
+         * Public encrypted-DNS endpoints, blocked by name. Android protects no
+         * DNS the way a tunnel does, so this is what stops an app from switching
+         * to its own resolver by hostname. A hard-coded IP still gets through.
+         */
+        val bypass: Set<String> = setOf(
+            "dns.google",
+            "dns.google.com",
+            "dns64.dns.google",
+            "cloudflare-dns.com",
+            "mozilla.cloudflare-dns.com",
+            "one.one.one.one",
+            "1dot1dot1dot1.cloudflare-dns.com",
+            "dns.quad9.net",
+            "dns9.quad9.net",
+            "doh.quad9.net",
+            "doh.opendns.com",
+            "doh.cleanbrowsing.org",
+            "dns.cleanbrowsing.org",
+            "dns.adguard.com",
+            "dns.adguard-dns.com",
+            "doh.adguard-dns.com",
+            "dns.nextdns.io",
+            "doh.nextdns.io",
+            "doh.mullvad.net",
+            "dns.mullvad.net",
+            "doh.controld.com",
+            "dns.controld.com",
+            "doh.libredns.gr",
+            "doh.dns.sb",
+            "doh.applied-privacy.net",
+            "doh.ffmuc.net",
+            "doh.digitale-gesellschaft.ch",
+            "dnsforge.de",
+            "doh.dnsforge.de",
+            "dns.alidns.com",
+            "doh.alidns.com",
+            "doh.pub",
+            "dot.pub",
+            "doh.360.cn",
+            "doh.bunny.net",
+            "dns0.eu",
+            "zero.dns0.eu",
+            "public.dns.iij.jp"
+        )
+
+        fun load(context: Context, allowed: List<String>): DomainFilter {
+            val base = HashSet<String>(90_000)
+            context.assets.open("blocklist.txt").bufferedReader().useLines { lines ->
+                for (line in lines) {
+                    val trimmed = line.trim()
+                    if (trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
+                        base.add(trimmed.lowercase())
+                    }
+                }
+            }
+            base.addAll(bypass)
+            return DomainFilter(
+                base = base,
+                allowed = allowed.map { it.lowercase() }.toSet()
+            )
+        }
+    }
+}
