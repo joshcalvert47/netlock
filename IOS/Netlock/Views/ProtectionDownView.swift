@@ -9,7 +9,7 @@ struct ProtectionDownView: View {
 
     var body: some View {
         ZStack {
-            Color(.systemBackground).ignoresSafeArea()
+            ThemeBackdrop()
 
             VStack(spacing: 18) {
                 Image(systemName: "exclamationmark.shield.fill")

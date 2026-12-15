@@ -9,7 +9,7 @@ struct ScreenTimeRequiredView: View {
 
     var body: some View {
         ZStack {
-            Color(.systemBackground).ignoresSafeArea()
+            ThemeBackdrop()
 
             VStack(spacing: 18) {
                 Image(systemName: "hourglass.badge.xmark")
@@ -38,10 +38,26 @@ struct ScreenTimeRequiredView: View {
                 .setupButton(prominent: true)
                 .padding(.horizontal, 32)
 
-                Button("Set up for a child") {
-                    Task { await model.authorize(as: .child) }
+                if model.authorizationStatus == .denied {
+                    // After a "Don't Allow" iOS will not show its prompt again,
+                    // so the button above cannot do anything. Settings is the
+                    // only way back.
+                    VStack(spacing: 10) {
+                        Text("iOS will not ask again. Turn Netlock back on in Settings, then return here.")
+                            .font(.footnote)
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        SettingsPathRow(target: .screenTimeAccess)
+                    }
+                    .padding(.horizontal, 24)
+                } else {
+                    Button("Set up for a child") {
+                        Task { await model.authorize(as: .child) }
+                    }
+                    .font(.subheadline.weight(.medium))
                 }
-                .font(.subheadline.weight(.medium))
 
                 Text("A Screen Time passcode is what stops this switch being used. Netlock cannot set one for you.")
                     .font(.footnote)

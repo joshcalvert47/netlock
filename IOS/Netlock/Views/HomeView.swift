@@ -22,24 +22,7 @@ struct HomeView: View {
             ) {
                 scoreCard
 
-                if model.score < 100 {
-                    Card {
-                        Button {
-                            showSetup = true
-                        } label: {
-                            CardRow(
-                                symbol: "checklist",
-                                title: "Finish setup",
-                                value: "\(model.activeLayers) of 6"
-                            )
-                            .font(.subheadline.weight(.semibold))
-                        }
-                        .buttonStyle(PressableStyle())
-                        .tint(.primary)
-                    }
-                }
-
-                if !model.isAuthorized {
+                if model.hasLoaded, !model.isAuthorized {
                     warningCard(
                         title: "Screen Time access is off",
                         message: "The adult filter, app locks and browser blocking stay paused until access is turned back on."
@@ -78,7 +61,7 @@ struct HomeView: View {
                             symbol: "person.badge.key",
                             title: "Parent PIN",
                             value: model.pinSet ? "Set" : "Not set",
-                            valueTint: model.pinSet ? .green : .red
+                            valueTint: model.pinSet ? Theme.accent : Theme.red
                         )
                     }
                     .buttonStyle(PressableStyle())
@@ -117,30 +100,49 @@ struct HomeView: View {
 
     private var scoreCard: some View {
         Card {
-            HStack {
-                Spacer(minLength: 0)
+            HStack(alignment: .center) {
                 StatusBadge(
                     text: model.score >= 100 ? "Protected" : "Needs action",
-                    tint: model.score >= 100 ? .green : .orange
+                    tint: model.score >= 100 ? Theme.accent : Theme.orange
                 )
+                Spacer(minLength: 0)
+                MascotFace(mood: mascotMood, size: 40)
             }
 
             HStack(spacing: 18) {
                 ScoreRing(score: model.score)
 
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 9) {
                     Text(model.summary)
-                        .font(.subheadline.weight(.medium))
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
                         .contentTransition(.opacity)
-                    Text("\(model.activeLayers) of 6 layers active")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    ScoreProgressBar(value: model.score)
+                    Text("\(model.activeLayers) of 5 layers active")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Theme.body)
                         .contentTransition(.numericText())
                 }
 
                 Spacer(minLength: 0)
+            }
 
-                MascotFace(mood: mascotMood, size: 44)
+            if model.setupIncomplete {
+                Button {
+                    showSetup = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checklist")
+                        Text("Finish setup")
+                        Spacer(minLength: 0)
+                        Text("\(model.activeLayers) of 5")
+                            .font(.system(size: 14, weight: .bold))
+                            .opacity(0.85)
+                    }
+                }
+                .buttonStyle(GlassButtonStyle())
+                .accessibilityHint("Opens the setup wizard at your first unfinished step")
             }
         }
     }
@@ -154,7 +156,6 @@ struct HomeView: View {
                     .safari,
                     symbol: "hand.raised.fill",
                     title: "Adult content",
-                    detail: adultSubtitle,
                     status: model.adultFilterOn ? "Filtering" : "Off",
                     isOn: model.adultFilterOn
                 )
@@ -163,7 +164,6 @@ struct HomeView: View {
                     .dns,
                     symbol: "lock.shield.fill",
                     title: "Filter VPN",
-                    detail: dnsSubtitle,
                     status: dnsStatus,
                     isOn: model.dnsEnabled
                 )
@@ -172,7 +172,6 @@ struct HomeView: View {
                     .safari,
                     symbol: "safari",
                     title: "Safari blocker",
-                    detail: safariSubtitle,
                     status: model.safariEnabled == true ? "On" : "Off",
                     isOn: model.safariEnabled == true
                 )
@@ -181,7 +180,6 @@ struct HomeView: View {
                     .screenTime,
                     symbol: "lock.fill",
                     title: "Locked apps",
-                    detail: appsSubtitle,
                     status: model.lockedAppsCount > 0 ? "\(model.lockedAppsCount) locked" : "None",
                     isOn: model.appsShielded
                 )
@@ -190,17 +188,11 @@ struct HomeView: View {
                     .screenTime,
                     symbol: "globe",
                     title: "Other browsers",
-                    detail: browsersSubtitle,
                     status: browserStatus,
                     isOn: model.browsersCovered
                 )
 
             }
-
-            Text("Every value is read back from the system. Tap a tile to open the screen that controls it.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
         }
     }
 
@@ -208,7 +200,6 @@ struct HomeView: View {
         _ tab: AppTab,
         symbol: String,
         title: String,
-        detail: String,
         status: String,
         isOn: Bool
     ) -> some View {
@@ -218,7 +209,6 @@ struct HomeView: View {
             LayerTile(
                 symbol: symbol,
                 title: title,
-                detail: detail,
                 status: status,
                 isOn: isOn
             )
@@ -252,41 +242,7 @@ struct HomeView: View {
         return model.dnsEnabled ? "On" : "Off"
     }
 
-    private var adultSubtitle: String {
-        guard model.isAuthorized else { return "Needs Screen Time access" }
-        return model.adultFilterOn ? "Filtering Safari and in-app browsers" : "Filtering is off"
-    }
-
-    private var dnsSubtitle: String {
-        if model.filterPaused { return "Paused for another VPN" }
-        if model.vpnConnected { return "Another VPN is on" }
-        guard model.dnsInstalled else { return "Not set up yet" }
-        return model.dnsEnabled ? "Every app, filtered" : "Set up, not connected"
-    }
-
-    private var safariSubtitle: String {
-        guard let enabled = model.safariEnabled else { return "Checking with Safari…" }
-        return enabled ? "Adult and phishing sites" : "The extension is off"
-    }
-
-    private var appsSubtitle: String {
-        guard model.lockedAppsCount > 0 else { return "None selected" }
-        return model.appsShielded
-            ? "\(model.lockedAppsCount) locked"
-            : "\(model.lockedAppsCount) selected, unlocked"
-    }
-
-    private var browsersSubtitle: String {
-        if model.browsersShielded {
-            return "\(model.blockedBrowsersCount) blocked"
-        }
-        guard model.browsersFiltered else { return "Filtering is off" }
-        guard !model.detectedBrowsers.isEmpty else { return "Filtered by DNS" }
-        return "\(model.detectedBrowsers.count) filtered, not blocked"
-    }
-
     private var browserStatus: String {
-        if model.browsersShielded { return "Blocked" }
-        return model.browsersFiltered ? "Filtered" : "Off"
+        model.browsersFiltered ? "Filtered" : "Off"
     }
 }

@@ -28,6 +28,15 @@ struct SettingsPath {
         destination: .screenTime
     )
 
+    /// For the case where iOS will not ask again: the parent has to switch the
+    /// access back on by hand.
+    static let screenTimeAccess = SettingsPath(
+        symbol: "hand.raised",
+        title: "Turn Netlock back on",
+        path: "Settings → Screen Time → Netlock",
+        destination: .screenTime
+    )
+
     static let vpn = SettingsPath(
         symbol: "lock.shield",
         title: "Check for a VPN",

@@ -24,6 +24,10 @@ final class PINStore {
         static let failedAttempts = "pinFailedAttempts"
         static let lockoutUntil = "pinLockoutUntil"
         static let lockoutLevel = "pinLockoutLevel"
+        /// The same salted hash kept in UserDefaults. An app update can hand
+        /// the keychain item a new access group, which makes it unreadable; the
+        /// copy here lets the PIN survive that and be put back in the keychain.
+        static let backup = "pinRecordBackup"
     }
 
     /// Each run of five wrong attempts waits longer than the one before it, so
@@ -80,15 +84,14 @@ final class PINStore {
             hash: digest(pin, salt: salt).base64EncodedString()
         )
         guard let data = try? JSONEncoder().encode(record) else { return false }
-        do {
-            try write(data)
-            failedAttempts = 0
-            lockoutUntil = nil
-            lockoutLevel = 0
-            return true
-        } catch {
-            return false
-        }
+        // Write the fallback first so a failed keychain write cannot lose the
+        // PIN, then put the same bytes in the keychain.
+        defaults.set(data, forKey: Key.backup)
+        try? write(data)
+        failedAttempts = 0
+        lockoutUntil = nil
+        lockoutLevel = 0
+        return true
     }
 
     func verify(_ pin: String) -> Bool {
@@ -148,8 +151,23 @@ final class PINStore {
     private func record() -> Record? {
         if loaded { return cachedRecord }
         loaded = true
-        cachedRecord = readRecord()
-        return cachedRecord
+
+        if let record = readRecord() {
+            cachedRecord = record
+            return record
+        }
+
+        // The keychain item is gone, but the copy from a previous version is
+        // still here: use it and put it back in the keychain.
+        guard let data = defaults.data(forKey: Key.backup),
+              let record = try? JSONDecoder().decode(Record.self, from: data)
+        else {
+            cachedRecord = nil
+            return nil
+        }
+        cachedRecord = record
+        try? write(data)
+        return record
     }
 
     private func readRecord() -> Record? {
@@ -165,7 +183,9 @@ final class PINStore {
     }
 
     private func write(_ data: Data) throws {
-        delete()
+        // Only the keychain item is replaced here: the UserDefaults copy is the
+        // fallback and must stay until the new item is in place.
+        SecItemDelete(baseQuery() as CFDictionary)
         var attributes = baseQuery()
         attributes[kSecValueData as String] = data
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
@@ -178,6 +198,7 @@ final class PINStore {
 
     private func delete() {
         SecItemDelete(baseQuery() as CFDictionary)
+        defaults.removeObject(forKey: Key.backup)
         loaded = true
         cachedRecord = nil
     }

@@ -5,29 +5,18 @@ struct ScreenTimeView: View {
     @Environment(ProtectionModel.self) private var model
 
     private enum PickerTarget: Int, Identifiable {
-        case apps, browsers
+        case apps
         var id: Int { rawValue }
 
-        var title: String {
-            switch self {
-            case .apps: "Lock Apps"
-            case .browsers: "Block Browsers"
-            }
-        }
+        var title: String { "Lock Apps" }
 
-        var noun: String {
-            switch self {
-            case .apps: "apps"
-            case .browsers: "browsers"
-            }
-        }
+        var noun: String { "apps" }
     }
 
     @State private var pickerTarget: PickerTarget?
     @State private var newDomain = ""
     @State private var newKeyword = ""
     @State private var pinRequest: PINRequest?
-    @State private var celebration = 0
 
     var body: some View {
         NavigationStack {
@@ -90,79 +79,7 @@ struct ScreenTimeView: View {
                 }
 
                 CardGroup(
-                    title: "Browsers",
-                    footer: "Chrome, Firefox and the rest stay usable. The adult filter and the filter VPN clean their pages, so blocking a browser is optional. Safari is never blocked and is filtered the same way."
-                ) {
-                    StatusRow(
-                        symbol: "globe",
-                        title: "Browsers filtered",
-                        value: model.browsersFiltered ? "Filtered" : "Not filtered",
-                        isOn: model.browsersFiltered
-                    )
-
-                    Divider()
-
-                    CardToggle(
-                        symbol: "safari.fill",
-                        title: "Block other browsers",
-                        subtitle: "Optional, on top of filtering",
-                        isOn: browsersLockedBinding,
-                        isEnabled: model.isAuthorized
-                    )
-
-                    Divider()
-
-                    Button {
-                        choose(.browsers)
-                    } label: {
-                        CardRow(
-                            symbol: "hand.raised.fill",
-                            title: "Browsers to block",
-                            value: "\(model.blockedBrowsersCount)"
-                        )
-                    }
-                    .buttonStyle(PressableStyle())
-                    .disabled(!model.isAuthorized)
-                }
-
-                if !model.detectedBrowsers.isEmpty {
-                    CardGroup(
-                        title: "Browsers found",
-                        footer: "iOS publishes no list of installed apps, so Netlock checks the browsers it knows. Every browser here is filtered, whether or not it is blocked."
-                    ) {
-                        ForEach(model.detectedBrowsers) { browser in
-                            StatusRow(
-                                symbol: browser.symbol,
-                                title: browser.name,
-                                value: model.isBlocked(browser)
-                                    ? "Blocked"
-                                    : (model.browsersFiltered ? "Filtered" : "Allowed"),
-                                isOn: model.isBlocked(browser) || model.browsersFiltered
-                            )
-                        }
-
-                        if !model.unblockedBrowsers.isEmpty {
-                            Divider()
-
-                            Button {
-                                model.blockDetectedBrowsers()
-                                celebration += 1
-                            } label: {
-                                CardRow(
-                                    symbol: "shield.lefthalf.filled",
-                                    title: "Block all \(model.detectedBrowsers.count) browsers",
-                                    showsChevron: false
-                                )
-                                .font(.subheadline.weight(.semibold))
-                            }
-                            .buttonStyle(PressableStyle())
-                            .disabled(!model.isAuthorized)
-                        }
-                    }
-                }
-
-                CardGroup(
-                    title: "VPN",
+                    title: "Filtering",
                     footer: "Netlock's own VPN is the DNS filter. iOS allows one VPN at a time, so another VPN stops it and the lock stays on until it is back. To use a tailnet on purpose, pause the filter on the VPN tab first."
                 ) {
                     StatusRow(
@@ -172,6 +89,15 @@ struct ScreenTimeView: View {
                             ? "Paused"
                             : (model.dnsEnabled ? "Connected" : "Off"),
                         isOn: model.dnsEnabled
+                    )
+
+                    Divider()
+
+                    StatusRow(
+                        symbol: "globe",
+                        title: "Browsers filtered",
+                        value: model.browsersFiltered ? "Filtered" : "Not filtered",
+                        isOn: model.browsersFiltered
                     )
                 }
 
@@ -300,17 +226,9 @@ struct ScreenTimeView: View {
                 }
             }
             .refreshable { await model.reload() }
-            .sensoryFeedback(.success, trigger: celebration) { _, new in new > 0 }
             .sheet(item: $pickerTarget) { target in
-                switch target {
-                case .apps:
-                    AppPickerSheet(title: target.title, selection: model.appSelection) {
-                        model.saveAppSelection($0)
-                    }
-                case .browsers:
-                    AppPickerSheet(title: target.title, selection: model.browserSelection) {
-                        model.saveBrowserSelection($0)
-                    }
+                AppPickerSheet(title: target.title, selection: model.appSelection) {
+                    model.saveAppSelection($0)
                 }
             }
             .pinGate($pinRequest)
@@ -394,18 +312,6 @@ struct ScreenTimeView: View {
                     ifNeeded: !value,
                     title: "Enter your parent PIN to unlock apps."
                 ) { await model.setAppsLocked(value) }
-            }
-        )
-    }
-
-    private var browsersLockedBinding: Binding<Bool> {
-        Binding(
-            get: { model.browsersShielded },
-            set: { value in
-                turnOff(
-                    ifNeeded: !value,
-                    title: "Enter your parent PIN to allow other browsers."
-                ) { await model.setBrowsersLocked(value) }
             }
         )
     }

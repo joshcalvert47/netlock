@@ -15,9 +15,13 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var showOnboarding = false
     @State private var tab: AppTab = .protection
+    /// A screen is built the first time it is opened and then kept, so launch
+    /// does one read instead of four and scroll positions survive a tab change.
+    @State private var opened: Set<AppTab> = [.protection]
 
     var body: some View {
         tabs
+        .tint(Theme.accent)
         .overlay {
             // Either the access every lock depends on is gone, or protection was
             // set up and the filter VPN has stopped: both leave the tabs with
@@ -65,43 +69,112 @@ struct RootView: View {
         }
     }
 
-    /// Icons only: the labels are gone on every tab, and on iOS 26 the bar
-    /// shrinks out of the way as soon as the page scrolls down.
-    @ViewBuilder
+    /// No system bar: a flat bar sits on the bottom edge, so the tabs use the
+    /// same face as every section on the page. No glass either — the controls
+    /// inside the screens are the only glass in the app.
+    ///
+    /// The four screens stay in one stack instead of a `TabView`, and the bar is
+    /// laid out below them in a `VStack` instead of with `safeAreaInset`. A
+    /// `TabView` does not pass a bottom inset down to its pages, and the pages
+    /// here wrap a `NavigationStack`, which does not always take an inset either.
+    /// A plain `VStack` puts the bar in its own band, so no page can reach under
+    /// it. Every screen stays alive, so scroll positions survive a tab change.
     private var tabs: some View {
-        if #available(iOS 26.0, *) {
-            tabView.tabBarMinimizeBehavior(.onScrollDown)
-        } else {
-            tabView
+        VStack(spacing: 0) {
+            ZStack {
+                if opened.contains(.protection) {
+                    page(.protection) { HomeView(openTab: { tab = $0 }) }
+                }
+                if opened.contains(.screenTime) {
+                    page(.screenTime) { ScreenTimeView() }
+                }
+                if opened.contains(.dns) {
+                    page(.dns) { DNSView() }
+                }
+                if opened.contains(.safari) {
+                    page(.safari) { SafariView() }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            tabBar
+        }
+        .onChange(of: tab) { _, value in
+            opened.insert(value)
         }
     }
 
-    private var tabView: some View {
-        TabView(selection: $tab) {
-            HomeView(openTab: { tab = $0 })
-                .tabItem {
-                    Image(systemName: "shield.lefthalf.filled")
-                        .accessibilityLabel("Protection")
-                }
-                .tag(AppTab.protection)
-            ScreenTimeView()
-                .tabItem {
-                    Image(systemName: "hourglass")
-                        .accessibilityLabel("Screen Time")
-                }
-                .tag(AppTab.screenTime)
-            DNSView()
-                .tabItem {
-                    Image(systemName: "lock.shield.fill")
-                        .accessibilityLabel("VPN")
-                }
-                .tag(AppTab.dns)
-            SafariView()
-                .tabItem {
-                    Image(systemName: "safari")
-                        .accessibilityLabel("Safari")
-                }
-                .tag(AppTab.safari)
+    private func page<Content: View>(
+        _ item: AppTab,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let isCurrent = tab == item
+
+        return content()
+            .opacity(isCurrent ? 1 : 0)
+            .allowsHitTesting(isCurrent)
+            .accessibilityHidden(!isCurrent)
+    }
+
+    // MARK: - Tab bar
+
+    /// Edge to edge and stuck to the bottom: the same card face as the page, a
+    /// single line on top, and the fill running behind the home indicator.
+    private var tabBar: some View {
+        HStack(spacing: 0) {
+            tabButton(.protection, "Protection", filled: "shield.lefthalf.filled", outline: "shield")
+            tabButton(.screenTime, "Screen Time", filled: "hourglass", outline: "hourglass")
+            tabButton(.dns, "VPN", filled: "lock.shield.fill", outline: "lock.shield")
+            tabButton(.safari, "Safari", filled: "safari", outline: "safari")
         }
+        .padding(.horizontal, 4)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity)
+        .background {
+            Theme.card
+                .overlay(alignment: .top) {
+                    Rectangle()
+                        .fill(Theme.cardLine)
+                        .frame(height: 1)
+                }
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .sensoryFeedback(.selection, trigger: tab)
+    }
+
+    /// The current tab wears the accent colour and the filled icon, the rest stay
+    /// quiet, so the bar reads at a glance without a second highlight shape.
+    private func tabButton(
+        _ item: AppTab,
+        _ title: String,
+        filled: String,
+        outline: String
+    ) -> some View {
+        let isSelected = tab == item
+
+        return Button {
+            guard tab != item else { return }
+            opened.insert(item)
+            tab = item
+        } label: {
+            VStack(spacing: 3) {
+                Image(systemName: isSelected ? filled : outline)
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(height: 20)
+                Text(title)
+                    .font(.system(size: 10, weight: .bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(isSelected ? Theme.accent : Theme.body)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .animation(.snappy(duration: 0.2), value: isSelected)
     }
 }
