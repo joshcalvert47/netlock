@@ -7,6 +7,7 @@ import com.joshc.netlock.R
 import com.joshc.netlock.admin.AdminManager
 import com.joshc.netlock.canary.Canary
 import com.joshc.netlock.data.EventLog
+import com.joshc.netlock.data.Keywords
 import com.joshc.netlock.data.PinStore
 import com.joshc.netlock.data.Prefs
 import com.joshc.netlock.data.Schedule
@@ -32,6 +33,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         data object RemovePin : After
         data object ChangePin : After
         data class RemoveSite(val site: String) : After
+        data class RemoveKeyword(val keyword: String) : After
     }
 
     data class PinDialog(
@@ -52,6 +54,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val recoverySet: Boolean = false,
         val recoverySecret: String? = null,
         val sites: List<String> = emptyList(),
+        val keywords: List<String> = emptyList(),
         val events: List<EventLog.Event> = emptyList(),
         val queries: Long = 0,
         val blocked: Long = 0,
@@ -71,6 +74,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(
         UiState(
             pinSet = PinStore.isSet,
+            keywords = Keywords.current(),
             recoverySet = PinStore.hasRecovery,
             scheduleOn = Schedule.enabled,
             scheduleStart = Schedule.startMinute,
@@ -97,6 +101,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             Sites.flow.collect { sites -> _state.update { it.copy(sites = sites) } }
+        }
+        viewModelScope.launch {
+            Keywords.flow.collect { keywords -> _state.update { it.copy(keywords = keywords) } }
         }
         viewModelScope.launch {
             EventLog.flow.collect { events -> _state.update { it.copy(events = events) } }
@@ -168,6 +175,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         requirePin(After.RemoveSite(site), text(R.string.pin_remove_site_title, site)) {
             Sites.remove(site)
             EventLog.log("site", "Removed $site")
+        }
+    }
+
+    // MARK: - Keywords
+
+    /** The built-in words are always on; this only ever adds to them. */
+    fun addKeyword(raw: String) {
+        val word = Keywords.normalize(raw)
+        if (word == null || !Keywords.add(word)) {
+            _state.update { it.copy(message = text(R.string.keyword_error, Keywords.MAX)) }
+            return
+        }
+        EventLog.log("keyword", "Blocked keyword $word")
+    }
+
+    fun requestRemoveKeyword(keyword: String) {
+        requirePin(After.RemoveKeyword(keyword), text(R.string.pin_remove_keyword_title, keyword)) {
+            Keywords.remove(keyword)
+            EventLog.log("keyword", "Removed keyword $keyword")
         }
     }
 
@@ -436,6 +462,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             is After.RemoveSite -> {
                 Sites.remove(after.site)
                 EventLog.log("site", "Removed ${after.site}")
+            }
+            is After.RemoveKeyword -> {
+                Keywords.remove(after.keyword)
+                EventLog.log("keyword", "Removed keyword ${after.keyword}")
             }
         }
     }

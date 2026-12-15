@@ -103,6 +103,11 @@ fun NetlockApp(
                     onAdd = model::addSite,
                     onRemove = model::requestRemoveSite
                 )
+                KeywordsCard(
+                    keywords = state.keywords,
+                    onAdd = model::addKeyword,
+                    onRemove = model::requestRemoveKeyword
+                )
                 QuietHoursCard(
                     enabled = state.scheduleOn,
                     start = state.scheduleStart,
@@ -379,6 +384,73 @@ private fun SitesCard(
                             Icon(
                                 Icons.Rounded.Delete,
                                 contentDescription = stringResource(R.string.sites_remove, site),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Keywords
+
+@Composable
+private fun KeywordsCard(
+    keywords: List<String>,
+    onAdd: (String) -> Unit,
+    onRemove: (String) -> Unit
+) {
+    var input by remember { mutableStateOf("") }
+
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(stringResource(R.string.keywords_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                stringResource(R.string.keywords_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    placeholder = { Text(stringResource(R.string.keywords_placeholder)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
+                )
+                Spacer(Modifier.width(8.dp))
+                IconButton(
+                    onClick = {
+                        onAdd(input)
+                        input = ""
+                    }
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.keywords_add))
+                }
+            }
+
+            if (keywords.isEmpty()) {
+                Text(
+                    stringResource(R.string.keywords_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                keywords.forEach { keyword ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(keyword, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { onRemove(keyword) }) {
+                            Icon(
+                                Icons.Rounded.Delete,
+                                contentDescription = stringResource(R.string.keywords_remove, keyword),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -765,6 +837,11 @@ private fun LimitsCard() {
             )
             Text(
                 stringResource(R.string.limits_vpn_slot),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                stringResource(R.string.limits_keywords),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

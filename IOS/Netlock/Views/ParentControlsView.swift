@@ -34,11 +34,15 @@ struct ParentControlsView: View {
                 }
 
                 Section {
+                    LabeledContent(
+                        "Screen Time passcode",
+                        value: model.screenTimePasscodeConfirmed ? "Confirmed" : "Not confirmed"
+                    )
                     SettingsPathRow(target: .screenTime)
                 } header: {
                     Text("System settings")
                 } footer: {
-                    Text("A Screen Time passcode is the only way to stop these settings being changed in the Settings app.")
+                    Text("Setup asks you to confirm the passcode is set. A passcode a parent set through iCloud Family Sharing counts. It is the only way to stop these settings being changed in the Settings app.")
                 }
 
                 Section {

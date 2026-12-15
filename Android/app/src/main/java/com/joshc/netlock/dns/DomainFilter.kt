@@ -1,19 +1,27 @@
 package com.joshc.netlock.dns
 
 import android.content.Context
+import com.joshc.netlock.data.Keywords
 
 /**
  * Blocks a name when it or any parent domain is listed, so "example.com" also
  * covers "a.b.example.com". The list ships in assets; the parent's extra sites
  * are passed in on each query so they never need writing to disk by the service.
+ *
+ * A keyword filter runs first: a host name that holds a blocked word is refused
+ * even when the domain itself is not listed.
  */
-class DomainFilter private constructor(
+class DomainFilter internal constructor(
     private val base: Set<String>,
     private val allowed: Set<String>
 ) {
-    fun blocks(host: String, extra: List<String>): Boolean {
+    fun blocks(host: String, extra: List<String>, keywords: List<String> = emptyList()): Boolean {
         var name = host.lowercase().removeSuffix(".")
         if (name.isEmpty()) return false
+
+        // The allowed name still wins, so the tunnel's own resolver stays
+        // reachable even if a keyword matches part of its name.
+        if (!allowed.contains(name) && Keywords.blocked(name, keywords)) return true
 
         while (true) {
             // An allowed name wins over a blocked parent: the tunnel's own

@@ -3,6 +3,7 @@ package com.joshc.netlock
 import android.app.Application
 import com.joshc.netlock.admin.AdminManager
 import com.joshc.netlock.data.EventLog
+import com.joshc.netlock.data.Keywords
 import com.joshc.netlock.data.PinStore
 import com.joshc.netlock.data.Prefs
 import com.joshc.netlock.data.Schedule
@@ -14,6 +15,7 @@ class NetlockApp : Application() {
         super.onCreate()
         Prefs.init(this)
         Sites.init(this)
+        Keywords.init(this)
         PinStore.init(this)
         EventLog.init(this)
         Schedule.init(this)

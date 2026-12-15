@@ -14,12 +14,14 @@ struct OnboardingView: View {
     var startAtFirstIncomplete = false
 
     private enum Step: Int, CaseIterable, Identifiable {
-        case welcome, safari, screenTime, adult, dns, browsers, apps, pin, done
+        case welcome, safari, screenTime, adult, dns, browsers, apps, pin, passcode, done
 
         var id: Int { rawValue }
 
         /// The hands-on steps, in order. Welcome and the summary are not counted.
-        static let tasks: [Step] = [.safari, .screenTime, .adult, .dns, .browsers, .apps, .pin]
+        static let tasks: [Step] = [
+            .safari, .screenTime, .adult, .dns, .browsers, .apps, .pin, .passcode,
+        ]
 
         var isTask: Bool { Self.tasks.contains(self) }
 
@@ -38,6 +40,7 @@ struct OnboardingView: View {
             case .browsers: "globe"
             case .apps: "lock.fill"
             case .pin: "person.badge.key.fill"
+            case .passcode: "passcode"
             case .done: "checkmark.shield.fill"
             }
         }
@@ -52,6 +55,7 @@ struct OnboardingView: View {
             case .browsers: "Block other browsers"
             case .apps: "Lock apps"
             case .pin: "Set a parent PIN"
+            case .passcode: "Set a Screen Time passcode"
             case .done: "You're all set"
             }
         }
@@ -65,7 +69,7 @@ struct OnboardingView: View {
             case .screenTime:
                 "Screen Time powers the web filter, app locks and browser blocking. Everything stays on this iPhone."
             case .adult:
-                "Blocks adult websites in Safari and in browsers inside other apps."
+                "Blocks adult websites in Safari and in browsers inside other apps. Keyword and search filtering are on by default."
             case .dns:
                 "Netlock runs the VPN connection itself and filters DNS inside it, so every app is covered — and another VPN can't take its place."
             case .browsers:
@@ -74,6 +78,8 @@ struct OnboardingView: View {
                 "Selected apps can't be opened while protection is on."
             case .pin:
                 "The PIN is required before protection can be turned off inside Netlock. Also set a Screen Time passcode so Settings can't be changed."
+            case .passcode:
+                "A Screen Time passcode stops Settings from changing the filters. If a parent set it for this iPhone in iCloud Family Sharing, it is already in place."
             case .done:
                 "Protection is running. You can change any layer later from the tabs in the app."
             }
@@ -89,7 +95,8 @@ struct OnboardingView: View {
             case .dns: "Netlock becomes the VPN, so nothing slips past the filter."
             case .browsers: "Other browsers skip the filter, so let's block them."
             case .apps: "Anything you'd rather lock away? Pick it here."
-            case .pin: "Last step: a PIN only a parent knows."
+            case .pin: "Almost done: a PIN only a parent knows."
+            case .passcode: "One more: lock Screen Time so Settings can't undo this."
             case .done: "All set. This iPhone is safer now."
             }
         }
@@ -230,6 +237,7 @@ struct OnboardingView: View {
         if !model.browsersCovered { return .browsers }
         if model.lockedAppsCount == 0 || !model.appsShielded { return .apps }
         if !model.pinSet { return .pin }
+        if !model.screenTimePasscodeConfirmed { return .passcode }
         return nil
     }
 
@@ -457,6 +465,7 @@ struct OnboardingView: View {
         case .browsers: browsersContent
         case .apps: appsContent
         case .pin: pinContent
+        case .passcode: passcodeContent
         case .done: doneContent
         }
     }
@@ -717,6 +726,40 @@ struct OnboardingView: View {
         }
     }
 
+    /// iOS gives an app no way to read the Screen Time passcode, so this step
+    /// asks the parent to set it and confirm it. A passcode a parent already
+    /// set through iCloud Family Sharing counts: the button confirms it.
+    private var passcodeContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            card {
+                statusLine(
+                    "Screen Time passcode",
+                    value: model.screenTimePasscodeConfirmed ? "Confirmed" : "Not confirmed",
+                    isOn: model.screenTimePasscodeConfirmed
+                )
+            }
+
+            card {
+                SettingsPathRow(target: .screenTime)
+            }
+
+            if model.screenTimePasscodeConfirmed {
+                Label("Screen Time passcode confirmed", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.green)
+                    .padding(.horizontal, 4)
+            } else {
+                primaryButton("I Have Set the Passcode", systemImage: "checkmark.seal") {
+                    model.confirmScreenTimePasscode()
+                }
+
+                note("If a parent set the Screen Time passcode for this iPhone in iCloud Family Sharing, it is already set. Tap the button to confirm it.")
+            }
+
+            note("iOS does not let an app read the passcode, so setup trusts this confirmation. Without a passcode, the filters can be turned off in Settings.")
+        }
+    }
+
     private var doneContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             CompletionBadge()
@@ -733,6 +776,8 @@ struct OnboardingView: View {
                 checkLine("Browsers filtered", model.browsersCovered)
                 Divider()
                 checkLine("Parent PIN", model.pinSet)
+                Divider()
+                checkLine("Screen Time passcode", model.screenTimePasscodeConfirmed)
             }
 
             note("Every line above has to be on before setup can finish.")
@@ -788,6 +833,7 @@ struct OnboardingView: View {
             "Turn on the adult filter and filter VPN first"
         case .apps: "Lock at least one app"
         case .pin: "Set a parent PIN"
+        case .passcode: "Set the Screen Time passcode"
         case .done: "Finish every step to continue"
         case .welcome: "Continue"
         }
@@ -815,6 +861,8 @@ struct OnboardingView: View {
             return model.lockedAppsCount > 0 && model.appsShielded
         case .pin:
             return model.pinSet
+        case .passcode:
+            return model.screenTimePasscodeConfirmed
         case .done:
             return allTasksComplete
         }
@@ -831,6 +879,7 @@ struct OnboardingView: View {
             && model.lockedAppsCount > 0
             && model.appsShielded
             && model.pinSet
+            && model.screenTimePasscodeConfirmed
     }
 
     private func advance() {

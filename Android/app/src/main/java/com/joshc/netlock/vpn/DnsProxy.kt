@@ -1,6 +1,7 @@
 package com.joshc.netlock.vpn
 
 import android.os.ParcelFileDescriptor
+import com.joshc.netlock.data.Keywords
 import com.joshc.netlock.data.Sites
 import com.joshc.netlock.dns.Dns
 import com.joshc.netlock.dns.DohClient
@@ -103,7 +104,7 @@ class DnsProxy(
             return
         }
 
-        val blocked = filter.blocks(question.name, Sites.current())
+        val blocked = filter.blocks(question.name, Sites.current(), Keywords.current())
         FilterState.countQuery(blocked)
         if (blocked) {
             deliver(Dns.reply(request, question, Dns.RCODE_NXDOMAIN), client, output)
@@ -117,7 +118,9 @@ class DnsProxy(
             // The query name was clean, but the answer can point at a blocked
             // host through a CNAME. Refuse it instead of leaking the address.
             val hidden = response?.let { body ->
-                Dns.hasBlockedCname(body) { name -> filter.blocks(name, Sites.current()) }
+                Dns.hasBlockedCname(body) {
+                    name -> filter.blocks(name, Sites.current(), Keywords.current())
+                }
             } ?: false
 
             if (hidden) {

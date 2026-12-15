@@ -24,10 +24,11 @@ Safari content blocker. No account, no backend, no analytics.
      (`com.apple.developer.family-controls.app-and-website-usage`) — Netlock; needed for the
      installed-app list, without it app detection falls back to URL schemes
       - **Network Extensions → Packet Tunnel** (`packet-tunnel-provider`) — Netlock and NetlockVPN
-   - **App Groups** — `group.com.joshc.Netlock` on all three (Netlock, NetlockVPN and
-     NetlockActivity). The shared event log, the lockdown marker and the essentials list
-     live in that container; without it the extensions fall back to writing nowhere the app
-     reads.
+   - **App Groups** — `group.com.joshc.Netlock` on all four (Netlock, NetlockVPN,
+     NetlockActivity and NetlockSafari). The shared event log, the lockdown marker, the
+     essentials list and the keyword list live in that container; the Safari blocker reads
+     the keyword list from it on every reload. Without it the extensions fall back to
+     writing nowhere the app reads, and the Safari extension cannot read the keyword list.
    Family Controls works for development immediately; App Store distribution needs a
    separate entitlement request from Apple, and the Network Extension entitlement is
    reviewed when you submit.
@@ -193,9 +194,39 @@ Again**). The order matters:
    and the other browsers, so nothing has to be blocked to continue.
 6. **Apps to lock.**
 7. **Parent PIN**, plus a link for setting the separate Screen Time passcode.
+8. **Screen Time passcode.** The parent opens Screen Time in Settings, sets the passcode
+   and taps *I Have Set the Passcode*. A passcode a parent already set for this iPhone in
+   iCloud Family Sharing counts, so there is nothing more to do. iOS gives an app no way
+   to read the passcode, so this step records the parent's confirmation
+   (`screenTimePasscodeConfirmed`) and cannot verify it.
 
 VPN apps are not a setup step. Another VPN stops the filter instead of slipping past it, so
 the wizard has nothing to check.
+
+## Keyword filter
+
+On by default and with no switch: the built-in words (`NetlockShared.defaultKeywords` on
+iOS, `Keywords.defaults` on Android, the same list) cannot be turned off or removed. The
+only user choice is to add up to 50 words of their own. A word is one lowercase token of 3
+to 30 letters, digits or hyphens.
+
+- **DNS (both apps).** A lookup for a host name that holds a keyword is answered with
+  `NXDOMAIN` by the tunnel, in every app. The allowed resolver name still wins over the
+  keyword check so the tunnel's own DoH lookups keep working. Built-in words are names
+  like `porn`, `sextube` or `nudity`, not short fragments, so ordinary names such as
+  `sussex.gov.uk` are not caught.
+- **Safari search pages (iOS).** The Safari content blocker gets one rule per word that
+  blocks a result page whose URL holds the word on the engines in
+  `NetlockShared.searchEngineDomains` (Google, Bing, DuckDuckGo, Yahoo, Yandex, Ecosia,
+  Brave, Startpage, Qwant, YouTube, Mojeek).
+- **Safari web images (iOS).** One more rule per word blocks image resources whose link
+  holds the word. It applies in Safari and SFSafariViewController only, so nothing outside
+  the browser is touched.
+
+The Safari rules are not in `blockerList.json`. `ContentBlockerRequestHandler` joins the
+bundled domain rules with `NetlockShared.keywordRules()` as text on each reload, so a word
+the parent adds is live after `SafariBlockerController.reload()`. The keyword rules are
+plain keyword patterns so they stay inside Safari's regex subset (no `{n,m}`, no `|`).
 
 ## Parent PIN
 
@@ -305,5 +336,16 @@ opaque, no alpha). Colours live at the bottom of the script.
   address, or that tunnel their traffic, are out of reach. DoH and DoT hostnames are
   blocked, but an address in the app itself needs a full tunnel. A VPN app that takes the
   slot stops the filter, and the lock follows.
+- **Keyword filtering has limits.** The DNS part blocks host names, not page content. The
+  search-page and web-image rules are Safari content-blocker rules, so they apply in
+  Safari only: other iOS browsers do not load Safari content blockers (they are still
+  covered by the adult web filter and the DNS filter), and Android has no content blocker
+  (the Android app says so on screen). Web images are matched by keyword in the link, not
+  by what the picture shows: an image on an allowed site with an innocent file name cannot
+  be judged by a content blocker. A search whose URL does not hold the word after the
+  search engine's redirect is not matched either.
+- **The Screen Time passcode cannot be checked by an app.** Setup records the parent's
+  confirmation that it is set; the app cannot read the passcode or see whether it was
+  removed later.
 - **A packet tunnel needs the Network Extension entitlement.** Building for a device needs
   the capability enabled on the App ID; App Store distribution needs Apple's approval.

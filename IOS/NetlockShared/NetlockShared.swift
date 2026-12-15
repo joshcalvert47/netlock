@@ -7,7 +7,8 @@ import Foundation
 /// what the app decided. Everything here is device-local: an App Group container,
 /// nothing sent anywhere.
 enum NetlockShared {
-    /// Must match the App Group enabled on all three App IDs.
+    /// Must match the App Group enabled on the app, VPN, Screen Time monitor and
+    /// Safari blocker App IDs.
     static let appGroupID = "group.com.joshc.Netlock"
 
     static let defaults: UserDefaults = UserDefaults(suiteName: appGroupID) ?? .standard
@@ -18,6 +19,7 @@ enum NetlockShared {
         static let lockdownReason = "netlock.lockdownReason"
         static let essentialsOn = "netlock.essentialsOn"
         static let paused = "netlock.paused"
+        static let keywords = "netlock.keywords"
     }
 
     // MARK: - Pause
@@ -113,5 +115,142 @@ enum NetlockShared {
 
     static var lockdownReason: String? {
         defaults.string(forKey: Key.lockdownReason)
+    }
+
+    // MARK: - Keyword filter
+
+    /// Built-in words. They are always on: the app offers no switch and no way
+    /// to remove them. The only choice is to add more words. The list is the
+    /// same as the Android app's `Keywords.defaults`.
+    static let defaultKeywords: [String] = [
+        "bdsm", "blowjob", "bongacams", "brazzers", "camgirl", "camwhores",
+        "chaturbate", "childporn", "daftsex", "e621", "eporner", "erotic",
+        "fansly", "fapello", "fetish", "handjob", "hentai", "hqporner",
+        "jailbait", "livejasmin", "lolicon", "milf", "motherless", "nhentai",
+        "nude", "nudes", "nudity", "onlyfans", "playboy", "porn", "porno",
+        "pornhub", "redtube", "rule34", "sexcam", "sexchat", "sexting",
+        "sextube", "sexy", "shotacon", "spankbang", "stripchat", "threesome",
+        "upskirt", "voyeur", "xhamster", "xnxx", "xvideo", "xvideos", "xxx",
+        "youporn",
+    ]
+
+    static let maxKeywords = 50
+
+    /// One lowercase word of 3 to 30 letters, digits or hyphens, or nil.
+    static func normaliseKeyword(_ raw: String) -> String? {
+        let word = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard word.count >= 3, word.count <= 30 else { return nil }
+        guard word.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else {
+            return nil
+        }
+        guard word.first != "-", word.last != "-" else { return nil }
+        return word
+    }
+
+    /// Words the parent added. Kept in the App Group so the VPN and Safari
+    /// extensions read the same list without being told.
+    static var userKeywords: [String] {
+        get {
+            let stored = defaults.stringArray(forKey: Key.keywords) ?? []
+            var list: [String] = []
+            for raw in stored {
+                guard let word = normaliseKeyword(raw),
+                      !defaultKeywords.contains(word),
+                      !list.contains(word)
+                else { continue }
+                list.append(word)
+            }
+            return Array(list.prefix(maxKeywords))
+        }
+        set {
+            var list: [String] = []
+            for raw in newValue {
+                guard let word = normaliseKeyword(raw), !list.contains(word) else { continue }
+                list.append(word)
+            }
+            defaults.set(Array(list.prefix(maxKeywords)), forKey: Key.keywords)
+        }
+    }
+
+    /// Everything the filter uses: built-in words, then the parent's words.
+    static var allKeywords: [String] {
+        defaultKeywords + userKeywords.filter { !defaultKeywords.contains($0) }
+    }
+
+    /// Adds one word. False when the word is not allowed, is already in the
+    /// list, or the list is full.
+    static func addKeyword(_ raw: String) -> Bool {
+        guard let word = normaliseKeyword(raw) else { return false }
+        var list = userKeywords
+        guard !defaultKeywords.contains(word),
+              !list.contains(word),
+              list.count < maxKeywords
+        else { return false }
+        list.append(word)
+        userKeywords = list
+        return true
+    }
+
+    static func removeKeyword(_ word: String) {
+        userKeywords = userKeywords.filter { $0 != word }
+    }
+
+    /// True when a host name holds any keyword. This is the DNS side: such a
+    /// lookup is refused by the tunnel before it leaves the phone.
+    static func hostContainsKeyword(_ host: String, keywords: [String]? = nil) -> Bool {
+        let name = host.lowercased()
+        let words = keywords ?? allKeywords
+        for word in words where !word.isEmpty {
+            if name.contains(word) { return true }
+        }
+        return false
+    }
+
+    // MARK: - Safari keyword rules
+
+    /// Search engines whose result pages are checked for blocked words. Each
+    /// entry is a content-blocker domain pattern: `*google.com` covers
+    /// google.com and its subdomains.
+    static let searchEngineDomains: [String] = [
+        "*google.com", "*google.co.uk", "*google.ca", "*google.com.au",
+        "*google.co.nz", "*google.ie", "*google.co.za", "*google.co.in",
+        "*google.de", "*google.fr", "*google.es", "*google.it",
+        "*google.nl", "*google.be", "*google.ch", "*google.at",
+        "*google.se", "*google.no", "*google.dk", "*google.fi",
+        "*google.pl", "*google.pt", "*google.gr", "*google.cz",
+        "*google.com.br", "*google.com.mx", "*google.com.ar", "*google.co.jp",
+        "*google.com.sg", "*google.com.hk", "*google.com.tw", "*google.co.kr",
+        "*google.com.tr", "*bing.com", "*duckduckgo.com", "*search.yahoo.com",
+        "*yandex.com", "*yandex.ru", "*ecosia.org", "*search.brave.com",
+        "*startpage.com", "*qwant.com", "*youtube.com", "*mojeek.com",
+    ]
+
+    /// Safari content-blocker rules built from the keyword list.
+    ///
+    /// Two rules per word. One blocks a search result page whose URL holds the
+    /// word, on the engines above. The other blocks web images whose link
+    /// holds the word, so the Web section is filtered and nothing outside the
+    /// browser is touched. A word holds only letters, digits and hyphens, so
+    /// it is a valid pattern for Safari's regex subset as it is.
+    static func keywordRules(keywords: [String]? = nil) -> [[String: Any]] {
+        let words = keywords ?? allKeywords
+        var rules: [[String: Any]] = []
+        for word in words {
+            rules.append([
+                "trigger": [
+                    "url-filter": word,
+                    "if-domain": searchEngineDomains,
+                ],
+                "action": ["type": "block"],
+            ])
+            rules.append([
+                "trigger": [
+                    "url-filter": word,
+                    "resource-type": ["image"],
+                ],
+                "action": ["type": "block"],
+            ])
+        }
+        return rules
     }
 }

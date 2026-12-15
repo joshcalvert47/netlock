@@ -186,6 +186,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				A100000000000000000000E3 /* NetlockSafari */,
+				C40000000000000000000001 /* NetlockShared */,
 			);
 			name = NetlockSafari;
 			productName = NetlockSafari;
@@ -519,6 +520,7 @@
 		A100000000000000000000E7 /* Debug configuration for PBXNativeTarget "NetlockSafari" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = NetlockSafari/NetlockSafari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 11;
 				DEVELOPMENT_TEAM = FN6JAJTUFC;
@@ -542,6 +544,7 @@
 		A100000000000000000000E8 /* Release configuration for PBXNativeTarget "NetlockSafari" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = NetlockSafari/NetlockSafari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 11;
 				DEVELOPMENT_TEAM = FN6JAJTUFC;

@@ -47,6 +47,14 @@
     <string name="sites_add">Add site</string>
     <string name="sites_remove">Remove %1$s</string>
 
+    <!-- Keyword filter -->
+    <string name="keywords_title">Keyword filter</string>
+    <string name="keywords_body">On by default and cannot be turned off. A site with one of these words in its name is blocked. Add up to 50 words.</string>
+    <string name="keywords_placeholder">Add a word</string>
+    <string name="keywords_empty">No words added yet.</string>
+    <string name="keywords_add">Add keyword</string>
+    <string name="keywords_remove">Remove %1$s</string>
+
     <!-- Quiet hours -->
     <string name="quiet_title">Quiet hours</string>
     <string name="quiet_body">The filter pauses itself in this window each day.</string>
@@ -96,6 +104,7 @@
     <string name="limits_title">Android limits</string>
     <string name="limits_body">This build is the filter, and it works on any phone. Android has no Screen Time equivalent, so app locks, browser blocking, install blocking and the system lock that follows a dropped tunnel cannot be applied by a normal app. Those need Device Owner mode or an Accessibility service.</string>
     <string name="limits_vpn_slot">A VPN app still takes the one VPN slot, which stops the filter. Turn the filter back on to close the gap.</string>
+    <string name="limits_keywords">The keyword filter here blocks site names only. Blocking search pages and web images by keyword works in Safari on iOS only.</string>
 
     <!-- Shared -->
     <string name="ok">OK</string>
@@ -106,6 +115,7 @@
     <string name="pin_stop_title">Enter your parent PIN to turn the filter off.</string>
     <string name="pin_pause_title">Enter your parent PIN to pause the filter.</string>
     <string name="pin_remove_site_title">Enter your parent PIN to remove %1$s.</string>
+    <string name="pin_remove_keyword_title">Enter your parent PIN to remove the keyword %1$s.</string>
     <string name="pin_create_title">Choose a PIN from 4 to 8 digits.</string>
     <string name="pin_change_title">Enter your parent PIN to change it.</string>
     <string name="pin_remove_title">Enter your parent PIN to remove it.</string>
@@ -117,6 +127,7 @@
     <string name="recovery_code_title">Enter the 6-digit code from your authenticator app.</string>
     <string name="recovery_error_wrong">That code is wrong. Try again.</string>
     <string name="site_error">Use a domain name, and no more than %1$d sites.</string>
+    <string name="keyword_error">Use one word of 3 to 30 letters or numbers, and no more than %1$d words.</string>
     <string name="lockout_seconds">Too many attempts. Try again in %1$d seconds.</string>
     <string name="lockout_minute">Too many attempts. Try again in 1 minute.</string>
     <string name="lockout_minutes">Too many attempts. Try again in %1$d minutes.</string>

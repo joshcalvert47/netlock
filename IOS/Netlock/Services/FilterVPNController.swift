@@ -69,17 +69,17 @@ final class FilterVPNController {
     /// Installs (or updates) the tunnel and starts it. The parent adds sites
     /// while the tunnel is running, so those are handed to the extension here
     /// rather than through shared storage.
-    func enable(_ provider: DoHProvider, domains: [String]) async throws {
+    func enable(_ provider: DoHProvider, domains: [String], keywords: [String]) async throws {
         try ensureExtensionIsAvailable()
 
         do {
-            try await install(provider, domains: domains)
+            try await install(provider, domains: domains, keywords: keywords)
         } catch {
             // A configuration left behind by an earlier build can be refused as
             // invalid. Drop it and install a clean one before giving up.
             try? await removeConfiguration()
             do {
-                try await install(provider, domains: domains)
+                try await install(provider, domains: domains, keywords: keywords)
             } catch {
                 throw ControllerError.map(error)
             }
@@ -144,9 +144,23 @@ final class FilterVPNController {
         try await save(manager)
     }
 
+    /// Hands the keyword list the parent just changed to a running tunnel.
+    func updateKeywords(_ keywords: [String]) async throws {
+        guard let manager = try await load(),
+              let configuration = manager.protocolConfiguration as? NETunnelProviderProtocol
+        else { return }
+
+        var values = configuration.providerConfiguration ?? [:]
+        guard (values["keywords"] as? [String]) != keywords else { return }
+        values["keywords"] = keywords
+        configuration.providerConfiguration = values
+        manager.protocolConfiguration = configuration
+        try await save(manager)
+    }
+
     // MARK: - Installing
 
-    private func install(_ provider: DoHProvider, domains: [String]) async throws {
+    private func install(_ provider: DoHProvider, domains: [String], keywords: [String]) async throws {
         let manager = try await load() ?? NETunnelProviderManager()
 
         let configuration = NETunnelProviderProtocol()
@@ -157,6 +171,7 @@ final class FilterVPNController {
             "dohHost": provider.url.host ?? "family.cloudflare-dns.com",
             "fallbackDNS": provider.servers.first ?? "1.1.1.3",
             "domains": domains,
+            "keywords": keywords,
         ]
 
         manager.protocolConfiguration = configuration

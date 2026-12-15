@@ -25,6 +25,7 @@ struct ScreenTimeView: View {
 
     @State private var pickerTarget: PickerTarget?
     @State private var newDomain = ""
+    @State private var newKeyword = ""
     @State private var pinRequest: PINRequest?
     @State private var celebration = 0
 
@@ -220,6 +221,50 @@ struct ScreenTimeView: View {
                 }
 
                 CardGroup(
+                    title: "Keyword filter",
+                    footer: "On by default and cannot be turned off. A site with one of these words in its name is blocked. In Safari, a search for a word, or a web image with the word in its link, is blocked too. You can add up to 50 words of your own."
+                ) {
+                    LabeledContent(
+                        "Built-in keywords",
+                        value: "\(NetlockShared.defaultKeywords.count), always on"
+                    )
+                    .font(.subheadline)
+
+                    ForEach(model.userKeywords, id: \.self) { keyword in
+                        HStack(spacing: 12) {
+                            SymbolTile(symbol: "text.magnifyingglass", tint: .secondary)
+                            Text(keyword)
+                                .font(.subheadline)
+                            Spacer(minLength: 8)
+                            Button {
+                                removeKeyword(keyword)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.body)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove \(keyword)")
+                        }
+                    }
+
+                    Divider()
+
+                    HStack(spacing: 12) {
+                        SymbolTile(symbol: "plus", tint: .secondary)
+                        TextField("Add a word", text: $newKeyword)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.done)
+                            .onSubmit(addKeyword)
+                        Button("Add", action: addKeyword)
+                            .buttonStyle(.borderless)
+                            .fontWeight(.semibold)
+                            .disabled(newKeyword.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+
+                CardGroup(
                     title: "This app",
                     footer: "The first two are on automatically and turning either off needs the parent PIN. The last one only ever makes protection less restrictive, so it needs none."
                 ) {
@@ -287,6 +332,24 @@ struct ScreenTimeView: View {
         guard !newDomain.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         model.addBlockedDomain(newDomain)
         newDomain = ""
+    }
+
+    private func addKeyword() {
+        guard !newKeyword.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        model.addKeyword(newKeyword)
+        newKeyword = ""
+    }
+
+    private func removeKeyword(_ keyword: String) {
+        guard model.pinSet else {
+            model.removeKeyword(keyword)
+            return
+        }
+        pinRequest = PINRequest(
+            title: "Enter your parent PIN to remove a keyword."
+        ) {
+            model.removeKeyword(keyword)
+        }
     }
 
     private func remove(_ domain: String) {

@@ -47,6 +47,14 @@
     <string name="sites_add">Seite hinzufügen</string>
     <string name="sites_remove">%1$s entfernen</string>
 
+    <!-- Keyword filter -->
+    <string name="keywords_title">Schlüsselwort-Filter</string>
+    <string name="keywords_body">Standardmäßig an und nicht abschaltbar. Eine Seite mit einem dieser Wörter im Namen ist gesperrt. Bis zu 50 Wörter.</string>
+    <string name="keywords_placeholder">Wort hinzufügen</string>
+    <string name="keywords_empty">Noch keine Wörter eingetragen.</string>
+    <string name="keywords_add">Schlüsselwort hinzufügen</string>
+    <string name="keywords_remove">%1$s entfernen</string>
+
     <!-- Quiet hours -->
     <string name="quiet_title">Ruhezeiten</string>
     <string name="quiet_body">Der Filter pausiert in diesem Zeitfenster jeden Tag.</string>
@@ -96,6 +104,7 @@
     <string name="limits_title">Grenzen von Android</string>
     <string name="limits_body">Diese Version ist der Filter, und sie läuft auf jedem Telefon. Android hat kein Gegenstück zu Screen Time. App-Sperren, Browser-Sperren, Installations-Sperren und die Systemsperre nach einem Tunnelabbruch kann eine normale App nicht setzen. Dafür braucht es den Device-Owner-Modus oder einen Accessibility-Dienst.</string>
     <string name="limits_vpn_slot">Eine VPN-App belegt weiter den einen VPN-Platz. Das stoppt den Filter. Schalte den Filter danach wieder ein.</string>
+    <string name="limits_keywords">Der Schlüsselwort-Filter sperrt hier nur Seitennamen. Suchseiten und Web-Bilder nach Schlüsselwörtern zu sperren geht nur in Safari auf iOS.</string>
 
     <!-- Shared -->
     <string name="ok">OK</string>
@@ -106,6 +115,7 @@
     <string name="pin_stop_title">Gib die Eltern-PIN ein, um den Filter auszuschalten.</string>
     <string name="pin_pause_title">Gib die Eltern-PIN ein, um den Filter zu pausieren.</string>
     <string name="pin_remove_site_title">Gib die Eltern-PIN ein, um %1$s zu entfernen.</string>
+    <string name="pin_remove_keyword_title">Gib die Eltern-PIN ein, um das Schlüsselwort %1$s zu entfernen.</string>
     <string name="pin_create_title">Wähle eine PIN mit 4 bis 8 Ziffern.</string>
     <string name="pin_change_title">Gib die Eltern-PIN ein, um sie zu ändern.</string>
     <string name="pin_remove_title">Gib die Eltern-PIN ein, um sie zu entfernen.</string>
@@ -117,6 +127,7 @@
     <string name="recovery_code_title">Gib den 6-stelligen Code aus deiner Authenticator-App ein.</string>
     <string name="recovery_error_wrong">Der Code ist falsch. Versuche es erneut.</string>
     <string name="site_error">Nutze einen Domainnamen, höchstens %1$d Seiten.</string>
+    <string name="keyword_error">Ein Wort mit 3 bis 30 Buchstaben oder Ziffern, höchstens %1$d Wörter.</string>
     <string name="lockout_seconds">Zu viele Versuche. Versuche es in %1$d Sekunden erneut.</string>
     <string name="lockout_minute">Zu viele Versuche. Versuche es in 1 Minute erneut.</string>
     <string name="lockout_minutes">Zu viele Versuche. Versuche es in %1$d Minuten erneut.</string>

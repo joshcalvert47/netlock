@@ -20,6 +20,7 @@ final class ProtectionModel {
         static let denyRemoval = "denyAppRemovalWanted"
         static let denyInstalls = "denyAppInstallsWanted"
         static let paused = "filterVPNPaused"
+        static let screenTimePasscodeConfirmed = "screenTimePasscodeConfirmed"
     }
 
     private let shields = ShieldController()
@@ -54,6 +55,11 @@ final class ProtectionModel {
     var appSelection: FamilyActivitySelection
     var browserSelection: FamilyActivitySelection
     var blockedDomains: [String]
+    /// The parent confirmed the Screen Time passcode is set. iOS gives an app
+    /// no way to read the passcode, so setup asks for this confirmation.
+    var screenTimePasscodeConfirmed: Bool
+    /// Words the parent added to the built-in keyword list.
+    var userKeywords: [String]
     var pinSet = PINStore.shared.isSet
     /// The parent handed the one VPN slot to another app (Tailscale, say).
     /// Nothing is filtered or locked while this is true: the dead-man switch is
@@ -84,6 +90,8 @@ final class ProtectionModel {
 
     init() {
         blockedDomains = defaults.stringArray(forKey: Key.blockedDomains) ?? []
+        screenTimePasscodeConfirmed = defaults.bool(forKey: Key.screenTimePasscodeConfirmed)
+        userKeywords = NetlockShared.userKeywords
         blockedBrowserIDs = Set(defaults.stringArray(forKey: Key.blockedBrowserIDs) ?? [])
         filterPaused = defaults.bool(forKey: Key.paused)
         // "shieldSelection" is the key used before apps and browsers were split.
@@ -264,6 +272,7 @@ final class ProtectionModel {
         appRemovalBlocked = shields.isAppRemovalBlocked
         appInstallsBlocked = shields.isAppInstallsBlocked
         pinSet = PINStore.shared.isSet
+        userKeywords = NetlockShared.userKeywords
         enforceAppRemovalBlocked()
         enforceAppInstallsBlocked()
         await refreshDNS()
@@ -523,7 +532,11 @@ final class ProtectionModel {
         NetlockShared.setPaused(false)
         isWorking = true
         do {
-            try await tunnel.enable(dnsProvider, domains: blockedDomains)
+            try await tunnel.enable(
+                dnsProvider,
+                domains: blockedDomains,
+                keywords: NetlockShared.allKeywords
+            )
             defaults.set(true, forKey: Key.filterVPN)
         } catch {
             message = error.localizedDescription
@@ -736,6 +749,56 @@ final class ProtectionModel {
                 self.recoveryAttempt = 0
                 self.warnedTunnelTakeover = false
             }
+        }
+    }
+
+    // MARK: - Screen Time passcode
+
+    /// Records that the parent has set the Screen Time passcode, in Settings or
+    /// in iCloud Family Sharing. The app cannot check it: iOS exposes no API
+    /// for the passcode.
+    func confirmScreenTimePasscode() {
+        screenTimePasscodeConfirmed = true
+        defaults.set(true, forKey: Key.screenTimePasscodeConfirmed)
+    }
+
+    // MARK: - Keywords
+
+    /// The built-in keywords are always on. A parent can only add more.
+    func addKeyword(_ raw: String) {
+        guard let word = NetlockShared.normaliseKeyword(raw) else {
+            message = "Use one word with 3 to 30 letters or numbers."
+            return
+        }
+        guard !NetlockShared.defaultKeywords.contains(word), !userKeywords.contains(word) else {
+            message = "That keyword is already on the list."
+            return
+        }
+        guard userKeywords.count < NetlockShared.maxKeywords else {
+            message = "You can add up to \(NetlockShared.maxKeywords) keywords."
+            return
+        }
+        userKeywords.append(word)
+        NetlockShared.userKeywords = userKeywords
+        keywordsChanged()
+    }
+
+    func removeKeyword(_ word: String) {
+        userKeywords.removeAll { $0 == word }
+        NetlockShared.userKeywords = userKeywords
+        keywordsChanged()
+    }
+
+    /// A new keyword has to reach three places: the tunnel's own filter, the
+    /// Safari blocker, and the App Group copy the extensions read.
+    private func keywordsChanged() {
+        if dnsInstalled {
+            let words = NetlockShared.allKeywords
+            Task { try? await tunnel.updateKeywords(words) }
+        }
+        Task {
+            try? await SafariBlockerController.reload()
+            safariEnabled = await SafariBlockerController.isEnabled()
         }
     }
 

@@ -34,6 +34,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let dohHost = configuration["dohHost"] as? String ?? "family.cloudflare-dns.com"
         let fallback = configuration["fallbackDNS"] as? String ?? "1.1.1.3"
         let extraDomains = configuration["domains"] as? [String] ?? []
+        // Built-in words plus the parent's words. Older configurations have no
+        // keyword list, so the App Group copy is the fallback.
+        let keywords = configuration["keywords"] as? [String] ?? NetlockShared.allKeywords
 
         let address = IPv4Packet.address(fallback) ?? IPv4Packet.address("1.1.1.3")!
         // The tunnel's own resolver is allowed through: it is answered locally
@@ -41,7 +44,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let filter = DomainFilter(
             bundle: .main,
             extra: extraDomains,
-            allowed: [dohHost]
+            allowed: [dohHost],
+            keywords: keywords
         )
         let upstream = DNSUpstream(endpoint: endpoint, fallbackAddress: fallback)
         let proxy = DNSProxy(upstream: upstream, dohHost: dohHost, dohAddress: address)

@@ -8,16 +8,25 @@ struct DomainFilter {
     /// own resolver lives here: blocking the resolver's domain would break the
     /// encrypted lookups the tunnel depends on.
     private let allowed: Set<String>
+    /// Built-in keywords plus the parent's words. A name that holds one is
+    /// refused even when the domain itself is not on the list.
+    private let keywords: [String]
 
-    init(domains: Set<String>, allowed: Set<String> = []) {
+    init(domains: Set<String>, allowed: Set<String> = [], keywords: [String] = []) {
         self.domains = domains
         self.allowed = allowed
+        self.keywords = keywords
     }
 
     /// `extra` carries the sites the parent added in the app. They are passed
     /// in each time the tunnel starts, so the extension never needs to read the
     /// app's storage — and never needs an App Group to do it.
-    init(bundle: Bundle, extra: [String] = [], allowed: [String] = []) {
+    init(
+        bundle: Bundle,
+        extra: [String] = [],
+        allowed: [String] = [],
+        keywords: [String] = []
+    ) {
         var list = Self.load(bundle: bundle)
         // The generated list can be older than this build, so the bypass
         // hosts ship in code as well.
@@ -29,6 +38,7 @@ struct DomainFilter {
         }
         self.domains = list
         self.allowed = Set(allowed.compactMap(Self.normalise))
+        self.keywords = keywords
     }
 
     var count: Int { domains.count }
@@ -37,6 +47,12 @@ struct DomainFilter {
         var name = host.lowercased()
         if name.hasSuffix(".") { name.removeLast() }
         guard !name.isEmpty else { return false }
+
+        // The allowed name still wins, so the tunnel's own resolver stays
+        // reachable even if a keyword matches part of its name.
+        if !allowed.contains(name), NetlockShared.hostContainsKeyword(name, keywords: keywords) {
+            return true
+        }
 
         while true {
             // An allowed name wins over a blocked parent: allowing
