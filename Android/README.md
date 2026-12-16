@@ -35,10 +35,10 @@ terminal with Gradle installed, run `gradle wrapper` once in `Android/`, then
 | Authenticator recovery for a forgotten PIN | Works (TOTP, Google Authenticator or Authy) |
 | Log of filter and PIN events | Works, on this phone only |
 | Dark theme | Follows the system setting |
-| Quiet hours | Works: the filter pauses in the window you set |
 | IPv6 DNS | Works: the tunnel has an IPv6 resolver too |
 | German language | Works; more languages are one file each |
-| Device Owner mode | Works on a managed phone: app locks, uninstall block, always-on. See [DEVICE_OWNER.md](DEVICE_OWNER.md) |
+| App locks | Works with the App lock service (Accessibility) or Device Owner. |
+| Device Owner mode | Adds uninstall block and always-on. Works with one adb command after removing accounts. See [DEVICE_OWNER.md](DEVICE_OWNER.md) |
 
 ## What Android cannot do without Device Owner
 
@@ -71,7 +71,7 @@ The app states these limits on screen instead of pretending they are enforced.
 - `data/EventLog` keeps the last 50 events as JSON in the app's preferences.
 - `data/Totp` makes and checks RFC 6238 codes, so a parent can clear a forgotten
   PIN from an authenticator app.
-- `data/Schedule` holds quiet hours; `vpn/ScheduleReceiver` arms an alarm for the
+- `data/Schedule` holds the old quiet-hours setting; the setting is no longer shown in the UI; `vpn/ScheduleReceiver` arms an alarm for the
   next open or close and pauses only for the window it started.
 - `admin/AdminManager` holds the Device Owner calls. Each one is a no-op when the
   app is not the owner.

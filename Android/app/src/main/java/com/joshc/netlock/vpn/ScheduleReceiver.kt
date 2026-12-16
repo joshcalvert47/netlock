@@ -14,9 +14,19 @@ import com.joshc.netlock.data.Schedule
 class ScheduleReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_TICK = "com.joshc.netlock.SCHEDULE"
+        const val ACTION_RECONNECT = "com.joshc.netlock.RECONNECT"
     }
 
     override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action == ACTION_RECONNECT) {
+            if (Prefs.wanted && !Prefs.paused) {
+                EventLog.log("filter", "Reconnecting after another VPN")
+                FilterVpnService.start(context)
+            }
+            Schedule.arm(context)
+            return
+        }
+
         val quiet = Schedule.inQuietWindow(System.currentTimeMillis())
 
         if (quiet) {

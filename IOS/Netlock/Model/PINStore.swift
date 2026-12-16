@@ -28,6 +28,10 @@ final class PINStore {
         /// the keychain item a new access group, which makes it unreadable; the
         /// copy here lets the PIN survive that and be put back in the keychain.
         static let backup = "pinRecordBackup"
+        /// Authenticator recovery: a Base32 secret and its own attempt counter.
+        static let recoverySecret = "pinRecoverySecret"
+        static let recoveryFailed = "pinRecoveryFailed"
+        static let recoveryUntil = "pinRecoveryUntil"
     }
 
     /// Each run of five wrong attempts waits longer than the one before it, so
@@ -125,6 +129,58 @@ final class PINStore {
         lockoutLevel = 0
     }
 
+    // MARK: - Authenticator recovery
+
+    var hasRecovery: Bool { defaults.string(forKey: Key.recoverySecret) != nil }
+
+    var recoverySecret: String? { defaults.string(forKey: Key.recoverySecret) }
+
+    /// Turns on recovery, and clears any half-finished attempts.
+    func enableRecovery(_ secret: String) {
+        defaults.set(secret, forKey: Key.recoverySecret)
+        defaults.set(0, forKey: Key.recoveryFailed)
+        defaults.removeObject(forKey: Key.recoveryUntil)
+    }
+
+    func clearRecovery() {
+        defaults.removeObject(forKey: Key.recoverySecret)
+        defaults.removeObject(forKey: Key.recoveryFailed)
+        defaults.removeObject(forKey: Key.recoveryUntil)
+    }
+
+    /// Seconds left on a recovery lockout, or 0.
+    var recoveryLockoutRemaining: TimeInterval {
+        guard let until = defaults.object(forKey: Key.recoveryUntil) as? Date,
+              until > .now
+        else {
+            defaults.removeObject(forKey: Key.recoveryUntil)
+            return 0
+        }
+        return until.timeIntervalSinceNow
+    }
+
+    /// Clears the PIN with a code from the parent's authenticator app. Works
+    /// while the PIN itself is locked out, otherwise a parent could be shut
+    /// out. Five wrong codes lock recovery on their own for a minute.
+    func recoverWithCode(_ code: String) -> Bool {
+        guard recoveryLockoutRemaining <= 0, let secret = recoverySecret else { return false }
+
+        guard Totp.verify(secret: secret, code: code) else {
+            let fails = defaults.integer(forKey: Key.recoveryFailed) + 1
+            if fails >= 5 {
+                defaults.set(0, forKey: Key.recoveryFailed)
+                defaults.set(Date().addingTimeInterval(60), forKey: Key.recoveryUntil)
+            } else {
+                defaults.set(fails, forKey: Key.recoveryFailed)
+            }
+            return false
+        }
+
+        remove()
+        clearRecovery()
+        return true
+    }
+
     // MARK: - Private
 
     private func digest(_ pin: String, salt: Data) -> Data {
@@ -202,4 +258,5 @@ final class PINStore {
         loaded = true
         cachedRecord = nil
     }
+
 }

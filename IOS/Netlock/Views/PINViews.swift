@@ -38,6 +38,7 @@ struct PINPromptView: View {
     @State private var error: String?
     @State private var shake: CGFloat = 0
     @State private var unlocked = false
+    @State private var showRecovery = false
 
     var body: some View {
         PINEntryScreen(
@@ -50,11 +51,19 @@ struct PINPromptView: View {
             success: unlocked ? "Unlocked" : nil,
             shake: shake,
             isEnabled: !unlocked && !PINStore.shared.isLockedOut,
+            recoveryTitle: PINStore.shared.hasRecovery && !unlocked ? "Use authenticator code" : nil,
+            onRecovery: { showRecovery = true },
             onDigit: append,
             onDelete: delete,
             onCancel: { dismiss() }
         )
         .interactiveDismissDisabled()
+        .sheet(isPresented: $showRecovery) {
+            RecoveryCodeView {
+                dismiss()
+                await onSuccess()
+            }
+        }
         .task {
             if PINStore.shared.isLockedOut {
                 await showLockout()
@@ -111,6 +120,95 @@ struct PINPromptView: View {
             guard !Task.isCancelled else { return }
         }
         error = nil
+    }
+}
+
+/// Clears the PIN with a code from the parent's authenticator app.
+private struct RecoveryCodeView: View {
+    let onRecovered: () async -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var code = ""
+    @State private var error: String?
+    @State private var recovered = false
+    @State private var lockoutRemaining: TimeInterval = PINStore.shared.recoveryLockoutRemaining
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Button("Cancel") { dismiss() }
+                Spacer(minLength: 0)
+            }
+
+            Image(systemName: "key.horizontal.fill")
+                .font(.system(size: 28, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+
+            Text("Use authenticator code")
+                .font(.title2.bold())
+
+            Text("Enter the 6-digit code from your authenticator app. This clears the parent PIN so you can set a new one.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            TextField("6-digit code", text: $code)
+                .keyboardType(.numberPad)
+                .textContentType(.oneTimeCode)
+                .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                .padding(12)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .disabled(recovered || lockoutRemaining > 0)
+                .onChange(of: code) { _, value in
+                    code = String(value.filter(\.isNumber).prefix(6))
+                }
+
+            if let error {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            } else if lockoutRemaining > 0 {
+                Text("Too many attempts. Try again in \(Int(lockoutRemaining.rounded(.up))) seconds.")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+
+            Button {
+                submit()
+            } label: {
+                Text(recovered ? "PIN cleared" : "Clear PIN")
+            }
+            .buttonStyle(GlassButtonStyle())
+            .disabled(code.count != 6 || recovered || lockoutRemaining > 0)
+
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .presentationDetents([.medium, .large])
+        .task {
+            while lockoutRemaining > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+                lockoutRemaining = PINStore.shared.recoveryLockoutRemaining
+            }
+        }
+    }
+
+    private func submit() {
+        if PINStore.shared.recoverWithCode(code) {
+            recovered = true
+            error = nil
+            Task {
+                try? await Task.sleep(for: .milliseconds(350))
+                dismiss()
+                await onRecovered()
+            }
+        } else {
+            code = ""
+            lockoutRemaining = PINStore.shared.recoveryLockoutRemaining
+            error = lockoutRemaining > 0
+                ? "Too many attempts. Try again in \(Int(lockoutRemaining.rounded(.up))) seconds."
+                : "That code is wrong. Try again."
+        }
     }
 }
 
@@ -280,6 +378,8 @@ private struct PINEntryScreen: View {
     let success: String?
     let shake: CGFloat
     let isEnabled: Bool
+    var recoveryTitle: String? = nil
+    var onRecovery: (() -> Void)? = nil
     let onDigit: (Int) -> Void
     let onDelete: () -> Void
     let onCancel: () -> Void
@@ -325,6 +425,12 @@ private struct PINEntryScreen: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .animation(.snappy, value: error)
+
+                if let recoveryTitle, let onRecovery {
+                    Button(recoveryTitle, action: onRecovery)
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.top, 4)
+                }
             }
             .padding(.horizontal, 32)
             .frame(maxWidth: 420)

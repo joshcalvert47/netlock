@@ -85,8 +85,11 @@ object Ipv6 {
         return sum.inv() and 0xFFFF
     }
 
-    private fun read16(bytes: ByteArray, offset: Int): Int =
-        ((bytes[offset].toInt() and 0xFF) shl 8) or (bytes[offset + 1].toInt() and 0xFF)
+    private fun read16(bytes: ByteArray, offset: Int): Int {
+        val high = bytes[offset].toInt() and 0xFF
+        val low = if (offset + 1 < bytes.size) bytes[offset + 1].toInt() and 0xFF else 0
+        return (high shl 8) or low
+    }
 
     private fun write16(bytes: ByteArray, offset: Int, value: Int) {
         bytes[offset] = (value shr 8).toByte()

@@ -1,0 +1,1609 @@
+package com.joshc.netlock.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.joshc.netlock.R
+import com.joshc.netlock.canary.Canary
+import com.joshc.netlock.data.AppRules
+import com.joshc.netlock.data.Keywords
+import com.joshc.netlock.data.Schedule
+import com.joshc.netlock.data.Stats
+import com.joshc.netlock.vm.MainViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** The tabs, so a row on the dashboard can jump straight to the right screen. */
+enum class AppTab { PROTECTION, VPN, BLOCKERS, SETTINGS }
+
+// MARK: - Protection
+
+@Composable
+fun ProtectionScreen(
+    state: MainViewModel.UiState,
+    onRefresh: () -> Unit,
+    onOpenTab: (AppTab) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenSetup: () -> Unit,
+    onTurnOn: () -> Unit,
+    onResume: () -> Unit
+) {
+    val p = palette
+    val adultOn = state.adultFilter && state.running
+    val keywordOn = true
+    val vpnOn = state.running
+    val browsersOn = state.running
+    val pinOn = state.pinSet
+    val layers = listOf(adultOn, keywordOn, vpnOn, browsersOn, pinOn)
+    val activeLayers = layers.count { it }
+    val score = activeLayers * 20
+
+    // The same success tap as iOS when a layer comes back on.
+    val haptics = rememberHaptics()
+    var lastLayers by remember { mutableStateOf(activeLayers) }
+    LaunchedEffect(activeLayers) {
+        if (activeLayers > lastLayers) haptics.success()
+        lastLayers = activeLayers
+    }
+
+    val summary = when {
+        state.revoked -> stringResource(
+            if (state.allowOtherVPN) R.string.summary_bypassed else R.string.summary_bypassed_off
+        )
+        state.paused -> stringResource(R.string.summary_paused)
+        !state.running -> stringResource(R.string.summary_vpn_off)
+        score >= 90 -> stringResource(R.string.summary_fully_protected)
+        score >= 60 -> stringResource(R.string.summary_mostly_protected)
+        score >= 25 -> stringResource(R.string.summary_partly_protected)
+        score > 0 -> stringResource(R.string.summary_at_risk)
+        else -> stringResource(R.string.summary_not_protected)
+    }
+
+    val vpnStatus = when {
+        state.paused -> stringResource(R.string.status_paused)
+        state.revoked -> stringResource(R.string.status_bypassed)
+        state.running -> stringResource(R.string.status_on)
+        else -> stringResource(R.string.status_off)
+    }
+    val lockedStatus = when {
+        state.owner && state.appsLocked && state.selectedApps.isNotEmpty() ->
+            stringResource(R.string.status_locked_count, state.selectedApps.size)
+        else -> stringResource(R.string.status_none)
+    }
+
+    ScreenScaffold(
+        symbol = Icons.Rounded.Shield,
+        title = stringResource(R.string.tab_protection),
+        subtitle = summary,
+        onReload = onRefresh,
+        isBusy = false
+    ) {
+        // Score card.
+        SectionCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                StatusBadge(
+                    text = if (score >= 100) stringResource(R.string.badge_protected)
+                    else stringResource(R.string.badge_needs_action),
+                    tint = if (score >= 100) p.accent else p.orange
+                )
+                MascotFace(
+                    mood = when {
+                        score >= 100 -> MascotMood.HAPPY
+                        score >= 45 -> MascotMood.CALM
+                        else -> MascotMood.WORRIED
+                    },
+                    size = 40.dp
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                ScoreRing(score)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Text(summary, color = p.ink, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
+                    ScoreProgressBar(score)
+                    Text(
+                        stringResource(R.string.layers_active, activeLayers),
+                        color = p.body,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            if (!state.onboardingDone) {
+                GlassButton(
+                    text = stringResource(R.string.finish_setup),
+                    onClick = onOpenSetup,
+                    icon = Icons.Rounded.Shield
+                )
+            }
+        }
+
+        if (state.revoked) {
+            SectionCard {
+                NoticeCard(
+                    symbol = Icons.Rounded.Warning,
+                    title = stringResource(R.string.warn_vpn_title),
+                    message = stringResource(
+                        if (state.allowOtherVPN) R.string.warn_vpn_body else R.string.warn_vpn_body_off
+                    )
+                )
+                Hairline()
+                GlassButton(
+                    text = stringResource(R.string.action_take_back),
+                    onClick = onTurnOn,
+                    prominent = false
+                )
+            }
+        } else if (state.paused) {
+            SectionCard {
+                NoticeCard(
+                    symbol = Icons.Rounded.Pause,
+                    title = stringResource(R.string.warn_paused_title),
+                    message = stringResource(R.string.warn_paused_body),
+                    tint = p.orange
+                )
+                Hairline()
+                GlassButton(
+                    text = stringResource(R.string.action_resume),
+                    onClick = onResume,
+                    prominent = false
+                )
+            }
+        }
+
+        // Layers grid.
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionTitle(
+                stringResource(R.string.section_layers),
+                stringResource(R.string.finish_setup_count, activeLayers)
+            )
+            val tiles: List<Triple<androidx.compose.ui.graphics.vector.ImageVector, Int, AppTab>> = listOf(
+                Triple(Icons.Rounded.Shield, R.string.layer_adult, AppTab.BLOCKERS),
+                Triple(Icons.Rounded.Lock, R.string.layer_vpn, AppTab.VPN),
+                Triple(Icons.Rounded.Key, R.string.layer_keyword, AppTab.SETTINGS),
+                Triple(Icons.Rounded.Language, R.string.layer_browsers, AppTab.VPN),
+                Triple(Icons.Rounded.Key, R.string.layer_locked, AppTab.BLOCKERS)
+            )
+            val statuses = listOf(
+                if (adultOn) stringResource(R.string.status_filtering) else stringResource(R.string.status_off),
+                vpnStatus,
+                stringResource(R.string.status_on),
+                if (browsersOn) stringResource(R.string.status_filtered) else stringResource(R.string.status_off),
+                lockedStatus
+            )
+            val ons = listOf(adultOn, vpnOn, keywordOn, browsersOn, state.owner && state.appsLocked && state.selectedApps.isNotEmpty())
+            for (row in 0 until 3) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    for (col in 0 until 2) {
+                        val index = row * 2 + col
+                        if (index < tiles.size) {
+                            val (icon, titleRes, tab) = tiles[index]
+                            LayerTile(
+                                symbol = icon,
+                                title = stringResource(titleRes),
+                                status = statuses[index],
+                                isOn = ons[index],
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .pressable { onOpenTab(tab) }
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+
+        CardGroup(
+            title = stringResource(R.string.section_parent),
+            footer = stringResource(R.string.section_parent_footer)
+        ) {
+            CardRow(
+                symbol = Icons.Rounded.Key,
+                title = stringResource(R.string.row_parent_pin),
+                value = if (state.pinSet) stringResource(R.string.value_set) else stringResource(R.string.value_not_set),
+                valueTint = if (state.pinSet) p.accent else p.red,
+                onClick = onOpenSettings
+            )
+        }
+
+        CardGroup(title = stringResource(R.string.section_activity)) {
+            StatusRow(
+                symbol = Icons.Rounded.Language,
+                title = stringResource(R.string.stat_queries),
+                value = state.queries.toString()
+            )
+            Hairline()
+            StatusRow(
+                symbol = Icons.Rounded.Shield,
+                title = stringResource(R.string.stat_blocked),
+                value = state.blocked.toString()
+            )
+        }
+
+        WeeklyReportCard(
+            days = state.weekly,
+            lastWeek = state.lastWeekBlocked,
+            topHosts = state.topHosts,
+            topApps = state.topApps,
+            usageAccess = state.usageAccess
+        )
+    }
+}
+
+@Composable
+private fun WeeklyReportCard(
+    days: List<Stats.Day>,
+    lastWeek: Long,
+    topHosts: List<Stats.HostCount>,
+    topApps: List<AppRules.UsedApp>,
+    usageAccess: Boolean
+) {
+    val p = palette
+    val maxBlocked = maxOf(days.maxOfOrNull { it.blocked } ?: 0L, 1L)
+    val total = days.sumOf { it.blocked }
+    val change = total - lastWeek
+    CardGroup(
+        title = stringResource(R.string.weekly_title),
+        footer = stringResource(R.string.weekly_footer)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            days.forEach { day ->
+                val barHeight = (6 + (58 * day.blocked / maxBlocked).toInt()).dp
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Bottom
+                ) {
+                    Text(
+                        day.blocked.toString(),
+                        color = p.body,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(barHeight)
+                            .background(
+                                if (day.blocked > 0) p.accent else p.track,
+                                RoundedCornerShape(50)
+                            )
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        day.label,
+                        color = p.body,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        Hairline()
+        StatusRow(
+            symbol = Icons.Rounded.Shield,
+            title = stringResource(R.string.weekly_blocked_week),
+            value = total.toString()
+        )
+        Hairline()
+        StatusRow(
+            symbol = Icons.Rounded.CalendarMonth,
+            title = stringResource(R.string.report_last_week),
+            value = lastWeek.toString()
+        )
+        StatusRow(
+            symbol = Icons.Rounded.Timer,
+            title = stringResource(R.string.report_change),
+            value = when {
+                change > 0 -> stringResource(R.string.report_change_more, change)
+                change < 0 -> stringResource(R.string.report_change_less, -change)
+                else -> stringResource(R.string.report_change_same)
+            },
+            isOn = if (change == 0L) null else change < 0
+        )
+        Hairline()
+        Text(
+            stringResource(R.string.report_top_sites),
+            color = p.ink,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+        )
+        if (topHosts.isEmpty()) {
+            Text(stringResource(R.string.report_none), color = p.body, fontSize = 13.sp)
+        } else {
+            topHosts.forEach { entry ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        entry.host,
+                        color = p.ink,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        entry.count.toString(),
+                        color = p.body,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        Hairline()
+        Text(
+            stringResource(R.string.report_top_apps),
+            color = p.ink,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+        )
+        when {
+            !usageAccess -> Text(
+                stringResource(R.string.report_apps_need_usage),
+                color = p.body,
+                fontSize = 13.sp
+            )
+            topApps.isEmpty() -> Text(
+                stringResource(R.string.report_none),
+                color = p.body,
+                fontSize = 13.sp
+            )
+            else -> topApps.forEach { app ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        app.label,
+                        color = p.ink,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val minutes = (app.millis / 60_000L).coerceAtLeast(1L)
+                    Text(
+                        if (minutes >= 60) {
+                            stringResource(R.string.report_usage_hours, (minutes / 60).toInt(), (minutes % 60).toInt())
+                        } else {
+                            stringResource(R.string.report_usage_minutes, minutes.toInt())
+                        },
+                        color = p.body,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Blockers
+
+@Composable
+fun BlockersScreen(
+    state: MainViewModel.UiState,
+    onRefresh: () -> Unit,
+    onOpenTab: (AppTab) -> Unit,
+    onEnableAdmin: () -> Unit,
+    onEnableAppLock: () -> Unit,
+    onDisableAdmin: () -> Unit,
+    onDisableAppLock: () -> Unit,
+    onAppsLock: (Boolean) -> Unit,
+    onToggleApp: (String) -> Unit,
+    onUninstall: (Boolean) -> Unit,
+    onAlwaysOn: (Boolean) -> Unit,
+    onLockNow: () -> Unit,
+    onAdultFilter: (Boolean) -> Unit,
+    onSafeSearch: (Boolean) -> Unit,
+    onOpenUsageAccess: () -> Unit,
+    onSetAppLimit: (String, Int?) -> Unit,
+    onSetScheduleEnabled: (Boolean) -> Unit,
+    onSetScheduleTime: (Int, Int) -> Unit,
+    onSetScheduleApps: (Set<String>) -> Unit
+) {
+    val p = palette
+    var showPicker by remember { mutableStateOf(false) }
+    var showLimits by remember { mutableStateOf(false) }
+    var showScheduleApps by remember { mutableStateOf(false) }
+    val canLock = state.owner || state.appLockService
+
+    ScreenScaffold(
+        symbol = Icons.Rounded.Lock,
+        title = stringResource(R.string.tab_blockers),
+        subtitle = if (state.running) {
+            stringResource(R.string.browser_sub_on)
+        } else {
+            stringResource(R.string.browser_sub_off)
+        },
+        onReload = onRefresh,
+        isBusy = false
+    ) {
+        CardGroup(title = stringResource(R.string.filter_title)) {
+            CardToggle(
+                symbol = Icons.Rounded.Shield,
+                title = stringResource(R.string.layer_adult),
+                subtitle = when {
+                    !state.adultFilter -> stringResource(R.string.adult_toggle_sub_off)
+                    state.running -> stringResource(R.string.adult_toggle_sub_on)
+                    else -> stringResource(R.string.adult_toggle_sub_wait)
+                },
+                isOn = state.adultFilter,
+                onChange = onAdultFilter
+            )
+            Hairline()
+            CardToggle(
+                symbol = Icons.Rounded.Language,
+                title = stringResource(R.string.safe_search_title),
+                subtitle = stringResource(
+                    if (state.safeSearch) R.string.safe_search_sub_on
+                    else R.string.safe_search_sub_off
+                ),
+                isOn = state.safeSearch,
+                onChange = onSafeSearch
+            )
+            Hairline()
+            StatusRow(
+                symbol = Icons.Rounded.Key,
+                title = stringResource(R.string.layer_keyword),
+                value = stringResource(R.string.status_on),
+                isOn = true
+            )
+            Hairline()
+            StatusRow(
+                symbol = Icons.Rounded.Language,
+                title = stringResource(R.string.layer_browsers),
+                value = if (state.running) stringResource(R.string.status_filtered) else stringResource(R.string.status_off),
+                isOn = state.running
+            )
+        }
+
+        if (!state.running) {
+            CardGroup(title = stringResource(R.string.layer_vpn)) {
+                CardRow(
+                    symbol = Icons.Rounded.Lock,
+                    title = stringResource(R.string.action_open_vpn),
+                    showsChevron = false,
+                    onClick = { onOpenTab(AppTab.VPN) }
+                )
+            }
+        }
+
+        CardGroup(
+            title = stringResource(R.string.section_access),
+            footer = if (state.owner) null else stringResource(R.string.managed_off_body)
+        ) {
+            if (state.owner) {
+                StatusRow(
+                    symbol = Icons.Rounded.Lock,
+                    title = stringResource(R.string.managed_title),
+                    value = stringResource(R.string.status_on),
+                    isOn = true
+                )
+                Hairline()
+            }
+            if (!state.adminActive) {
+                NoticeCard(
+                    symbol = Icons.Rounded.Warning,
+                    title = stringResource(R.string.admin_title),
+                    message = stringResource(R.string.admin_off_body)
+                )
+                Hairline()
+                CardRow(
+                    symbol = Icons.Rounded.Lock,
+                    title = stringResource(R.string.admin_turn_on),
+                    showsChevron = false,
+                    onClick = onEnableAdmin
+                )
+            } else {
+                StatusRow(
+                    symbol = Icons.Rounded.Lock,
+                    title = stringResource(R.string.admin_title),
+                    value = stringResource(R.string.status_on),
+                    isOn = true
+                )
+                if (!state.owner) {
+                    Hairline()
+                    CardRow(
+                        symbol = Icons.Rounded.Lock,
+                        title = stringResource(R.string.admin_turn_off),
+                        tint = p.red,
+                        showsChevron = false,
+                        onClick = onDisableAdmin
+                    )
+                }
+            }
+            if (!state.owner) {
+                Hairline()
+                if (!state.appLockService) {
+                    NoticeCard(
+                        symbol = Icons.Rounded.Lock,
+                        title = stringResource(R.string.app_lock_service_title),
+                        message = stringResource(R.string.app_lock_service_off_body)
+                    )
+                    Hairline()
+                    CardRow(
+                        symbol = Icons.Rounded.Lock,
+                        title = stringResource(R.string.app_lock_service_turn_on),
+                        showsChevron = false,
+                        onClick = onEnableAppLock
+                    )
+                } else {
+                    StatusRow(
+                        symbol = Icons.Rounded.Lock,
+                        title = stringResource(R.string.app_lock_service_title),
+                        value = stringResource(R.string.status_on),
+                        isOn = true
+                    )
+                    Hairline()
+                    CardRow(
+                        symbol = Icons.Rounded.Lock,
+                        title = stringResource(R.string.app_lock_service_turn_off),
+                        tint = p.red,
+                        showsChevron = false,
+                        onClick = onDisableAppLock
+                    )
+                }
+            }
+        }
+
+        CardGroup(
+            title = stringResource(R.string.section_apps),
+            footer = stringResource(R.string.apps_footer)
+        ) {
+            CardRow(
+                symbol = Icons.Rounded.Lock,
+                title = stringResource(R.string.onb_apps_value),
+                value = if (state.selectedApps.isEmpty()) {
+                    stringResource(R.string.apps_none_selected)
+                } else {
+                    stringResource(R.string.apps_selected_count, state.selectedApps.size)
+                },
+                showsChevron = true,
+                onClick = { showPicker = true }
+            )
+            Hairline()
+            CardToggle(
+                symbol = Icons.Rounded.Lock,
+                title = stringResource(R.string.toggle_lock_apps),
+                subtitle = stringResource(R.string.toggle_lock_sub),
+                isOn = state.appsLocked,
+                onChange = onAppsLock,
+                isEnabled = state.owner || state.appLockService
+            )
+        }
+
+        CardGroup(
+            title = stringResource(R.string.limits_section_title),
+            footer = stringResource(R.string.limits_footer)
+        ) {
+            if (!state.appLockService) {
+                NoticeCard(
+                    symbol = Icons.Rounded.Warning,
+                    title = stringResource(R.string.app_lock_service_title),
+                    message = stringResource(R.string.limits_need_service)
+                )
+                Hairline()
+            }
+            if (!state.usageAccess) {
+                NoticeCard(
+                    symbol = Icons.Rounded.Timer,
+                    title = stringResource(R.string.limits_usage_access),
+                    message = stringResource(R.string.limits_usage_needed)
+                )
+                Hairline()
+                CardRow(
+                    symbol = Icons.Rounded.Timer,
+                    title = stringResource(R.string.limits_usage_grant),
+                    showsChevron = false,
+                    onClick = onOpenUsageAccess
+                )
+            } else {
+                StatusRow(
+                    symbol = Icons.Rounded.Timer,
+                    title = stringResource(R.string.limits_usage_access),
+                    value = stringResource(R.string.status_on),
+                    isOn = true
+                )
+            }
+            Hairline()
+            CardRow(
+                symbol = Icons.Rounded.Timer,
+                title = stringResource(R.string.limits_apps_row),
+                value = if (state.appLimits.isEmpty()) {
+                    stringResource(R.string.limits_apps_none)
+                } else {
+                    stringResource(R.string.limits_apps_count, state.appLimits.size)
+                },
+                onClick = if (state.usageAccess) {
+                    { showLimits = true }
+                } else {
+                    null
+                }
+            )
+            Hairline()
+            CardToggle(
+                symbol = Icons.Rounded.CalendarMonth,
+                title = stringResource(R.string.schedule_toggle),
+                subtitle = stringResource(
+                    R.string.schedule_toggle_sub,
+                    Schedule.label(state.appScheduleStart),
+                    Schedule.label(state.appScheduleEnd)
+                ),
+                isOn = state.appScheduleOn,
+                onChange = onSetScheduleEnabled,
+                isEnabled = state.appLockService
+            )
+            Hairline()
+            ScheduleTimeRow(
+                label = stringResource(R.string.app_schedule_start, Schedule.label(state.appScheduleStart)),
+                minute = state.appScheduleStart
+            ) { next -> onSetScheduleTime(next, state.appScheduleEnd) }
+            ScheduleTimeRow(
+                label = stringResource(R.string.app_schedule_end, Schedule.label(state.appScheduleEnd)),
+                minute = state.appScheduleEnd
+            ) { next -> onSetScheduleTime(state.appScheduleStart, next) }
+            Hairline()
+            CardRow(
+                symbol = Icons.Rounded.CalendarMonth,
+                title = stringResource(R.string.schedule_apps),
+                value = if (state.appScheduleApps.isEmpty()) {
+                    stringResource(R.string.schedule_apps_none)
+                } else {
+                    stringResource(R.string.schedule_apps_count, state.appScheduleApps.size)
+                },
+                onClick = { showScheduleApps = true }
+            )
+        }
+
+        CardGroup(
+            title = stringResource(R.string.section_this_app),
+            footer = stringResource(R.string.this_app_footer)
+        ) {
+            CardToggle(
+                symbol = Icons.Rounded.Delete,
+                title = stringResource(R.string.managed_uninstall),
+                subtitle = if (state.owner) null else stringResource(R.string.managed_uninstall_sub),
+                isOn = state.uninstallBlocked,
+                onChange = onUninstall,
+                isEnabled = state.owner || state.adminActive
+            )
+            Hairline()
+            CardToggle(
+                symbol = Icons.Rounded.Lock,
+                title = stringResource(R.string.managed_always_on),
+                isOn = state.alwaysOn,
+                onChange = onAlwaysOn,
+                isEnabled = state.owner
+            )
+            if (state.owner || state.adminActive) {
+                Hairline()
+                CardRow(
+                    symbol = Icons.Rounded.Lock,
+                    title = stringResource(R.string.managed_lock_now),
+                    showsChevron = false,
+                    onClick = onLockNow
+                )
+            }
+        }
+    }
+
+    if (showPicker) {
+        AppPickerDialog(
+            state = state,
+            onToggleApp = onToggleApp,
+            onDismiss = { showPicker = false }
+        )
+    }
+
+    if (showLimits) {
+        AppLimitsDialog(
+            state = state,
+            onSetLimit = onSetAppLimit,
+            onDismiss = { showLimits = false }
+        )
+    }
+
+    if (showScheduleApps) {
+        ScheduleAppsDialog(
+            state = state,
+            onSetApps = onSetScheduleApps,
+            onDismiss = { showScheduleApps = false }
+        )
+    }
+}
+
+@Composable
+private fun StepButton(text: String, onClick: () -> Unit) {
+    val p = palette
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .background(p.surface, RoundedCornerShape(10.dp))
+            .pressable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun ScheduleTimeRow(label: String, minute: Int, onChange: (Int) -> Unit) {
+    val p = palette
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        SymbolTile(Icons.Rounded.CalendarMonth, tint = p.body)
+        Text(
+            label,
+            color = p.ink,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f)
+        )
+        StepButton("−") { onChange((minute - 30 + 1440) % 1440) }
+        StepButton("+") { onChange((minute + 30) % 1440) }
+    }
+}
+
+@Composable
+private fun AppLimitsDialog(
+    state: MainViewModel.UiState,
+    onSetLimit: (String, Int?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val p = palette
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        NetlockBackdrop {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally)
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 12.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        stringResource(R.string.limits_picker_title),
+                        color = p.ink,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassButton(
+                        text = stringResource(R.string.action_done),
+                        onClick = onDismiss,
+                        prominent = false,
+                        modifier = Modifier.width(100.dp)
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .align(Alignment.CenterHorizontally)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 8.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    SectionCard {
+                        if (state.managedApps.isEmpty()) {
+                            Text(
+                                stringResource(R.string.managed_apps_empty),
+                                color = p.body,
+                                fontSize = 14.sp
+                            )
+                        } else {
+                            state.managedApps.forEachIndexed { index, app ->
+                                val minutes = state.appLimits[app.packageName]
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .pressable {
+                                                onSetLimit(
+                                                    app.packageName,
+                                                    if (minutes == null) AppRules.DEFAULT_MINUTES else null
+                                                )
+                                            },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Checkbox(
+                                            checked = minutes != null,
+                                            onCheckedChange = null,
+                                            colors = CheckboxDefaults.colors(checkedColor = p.accent)
+                                        )
+                                        Column(Modifier.weight(1f)) {
+                                            Text(app.label, color = p.ink, fontSize = 15.sp)
+                                            if (minutes != null) {
+                                                Text(
+                                                    stringResource(R.string.limits_minutes, minutes),
+                                                    color = p.body,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (minutes != null) {
+                                        StepButton("−") {
+                                            onSetLimit(
+                                                app.packageName,
+                                                (minutes - AppRules.STEP).coerceAtLeast(AppRules.MIN_MINUTES)
+                                            )
+                                        }
+                                        StepButton("+") {
+                                            onSetLimit(
+                                                app.packageName,
+                                                (minutes + AppRules.STEP).coerceAtMost(AppRules.MAX_MINUTES)
+                                            )
+                                        }
+                                    }
+                                }
+                                if (index != state.managedApps.lastIndex) Hairline()
+                            }
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.limits_picker_footer),
+                        color = p.body,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScheduleAppsDialog(
+    state: MainViewModel.UiState,
+    onSetApps: (Set<String>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val p = palette
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        NetlockBackdrop {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally)
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 12.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        stringResource(R.string.schedule_picker_title),
+                        color = p.ink,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassButton(
+                        text = stringResource(R.string.action_done),
+                        onClick = onDismiss,
+                        prominent = false,
+                        modifier = Modifier.width(100.dp)
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .align(Alignment.CenterHorizontally)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 8.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    SectionCard {
+                        if (state.managedApps.isEmpty()) {
+                            Text(
+                                stringResource(R.string.managed_apps_empty),
+                                color = p.body,
+                                fontSize = 14.sp
+                            )
+                        } else {
+                            state.managedApps.forEachIndexed { index, app ->
+                                val checked = app.packageName in state.appScheduleApps
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .pressable {
+                                            onSetApps(
+                                                if (checked) state.appScheduleApps - app.packageName
+                                                else state.appScheduleApps + app.packageName
+                                            )
+                                        }
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = null,
+                                        colors = CheckboxDefaults.colors(checkedColor = p.accent)
+                                    )
+                                    Text(
+                                        app.label,
+                                        color = p.ink,
+                                        fontSize = 15.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (index != state.managedApps.lastIndex) Hairline()
+                            }
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.schedule_picker_footer),
+                        color = p.body,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A separate screen for choosing which apps are locked, like the iOS app picker. */
+@Composable
+fun AppPickerDialog(
+    state: MainViewModel.UiState,
+    onToggleApp: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val p = palette
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        NetlockBackdrop {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally)
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 12.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        stringResource(R.string.picker_title),
+                        color = p.ink,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassButton(
+                        text = stringResource(R.string.action_done),
+                        onClick = onDismiss,
+                        prominent = false,
+                        modifier = Modifier.width(100.dp)
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .align(Alignment.CenterHorizontally)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 8.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    SectionCard {
+                        if (state.managedApps.isEmpty()) {
+                            Text(
+                                stringResource(R.string.managed_apps_empty),
+                                color = p.body,
+                                fontSize = 14.sp
+                            )
+                        } else {
+                            state.managedApps.forEachIndexed { index, app ->
+                                val checked = app.packageName in state.selectedApps
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .pressable { onToggleApp(app.packageName) }
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = null,
+                                        colors = CheckboxDefaults.colors(checkedColor = p.accent)
+                                    )
+                                    Text(
+                                        app.label,
+                                        color = p.ink,
+                                        fontSize = 15.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (index != state.managedApps.lastIndex) Hairline()
+                            }
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.picker_footer),
+                        color = p.body,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ListRow(
+    symbol: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    removeLabel: String,
+    onRemove: () -> Unit
+) {
+    val p = palette
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        SymbolTile(symbol, tint = p.body)
+        Text(text, color = p.ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .pressable { onRemove() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Rounded.Close,
+                contentDescription = removeLabel,
+                tint = p.body.copy(alpha = 0.6f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun AddRow(
+    placeholder: String,
+    addLabel: String,
+    keyboardType: KeyboardType,
+    onAdd: (String) -> Unit
+) {
+    val p = palette
+    var input by remember { mutableStateOf("") }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        SymbolTile(Icons.Rounded.Add, tint = p.body)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .background(p.surface, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            if (input.isEmpty()) {
+                Text(placeholder, color = p.body, fontSize = 15.sp)
+            }
+            BasicTextField(
+                value = input,
+                onValueChange = { input = it },
+                singleLine = true,
+                textStyle = TextStyle(color = p.ink, fontSize = 15.sp),
+                cursorBrush = SolidColor(p.accent),
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        val enabled = input.isNotBlank()
+        Text(
+            addLabel,
+            color = if (enabled) p.accent else p.body.copy(alpha = 0.5f),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .pressable(enabled = enabled) {
+                    onAdd(input)
+                    input = ""
+                }
+                .padding(horizontal = 4.dp, vertical = 8.dp)
+        )
+    }
+}
+
+// MARK: - VPN
+
+@Composable
+private fun canaryLabel(result: Canary.Result): String = when (result) {
+    Canary.Result.FILTERED -> stringResource(R.string.leak_confirmed)
+    Canary.Result.LEAKING -> stringResource(R.string.leak_bypassed)
+    Canary.Result.UNKNOWN -> stringResource(R.string.leak_not_tested)
+}
+
+@Composable
+fun VpnScreen(
+    state: MainViewModel.UiState,
+    onRefresh: () -> Unit,
+    onToggleFilter: (Boolean) -> Unit,
+    onResume: () -> Unit,
+    onPause: () -> Unit,
+    onRemove: () -> Unit,
+    onCheck: () -> Unit,
+    onClearLog: () -> Unit,
+    onAllowOtherVPN: (Boolean) -> Unit
+) {
+    val p = palette
+    val subtitle = when {
+        state.paused -> stringResource(R.string.summary_paused)
+        state.revoked -> stringResource(
+            if (state.allowOtherVPN) R.string.summary_bypassed else R.string.summary_bypassed_off
+        )
+        state.running -> stringResource(R.string.vpn_sub_connected)
+        else -> stringResource(R.string.vpn_sub_off)
+    }
+    val tunnelValue = when {
+        state.paused -> stringResource(R.string.status_paused)
+        state.revoked -> stringResource(R.string.status_bypassed)
+        state.running -> stringResource(R.string.status_connected)
+        else -> stringResource(R.string.status_off)
+    }
+
+    ScreenScaffold(
+        symbol = Icons.Rounded.Lock,
+        title = stringResource(R.string.filter_title),
+        subtitle = subtitle,
+        onReload = onRefresh,
+        isBusy = false
+    ) {
+        if (state.revoked) {
+            CardGroup(
+                title = stringResource(R.string.section_bypassed),
+                footer = stringResource(
+                    if (state.allowOtherVPN) R.string.bypassed_footer else R.string.bypassed_footer_off
+                )
+            ) {
+                NoticeCard(
+                    symbol = Icons.Rounded.Warning,
+                    title = stringResource(R.string.warn_vpn_title),
+                    message = stringResource(
+                        if (state.allowOtherVPN) R.string.warn_vpn_body else R.string.warn_vpn_body_off
+                    )
+                )
+                Hairline()
+                GlassButton(
+                    text = stringResource(R.string.action_take_back),
+                    onClick = { onToggleFilter(true) },
+                    prominent = false
+                )
+            }
+        }
+
+        CardGroup(
+            title = stringResource(R.string.filter_title),
+            footer = stringResource(R.string.vpn_footer)
+        ) {
+            CardToggle(
+                symbol = Icons.Rounded.Lock,
+                title = stringResource(R.string.vpn_toggle_title),
+                subtitle = when {
+                    state.paused -> stringResource(R.string.vpn_toggle_sub_paused)
+                    state.running -> stringResource(R.string.vpn_toggle_sub_on)
+                    else -> stringResource(R.string.vpn_toggle_sub_off)
+                },
+                isOn = state.running,
+                onChange = onToggleFilter
+            )
+            Hairline()
+            StatusRow(
+                symbol = Icons.Rounded.Lock,
+                title = stringResource(R.string.line_tunnel),
+                value = tunnelValue,
+                isOn = state.running
+            )
+            StatusRow(
+                symbol = Icons.Rounded.Language,
+                title = stringResource(R.string.line_resolver),
+                value = stringResource(R.string.resolver_name),
+                isOn = state.running
+            )
+            StatusRow(
+                symbol = Icons.Rounded.Shield,
+                title = stringResource(R.string.line_leak),
+                value = canaryLabel(state.canary),
+                isOn = state.canary == Canary.Result.FILTERED
+            )
+            Hairline()
+            CardRow(
+                symbol = Icons.Rounded.Shield,
+                title = stringResource(R.string.action_run_leak),
+                showsChevron = false,
+                onClick = onCheck
+            )
+        }
+
+        CardGroup(
+            title = stringResource(R.string.section_tailnet),
+            footer = stringResource(R.string.tailnet_footer)
+        ) {
+            CardToggle(
+                symbol = Icons.Rounded.Language,
+                title = stringResource(R.string.allow_other_vpn_title),
+                subtitle = stringResource(
+                    if (state.allowOtherVPN) R.string.allow_other_vpn_sub_on
+                    else R.string.allow_other_vpn_sub_off
+                ),
+                isOn = state.allowOtherVPN,
+                onChange = onAllowOtherVPN
+            )
+            Hairline()
+            if (state.paused) {
+                StatusRow(
+                    symbol = Icons.Rounded.Pause,
+                    title = stringResource(R.string.warn_paused_title),
+                    value = stringResource(R.string.status_off),
+                    isOn = false
+                )
+                Hairline()
+                CardRow(
+                    symbol = Icons.Rounded.PlayArrow,
+                    title = stringResource(R.string.action_resume),
+                    showsChevron = false,
+                    onClick = onResume
+                )
+            } else {
+                val enabled = state.running || state.wanted
+                CardRow(
+                    symbol = Icons.Rounded.Pause,
+                    title = stringResource(R.string.action_pause_vpn),
+                    showsChevron = false,
+                    tint = if (enabled) p.accent else p.body.copy(alpha = 0.4f),
+                    onClick = if (enabled) onPause else null
+                )
+            }
+        }
+
+        if (state.events.isNotEmpty()) {
+            val format = remember { SimpleDateFormat("d MMM HH:mm", Locale.getDefault()) }
+            CardGroup(
+                title = stringResource(R.string.log_title),
+                footer = stringResource(R.string.tamper_footer)
+            ) {
+                state.events.take(5).forEach { event ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SymbolTile(Icons.Rounded.Warning, tint = p.orange)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(event.detail, color = p.ink, fontSize = 14.sp)
+                            Text(
+                                format.format(Date(event.at)),
+                                color = p.body,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+                Hairline()
+                GlassButton(
+                    text = stringResource(R.string.action_clear_log),
+                    onClick = onClearLog,
+                    prominent = false
+                )
+            }
+        }
+
+        if (state.running || state.wanted) {
+            CardGroup(
+                title = stringResource(R.string.section_this_vpn),
+                footer = stringResource(R.string.vpn_remove_footer)
+            ) {
+                CardRow(
+                    symbol = Icons.Rounded.Delete,
+                    title = stringResource(R.string.action_remove_vpn),
+                    tint = p.red,
+                    showsChevron = false,
+                    onClick = onRemove
+                )
+            }
+        }
+    }
+}
+
+// MARK: - Settings
+
+@Composable
+fun SettingsScreen(
+    state: MainViewModel.UiState,
+    onRefresh: () -> Unit,
+    onChangePin: () -> Unit,
+    onRemovePin: () -> Unit,
+    onSetPin: () -> Unit,
+    onRecoverySetup: () -> Unit,
+    onRecoveryShow: () -> Unit,
+    onRecoveryRemove: () -> Unit,
+    onAddSite: (String) -> Unit,
+    onRemoveSite: (String) -> Unit,
+    onAddKeyword: (String) -> Unit,
+    onRemoveKeyword: (String) -> Unit,
+    onRunSetup: () -> Unit
+) {
+    val p = palette
+
+    ScreenScaffold(
+        symbol = Icons.Rounded.Settings,
+        title = stringResource(R.string.settings_title),
+        subtitle = if (state.pinSet) {
+            stringResource(R.string.settings_sub_pin_on)
+        } else {
+            stringResource(R.string.settings_sub_pin_off)
+        },
+        onReload = onRefresh,
+        isBusy = false
+    ) {
+        CardGroup(
+            title = stringResource(R.string.pin_title),
+            footer = stringResource(R.string.settings_pin_footer)
+        ) {
+            if (state.pinSet) {
+                StatusRow(
+                    symbol = Icons.Rounded.Key,
+                    title = stringResource(R.string.pin_title),
+                    value = stringResource(R.string.status_on),
+                    isOn = true
+                )
+                Hairline()
+                CardRow(
+                    symbol = Icons.Rounded.Key,
+                    title = stringResource(R.string.pin_change),
+                    showsChevron = false,
+                    onClick = onChangePin
+                )
+                Hairline()
+                CardRow(
+                    symbol = Icons.Rounded.Key,
+                    title = stringResource(R.string.pin_turn_off),
+                    tint = p.red,
+                    showsChevron = false,
+                    onClick = onRemovePin
+                )
+            } else {
+                CardRow(
+                    symbol = Icons.Rounded.Key,
+                    title = stringResource(R.string.pin_set),
+                    showsChevron = false,
+                    onClick = onSetPin
+                )
+            }
+        }
+
+        CardGroup(
+            title = stringResource(R.string.recovery_title),
+            footer = stringResource(R.string.settings_recovery_footer)
+        ) {
+            if (state.recoverySet) {
+                CardRow(
+                    symbol = Icons.Rounded.Key,
+                    title = stringResource(R.string.recovery_show),
+                    showsChevron = false,
+                    onClick = onRecoveryShow
+                )
+                Hairline()
+                CardRow(
+                    symbol = Icons.Rounded.Key,
+                    title = stringResource(R.string.recovery_disable),
+                    tint = p.red,
+                    showsChevron = false,
+                    onClick = onRecoveryRemove
+                )
+            } else {
+                CardRow(
+                    symbol = Icons.Rounded.Key,
+                    title = stringResource(R.string.recovery_setup),
+                    showsChevron = false,
+                    onClick = onRecoverySetup
+                )
+            }
+        }
+
+        CardGroup(
+            title = stringResource(R.string.sites_title),
+            footer = stringResource(R.string.sites_footer)
+        ) {
+            if (state.sites.isEmpty()) {
+                Text(stringResource(R.string.sites_empty), color = p.body, fontSize = 13.sp)
+            }
+            state.sites.forEach { site ->
+                ListRow(
+                    symbol = Icons.Rounded.Language,
+                    text = site,
+                    removeLabel = stringResource(R.string.sites_remove, site),
+                    onRemove = { onRemoveSite(site) }
+                )
+            }
+            AddRow(
+                placeholder = stringResource(R.string.sites_placeholder),
+                addLabel = stringResource(R.string.sites_add),
+                keyboardType = KeyboardType.Uri,
+                onAdd = onAddSite
+            )
+        }
+
+        CardGroup(
+            title = stringResource(R.string.keywords_title),
+            footer = stringResource(R.string.keywords_footer)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    stringResource(R.string.keywords_built_in),
+                    color = p.ink,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    stringResource(R.string.browser_keywords_detail, Keywords.defaults.size),
+                    color = p.body,
+                    fontSize = 13.sp
+                )
+            }
+            if (state.keywords.isEmpty()) {
+                Text(stringResource(R.string.keywords_empty), color = p.body, fontSize = 13.sp)
+            }
+            state.keywords.forEach { keyword ->
+                ListRow(
+                    symbol = Icons.Rounded.Shield,
+                    text = keyword,
+                    removeLabel = stringResource(R.string.keywords_remove, keyword),
+                    onRemove = { onRemoveKeyword(keyword) }
+                )
+            }
+            AddRow(
+                placeholder = stringResource(R.string.keywords_placeholder),
+                addLabel = stringResource(R.string.keywords_add),
+                keyboardType = KeyboardType.Ascii,
+                onAdd = onAddKeyword
+            )
+        }
+
+        CardGroup(title = stringResource(R.string.onb_welcome_title)) {
+            CardRow(
+                symbol = Icons.Rounded.Shield,
+                title = stringResource(R.string.action_run_setup_again),
+                showsChevron = false,
+                onClick = onRunSetup
+            )
+        }
+    }
+}

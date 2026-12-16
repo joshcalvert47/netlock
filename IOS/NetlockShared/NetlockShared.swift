@@ -11,6 +11,10 @@ enum NetlockShared {
     /// Safari blocker App IDs.
     static let appGroupID = "group.com.joshc.Netlock"
 
+    /// The app's bundle identifier, so an extension can keep Netlock itself
+    /// open while it shields every other app.
+    static let appBundleID = "com.joshc.Netlock"
+
     static let defaults: UserDefaults = UserDefaults(suiteName: appGroupID) ?? .standard
 
     enum Key {
@@ -20,6 +24,304 @@ enum NetlockShared {
         static let essentialsOn = "netlock.essentialsOn"
         static let paused = "netlock.paused"
         static let keywords = "netlock.keywords"
+        static let otherVPNUntil = "netlock.otherVPNUntil"
+        static let allowOtherVPN = "netlock.allowOtherVPN"
+        static let dailyStats = "netlock.dailyStats"
+        static let limitRules = "netlock.limitRules"
+        static let scheduleOn = "netlock.scheduleOn"
+        static let scheduleStart = "netlock.scheduleStart"
+        static let scheduleEnd = "netlock.scheduleEnd"
+        static let scheduleSelection = "netlock.scheduleSelection"
+        static let bedtimeOn = "netlock.bedtimeOn"
+        static let bedtimeStart = "netlock.bedtimeStart"
+        static let bedtimeEnd = "netlock.bedtimeEnd"
+        static let dailyLimitMinutes = "netlock.dailyLimitMinutes"
+        static let pauseUntil = "netlock.pauseUntil"
+        static let limitReached = "netlock.limitReached"
+        static let limitReachedDay = "netlock.limitReachedDay"
+        static let dailyReachedDay = "netlock.dailyReachedDay"
+        static let widgetStatus = "netlock.widgetStatus"
+        static let widgetBlockedToday = "netlock.widgetBlockedToday"
+        static let widgetUpdatedAt = "netlock.widgetUpdatedAt"
+    }
+
+    // MARK: - App limits and schedule
+
+    /// One daily limit: the encoded `FamilyActivitySelection` to shield and the
+    /// minutes allowed each day. Stored as plain values so the device activity
+    /// monitor in the extension can read the same list without a decoder model.
+    struct LimitRuleData {
+        let id: String
+        let minutes: Int
+        let selection: Data
+    }
+
+    static var limitRules: [LimitRuleData] {
+        let raw = defaults.array(forKey: Key.limitRules) as? [[String: Any]] ?? []
+        return raw.compactMap { entry in
+            guard let id = entry["id"] as? String,
+                  let minutes = entry["minutes"] as? Int,
+                  let selection = entry["selection"] as? Data
+            else { return nil }
+            return LimitRuleData(id: id, minutes: minutes, selection: selection)
+        }
+    }
+
+    static func setLimitRules(_ rules: [LimitRuleData]) {
+        let raw: [[String: Any]] = rules.map {
+            ["id": $0.id, "minutes": $0.minutes, "selection": $0.selection]
+        }
+        defaults.set(raw, forKey: Key.limitRules)
+    }
+
+    static var scheduleOn: Bool {
+        defaults.bool(forKey: Key.scheduleOn)
+    }
+
+    static func setScheduleOn(_ on: Bool) {
+        defaults.set(on, forKey: Key.scheduleOn)
+    }
+
+    /// Minutes from midnight, 0 to 1439. Default 21:00 to 07:00.
+    static var scheduleStart: Int {
+        defaults.object(forKey: Key.scheduleStart) as? Int ?? 21 * 60
+    }
+
+    static var scheduleEnd: Int {
+        defaults.object(forKey: Key.scheduleEnd) as? Int ?? 7 * 60
+    }
+
+    static func setScheduleWindow(start: Int, end: Int) {
+        defaults.set(min(max(start, 0), 1439), forKey: Key.scheduleStart)
+        defaults.set(min(max(end, 0), 1439), forKey: Key.scheduleEnd)
+    }
+
+    static var scheduleSelection: Data? {
+        defaults.data(forKey: Key.scheduleSelection)
+    }
+
+    static func setScheduleSelection(_ data: Data?) {
+        defaults.set(data, forKey: Key.scheduleSelection)
+    }
+
+    // MARK: - Bedtime, daily limit and pause
+
+    static var bedtimeOn: Bool {
+        defaults.bool(forKey: Key.bedtimeOn)
+    }
+
+    static func setBedtimeOn(_ on: Bool) {
+        defaults.set(on, forKey: Key.bedtimeOn)
+    }
+
+    /// Minutes from midnight, 0 to 1439. Default 21:00 to 07:00.
+    static var bedtimeStart: Int {
+        defaults.object(forKey: Key.bedtimeStart) as? Int ?? 21 * 60
+    }
+
+    static var bedtimeEnd: Int {
+        defaults.object(forKey: Key.bedtimeEnd) as? Int ?? 7 * 60
+    }
+
+    static func setBedtimeWindow(start: Int, end: Int) {
+        defaults.set(min(max(start, 0), 1439), forKey: Key.bedtimeStart)
+        defaults.set(min(max(end, 0), 1439), forKey: Key.bedtimeEnd)
+    }
+
+    /// Minutes a day for the whole device, or 0 when off.
+    static var dailyLimitMinutes: Int {
+        defaults.integer(forKey: Key.dailyLimitMinutes)
+    }
+
+    static func setDailyLimitMinutes(_ minutes: Int) {
+        defaults.set(min(max(minutes, 0), 24 * 60), forKey: Key.dailyLimitMinutes)
+    }
+
+    /// While this time is in the future, the Screen Time restrictions are
+    /// paused. A date far in the future means "until the parent resumes".
+    static var pauseUntil: Date? {
+        defaults.object(forKey: Key.pauseUntil) as? Date
+    }
+
+    static var isPauseActive: Bool {
+        guard let until = pauseUntil else { return false }
+        return until > Date()
+    }
+
+    static func setPause(until: Date?) {
+        if let until {
+            defaults.set(until, forKey: Key.pauseUntil)
+        } else {
+            defaults.removeObject(forKey: Key.pauseUntil)
+        }
+    }
+
+    /// Day key used by the extensions, matching the daily stats.
+    static func dayKey(for date: Date = .now) -> String {
+        dayFormatter.string(from: date)
+    }
+
+    /// Rules whose daily limit was reached today. Kept so a pause can put the
+    /// shields back without waiting for the threshold to fire again.
+    static var limitReachedIDs: Set<String> {
+        guard defaults.string(forKey: Key.limitReachedDay) == dayKey() else { return [] }
+        return Set(defaults.stringArray(forKey: Key.limitReached) ?? [])
+    }
+
+    static func markLimitReached(_ id: String) {
+        var ids = limitReachedIDs
+        ids.insert(id)
+        defaults.set(Array(ids), forKey: Key.limitReached)
+        defaults.set(dayKey(), forKey: Key.limitReachedDay)
+    }
+
+    static func clearLimitReached() {
+        defaults.removeObject(forKey: Key.limitReached)
+        defaults.set(dayKey(), forKey: Key.limitReachedDay)
+    }
+
+    static var isDailyReachedToday: Bool {
+        defaults.string(forKey: Key.dailyReachedDay) == dayKey()
+    }
+
+    static func markDailyReached() {
+        defaults.set(dayKey(), forKey: Key.dailyReachedDay)
+    }
+
+    static func clearDailyReached() {
+        defaults.removeObject(forKey: Key.dailyReachedDay)
+    }
+
+    // MARK: - Daily traffic stats
+
+    struct DailyStat: Identifiable {
+        let day: String
+        let queries: Int
+        let blocked: Int
+
+        var id: String { day }
+
+        /// The day shown under a bar in the report: "Mon", "Tue", ...
+        var label: String {
+            let inFormat = DateFormatter()
+            inFormat.locale = Locale(identifier: "en_US_POSIX")
+            inFormat.dateFormat = "yyyy-MM-dd"
+            guard let date = inFormat.date(from: day) else { return day }
+            let outFormat = DateFormatter()
+            outFormat.dateFormat = "EEE"
+            return outFormat.string(from: date)
+        }
+    }
+
+    static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    /// Reads the stored blob as plain values, so a cast difference between
+    /// UserDefaults and Swift dictionaries cannot drop the counts.
+    private static func storedTraffic() -> [String: [String: Int]] {
+        let raw = defaults.dictionary(forKey: Key.dailyStats) ?? [:]
+        var all: [String: [String: Int]] = [:]
+        for (key, value) in raw {
+            guard let entry = value as? [String: Any] else { continue }
+            all[key] = [
+                "q": (entry["q"] as? Int) ?? (entry["q"] as? NSNumber)?.intValue ?? 0,
+                "b": (entry["b"] as? Int) ?? (entry["b"] as? NSNumber)?.intValue ?? 0,
+            ]
+        }
+        return all
+    }
+
+    /// Adds lookups the filter answered. Called by the VPN extension; keeps the
+    /// last ten days and drops older days.
+    static func addTraffic(queries: Int, blocked: Int, on date: Date = .now) {
+        guard queries > 0 || blocked > 0 else { return }
+        let key = dayFormatter.string(from: date)
+        var all = storedTraffic()
+        var entry = all[key] ?? [:]
+        entry["q"] = (entry["q"] ?? 0) + queries
+        entry["b"] = (entry["b"] ?? 0) + blocked
+        all[key] = entry
+
+        let cutoff = dayFormatter.string(from: Date().addingTimeInterval(-10 * 86_400))
+        all = all.filter { $0.key >= cutoff }
+        defaults.set(all, forKey: Key.dailyStats)
+    }
+
+    /// The last `days` days, oldest first, with zero days filled in.
+    static func weeklyStats(days: Int = 7, now: Date = .now) -> [DailyStat] {
+        let all = storedTraffic()
+        var result: [DailyStat] = []
+        let calendar = Calendar(identifier: .gregorian)
+        for offset in stride(from: days - 1, through: 0, by: -1) {
+            let date = calendar.date(byAdding: .day, value: -offset, to: now) ?? now
+            let key = dayFormatter.string(from: date)
+            let entry = all[key] ?? [:]
+            result.append(
+                DailyStat(day: key, queries: entry["q"] ?? 0, blocked: entry["b"] ?? 0)
+            )
+        }
+        return result
+    }
+
+    static var blockedToday: Int {
+        weeklyStats().last?.blocked ?? 0
+    }
+
+    // MARK: - Home screen widget
+
+    /// What the widget shows. The app writes it on every refresh; the widget
+    /// reads it from the App Group.
+    static var widgetStatus: String {
+        defaults.string(forKey: Key.widgetStatus) ?? "Not set up"
+    }
+
+    static var widgetBlockedToday: Int {
+        defaults.integer(forKey: Key.widgetBlockedToday)
+    }
+
+    static var widgetUpdatedAt: Date? {
+        defaults.object(forKey: Key.widgetUpdatedAt) as? Date
+    }
+
+    static func setWidgetState(status: String, blockedToday: Int) {
+        defaults.set(status, forKey: Key.widgetStatus)
+        defaults.set(blockedToday, forKey: Key.widgetBlockedToday)
+        defaults.set(Date(), forKey: Key.widgetUpdatedAt)
+    }
+
+    // MARK: - Other VPN
+
+    /// Off unless a parent turns it on. When off, Netlock takes the VPN slot
+    /// back as soon as it can instead of letting another VPN run for an hour.
+    static var allowOtherVPN: Bool {
+        defaults.bool(forKey: Key.allowOtherVPN)
+    }
+
+    static func setAllowOtherVPN(_ on: Bool) {
+        defaults.set(on, forKey: Key.allowOtherVPN)
+    }
+
+    /// Another VPN took the one VPN slot. It can run until this time (one hour
+    /// after it started); then Netlock reconnects its own tunnel.
+    static var otherVPNUntil: Date? {
+        defaults.object(forKey: Key.otherVPNUntil) as? Date
+    }
+
+    /// Starts the one-hour window if it is not running already.
+    @discardableResult
+    static func beginOtherVPNWindow() -> Date {
+        if let until = otherVPNUntil, until > Date() { return until }
+        let until = Date().addingTimeInterval(3600)
+        defaults.set(until, forKey: Key.otherVPNUntil)
+        return until
+    }
+
+    static func clearOtherVPNWindow() {
+        defaults.removeObject(forKey: Key.otherVPNUntil)
     }
 
     // MARK: - Pause

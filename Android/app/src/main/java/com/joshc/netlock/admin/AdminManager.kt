@@ -5,6 +5,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.provider.Settings
+import com.joshc.netlock.data.AppRules
 import org.json.JSONArray
 
 /**
@@ -19,11 +21,24 @@ object AdminManager {
     data class ManagedApp(val packageName: String, val label: String)
 
     private const val KEY_LOCKED = "adminLockedApps"
+    private const val KEY_SELECTED = "adminSelectedApps"
+    private const val KEY_APPS_LOCKED = "adminAppsLocked"
     private const val KEY_UNINSTALL = "adminUninstallBlocked"
     private const val KEY_ALWAYS_ON = "adminAlwaysOn"
 
     private var context: Context? = null
     private var prefs: SharedPreferences? = null
+
+    /** A short pass for the Settings screens Netlock itself opens after the PIN. */
+    @Volatile
+    private var settingsGraceUntil = 0L
+
+    fun allowSystemSettings() {
+        settingsGraceUntil = System.currentTimeMillis() + 120_000L
+    }
+
+    fun isSystemSettingsAllowed(): Boolean =
+        System.currentTimeMillis() < settingsGraceUntil
 
     fun init(context: Context) {
         this.context = context.applicationContext
@@ -41,6 +56,71 @@ object AdminManager {
             }
         }
 
+    /** True when Netlock is active as a normal Device Admin. */
+    val isAdminActive: Boolean
+        get() {
+            val deviceManager = manager() ?: return false
+            val component = admin() ?: return false
+            return try {
+                deviceManager.isAdminActive(component)
+            } catch (error: Exception) {
+                false
+            }
+        }
+
+    /** True when the accessibility service is switched on in system settings. */
+    fun isAppLockServiceOn(): Boolean {
+        val app = context ?: return false
+        val enabled = try {
+            Settings.Secure.getString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+        } catch (error: Exception) {
+            null
+        } ?: return false
+        val component = ComponentName(app, AppLockService::class.java)
+        return enabled.split(':').any { ComponentName.unflattenFromString(it.trim()) == component }
+    }
+
+    /** True when apps can be locked: as Device Owner, or through the service. */
+    fun canLockApps(): Boolean = isOwner || isAppLockServiceOn()
+
+    /** True when the service should send the phone home for this app. */
+    fun shouldBlock(packageName: String): Boolean {
+        val app = context ?: return false
+        if (packageName == app.packageName) return false
+        // Device Owner suspends the picked apps instead of bouncing them.
+        if (!isOwner && appsLocked() && packageName in selectedApps()) return true
+        return AppRules.blocked(app, packageName)
+    }
+
+    /** Turns off Device Admin. The app asks for the PIN before it calls this. */
+    fun deactivateAdmin() {
+        val deviceManager = manager() ?: return
+        val component = admin() ?: return
+        try {
+            deviceManager.removeActiveAdmin(component)
+        } catch (error: Exception) {
+            // Device Owner or an already inactive admin.
+        }
+        // Without Device Owner or Device Admin, uninstall protection is gone.
+        if (!isOwner) {
+            prefs?.edit()?.putBoolean(KEY_UNINSTALL, false)?.apply()
+        }
+    }
+
+    fun adminActivationIntent(): Intent? {
+        val app = context ?: return null
+        val component = admin() ?: return null
+        return Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+            .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, component)
+            .putExtra(
+                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                app.getString(com.joshc.netlock.R.string.admin_explanation)
+            )
+    }
+
+    fun accessibilitySettingsIntent(): Intent =
+        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+
     /** The admin component, or null when the app is not the owner. */
     private fun admin(): ComponentName? {
         val app = context ?: return null
@@ -52,14 +132,35 @@ object AdminManager {
         return app.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
     }
 
+    /** The apps the parent picked. */
+    fun selectedApps(): List<String> = readList(KEY_SELECTED)
+
+    /** Apps currently suspended by the system. */
+    fun lockedApps(): List<String> = readList(KEY_LOCKED)
+
+    fun appsLocked(): Boolean = prefs?.getBoolean(KEY_APPS_LOCKED, false) ?: false
+
+    /** Changes which apps are picked and applies it when locking is on. */
+    fun setSelectedApps(packages: List<String>) {
+        save(KEY_SELECTED, JSONArray(packages).toString())
+        syncLock()
+    }
+
+    /** Turns the lock on or off, suspending or releasing the picked apps. */
+    fun setAppsLocked(enabled: Boolean) {
+        prefs?.edit()?.putBoolean(KEY_APPS_LOCKED, enabled)?.apply()
+        syncLock()
+    }
+
     /**
-     * Suspends the apps in [packages] and lifts the suspension on any app that
-     * was suspended before and is no longer on the list.
+     * Suspends the picked apps while locking is on, and lifts the suspension on
+     * any app that is no longer meant to be locked.
      */
-    fun lockApps(packages: List<String>) {
+    private fun syncLock() {
+        val active = if (appsLocked()) selectedApps() else emptyList()
         val previous = lockedApps()
-        val added = packages.filter { it !in previous }
-        val removed = previous.filter { it !in packages }
+        val added = active.filter { it !in previous }
+        val removed = previous.filter { it !in active }
         val owner = isOwner
         val deviceManager = manager()
         val component = admin()
@@ -78,11 +179,11 @@ object AdminManager {
             }
         }
 
-        save(KEY_LOCKED, JSONArray(packages).toString())
+        save(KEY_LOCKED, JSONArray(active).toString())
     }
 
-    fun lockedApps(): List<String> {
-        val raw = prefs?.getString(KEY_LOCKED, null) ?: return emptyList()
+    private fun readList(key: String): List<String> {
+        val raw = prefs?.getString(key, null) ?: return emptyList()
         return try {
             val array = JSONArray(raw)
             buildList {
@@ -95,7 +196,12 @@ object AdminManager {
         }
     }
 
-    /** Blocks the uninstall button for Netlock itself. */
+    /**
+     * Blocks the uninstall of Netlock itself. As Device Owner the system
+     * refuses the uninstall. As Device Admin the uninstall is refused until
+     * the admin is turned off, and that needs the PIN through the app lock
+     * service, which closes the system screen.
+     */
     fun setUninstallBlocked(blocked: Boolean) {
         val deviceManager = manager()
         val component = admin()
@@ -110,7 +216,11 @@ object AdminManager {
         prefs?.edit()?.putBoolean(KEY_UNINSTALL, blocked)?.apply()
     }
 
-    fun isUninstallBlocked(): Boolean = prefs?.getBoolean(KEY_UNINSTALL, false) ?: false
+    fun isUninstallBlocked(): Boolean {
+        val wanted = prefs?.getBoolean(KEY_UNINSTALL, false) ?: false
+        if (!wanted) return false
+        return isOwner || isAdminActive
+    }
 
     /**
      * Makes Netlock the always-on VPN. Lockdown is left off on purpose: the
@@ -140,7 +250,7 @@ object AdminManager {
     /** Locks the screen. Needs the force-lock policy, which the app declares. */
     fun lockPhoneNow() {
         val deviceManager = manager()
-        if (!isOwner || deviceManager == null) return
+        if ((!isOwner && !isAdminActive) || deviceManager == null) return
         try {
             deviceManager.lockNow()
         } catch (error: Exception) {

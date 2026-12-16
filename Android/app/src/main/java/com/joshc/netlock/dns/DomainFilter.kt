@@ -13,9 +13,20 @@ import com.joshc.netlock.data.Keywords
  */
 class DomainFilter internal constructor(
     private val base: Set<String>,
-    private val allowed: Set<String>
+    private val allowed: Set<String>,
+    private val bypass: Set<String> = emptySet()
 ) {
-    fun blocks(host: String, extra: List<String>, keywords: List<String> = emptyList()): Boolean {
+    /**
+     * The extra sites and the keywords are always applied. The bundled adult
+     * list is applied only while [adult] is true, so the VPN's URL blocker keeps
+     * working when the adult layer is switched off.
+     */
+    fun blocks(
+        host: String,
+        extra: List<String>,
+        keywords: List<String> = emptyList(),
+        adult: Boolean = true
+    ): Boolean {
         var name = host.lowercase().removeSuffix(".")
         if (name.isEmpty()) return false
 
@@ -27,7 +38,9 @@ class DomainFilter internal constructor(
             // An allowed name wins over a blocked parent: the tunnel's own
             // resolver shares a domain with a public DoH endpoint on the list.
             if (allowed.contains(name)) return false
-            if (base.contains(name) || extra.contains(name)) return true
+            if (bypass.contains(name)) return true
+            if (extra.contains(name)) return true
+            if (adult && base.contains(name)) return true
 
             val dot = name.indexOf('.')
             if (dot < 0) return false
@@ -93,10 +106,10 @@ class DomainFilter internal constructor(
                     }
                 }
             }
-            base.addAll(bypass)
             return DomainFilter(
                 base = base,
-                allowed = allowed.map { it.lowercase() }.toSet()
+                allowed = allowed.map { it.lowercase() }.toSet(),
+                bypass = bypass
             )
         }
     }

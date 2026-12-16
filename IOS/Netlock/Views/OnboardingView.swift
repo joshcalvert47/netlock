@@ -65,7 +65,7 @@ struct OnboardingView: View {
             case .adult:
                 "Blocks adult websites in Safari and in browsers inside other apps. Keyword and search filtering are on by default."
             case .dns:
-                "Netlock runs the VPN connection itself and filters DNS inside it, so every app is covered — and another VPN can't take its place."
+                "Netlock runs the VPN connection itself and filters DNS inside it, so every app is covered. You can allow another VPN to run for up to 1 hour in the VPN tab; then Netlock reconnects."
             case .apps:
                 "Selected apps can't be opened while protection is on. This step is optional."
             case .pin:
@@ -545,7 +545,7 @@ struct OnboardingView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Netlock becomes the VPN")
                             .font(.subheadline.weight(.semibold))
-                        Text("Every app's DNS goes through it, so blocked sites fail everywhere. iOS runs one VPN at a time; the VPN tab can pause filtering when you need a tailnet.")
+                        Text("Every app's DNS goes through it, so blocked sites fail everywhere. You can allow another VPN to run for 1 hour in the VPN tab; then Netlock reconnects.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

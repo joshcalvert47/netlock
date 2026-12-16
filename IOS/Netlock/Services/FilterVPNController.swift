@@ -110,6 +110,14 @@ final class FilterVPNController {
         cached = manager
     }
 
+    /// Takes the on-demand rule off while another VPN is allowed to run, so iOS
+    /// does not pull the filter tunnel back before the hour is over.
+    func suspendOnDemand() async {
+        guard let manager = try? await load(), manager.isOnDemandEnabled else { return }
+        manager.isOnDemandEnabled = false
+        try? await save(manager)
+    }
+
     /// Puts the on-demand rule back if anything turned it off. The rule is what
     /// brings the tunnel back after a reboot or a network change, and it is the
     /// one part of the configuration an app can restore on its own.

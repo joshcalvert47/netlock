@@ -97,35 +97,20 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     ) {
         proxy?.stop()
         proxy = nil
-        // A pause is deliberate: the parent gave the VPN slot away, so the lock
-        // must not come on. Anything else — another VPN, a removed
-        // configuration — arms it here, because iOS stops this tunnel with
-        // Netlock suspended and the app cannot react in time.
+        // Another VPN can take the slot. When Allow other VPNs is on, it may
+        // run for one hour and then the app reconnects the filter. When off,
+        // the app reconnects at once. A deliberate pause is different: nothing
+        // is scheduled.
         if !NetlockShared.isPaused {
-            armLockdown()
-            // Through the App Group, so the app can show when filtering stopped
-            // and why, even if that was hours ago with the app closed.
-            NetlockShared.markLockdownArmed(reason: Self.describe(reason))
-        }
-        completionHandler()
-    }
-
-    // MARK: - Dead-man switch
-
-    /// Shields every app except Netlock and the essentials a parent chose to keep
-    /// available. Netlock stays exempt so the parent can open it and enter the PIN.
-    private func armLockdown() {
-        guard let netlock = Application(bundleIdentifier: "com.joshc.Netlock").token else {
-            return
-        }
-        var exempt: Set<ApplicationToken> = [netlock]
-        for bundleID in NetlockShared.exemptBundleIDs {
-            if let token = Application(bundleIdentifier: bundleID).token {
-                exempt.insert(token)
+            if NetlockShared.allowOtherVPN {
+                NetlockShared.beginOtherVPNWindow()
+                NetlockShared.log("takeover", "Filter VPN stopped. Another VPN can run for 1 hour.")
+            } else {
+                NetlockShared.clearOtherVPNWindow()
+                NetlockShared.log("takeover", "Filter VPN stopped. Another VPN took over.")
             }
         }
-        lockdown.shield.applicationCategories = .all(except: exempt)
-        lockdown.shield.applications = nil
+        completionHandler()
     }
 
     private func clearLockdown() {

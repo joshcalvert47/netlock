@@ -7,16 +7,15 @@ import org.junit.Test
 class PinStoreTest {
 
     @Test
-    fun acceptsFourToEightDigits() {
-        assertTrue(PinStore.valid("1234"))
-        assertTrue(PinStore.valid("12345678"))
+    fun acceptsSixDigits() {
+        assertTrue(PinStore.valid("123456"))
     }
 
     @Test
     fun rejectsShortLongAndNonDigitPins() {
-        assertFalse(PinStore.valid("123"))
-        assertFalse(PinStore.valid("123456789"))
-        assertFalse(PinStore.valid("12a4"))
+        assertFalse(PinStore.valid("1234"))
+        assertFalse(PinStore.valid("12345678"))
+        assertFalse(PinStore.valid("12a456"))
         assertFalse(PinStore.valid(""))
     }
 }

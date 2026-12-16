@@ -14,6 +14,11 @@ object Prefs {
     const val KEY_PAUSED = "paused"
     const val KEY_REVOKED = "revoked"
     const val KEY_SCHEDULED = "scheduledPause"
+    const val KEY_ONBOARDING_DONE = "didCompleteOnboarding"
+    const val KEY_ADULT_FILTER = "adultFilterOn"
+    const val KEY_RECONNECT_AT = "reconnectAt"
+    const val KEY_ALLOW_OTHER_VPN = "allowOtherVPN"
+    const val KEY_SAFE_SEARCH = "safeSearch"
 
     private lateinit var prefs: SharedPreferences
 
@@ -37,4 +42,29 @@ object Prefs {
     var scheduled: Boolean
         get() = prefs.getBoolean(KEY_SCHEDULED, false)
         set(value) = prefs.edit().putBoolean(KEY_SCHEDULED, value).apply()
+
+    /** When Netlock will try to reconnect after another VPN took the slot. */
+    var reconnectAt: Long
+        get() = prefs.getLong(KEY_RECONNECT_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_RECONNECT_AT, value).apply()
+
+    /** Off by default. When on, another VPN may run for 1 hour before Netlock reconnects. */
+    var allowOtherVPN: Boolean
+        get() = prefs.getBoolean(KEY_ALLOW_OTHER_VPN, false)
+        set(value) = prefs.edit().putBoolean(KEY_ALLOW_OTHER_VPN, value).apply()
+
+    /** True when the bundled adult blocklist is applied by the filter VPN. */
+    var adultFilter: Boolean
+        get() = prefs.getBoolean(KEY_ADULT_FILTER, true)
+        set(value) = prefs.edit().putBoolean(KEY_ADULT_FILTER, value).apply()
+
+    /** True when Google, Bing, YouTube and DuckDuckGo are forced to safe search. */
+    var safeSearch: Boolean
+        get() = prefs.getBoolean(KEY_SAFE_SEARCH, true)
+        set(value) = prefs.edit().putBoolean(KEY_SAFE_SEARCH, value).apply()
+
+    /** True once the setup wizard has been finished, so it opens only once. */
+    var onboardingDone: Boolean
+        get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+        set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, value).apply()
 }

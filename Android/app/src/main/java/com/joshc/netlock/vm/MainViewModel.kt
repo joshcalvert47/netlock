@@ -6,12 +6,14 @@ import androidx.lifecycle.viewModelScope
 import com.joshc.netlock.R
 import com.joshc.netlock.admin.AdminManager
 import com.joshc.netlock.canary.Canary
+import com.joshc.netlock.data.AppRules
 import com.joshc.netlock.data.EventLog
 import com.joshc.netlock.data.Keywords
 import com.joshc.netlock.data.PinStore
 import com.joshc.netlock.data.Prefs
 import com.joshc.netlock.data.Schedule
 import com.joshc.netlock.data.Sites
+import com.joshc.netlock.data.Stats
 import com.joshc.netlock.data.Totp
 import com.joshc.netlock.vpn.FilterState
 import com.joshc.netlock.vpn.FilterVpnService
@@ -24,7 +26,7 @@ import kotlinx.coroutines.withContext
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
-    enum class PinMode { VERIFY, CREATE, RECOVER }
+    enum class PinMode { VERIFY, CREATE, CONFIRM, RECOVER }
 
     /** What runs when the PIN is accepted. */
     sealed interface After {
@@ -32,8 +34,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         data object Pause : After
         data object RemovePin : After
         data object ChangePin : After
+        data object UnlockApps : After
+        data class UninstallBlocked(val blocked: Boolean) : After
+        data class ToggleApp(val packageName: String) : After
         data class RemoveSite(val site: String) : After
         data class RemoveKeyword(val keyword: String) : After
+        data class AdultFilter(val enabled: Boolean) : After
+        data class SafeSearch(val enabled: Boolean) : After
+        data object AdminOff : After
+        data object OpenAccessibility : After
+        data class SetLimit(val packageName: String, val minutes: Int?) : After
+        data class SetScheduleEnabled(val enabled: Boolean) : After
+        data class SetScheduleTime(val start: Int, val end: Int) : After
+        data class SetScheduleApps(val apps: Set<String>) : After
     }
 
     data class PinDialog(
@@ -64,11 +77,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val scheduleOn: Boolean = false,
         val scheduleStart: Int = 21 * 60,
         val scheduleEnd: Int = 7 * 60,
+        val weekly: List<Stats.Day> = emptyList(),
+        val topHosts: List<Stats.HostCount> = emptyList(),
+        val lastWeekBlocked: Long = 0,
+        val topApps: List<AppRules.UsedApp> = emptyList(),
         val owner: Boolean = false,
         val managedApps: List<AdminManager.ManagedApp> = emptyList(),
-        val lockedApps: List<String> = emptyList(),
+        val selectedApps: List<String> = emptyList(),
+        val appsLocked: Boolean = false,
         val uninstallBlocked: Boolean = false,
-        val alwaysOn: Boolean = false
+        val alwaysOn: Boolean = false,
+        val onboardingDone: Boolean = false,
+        val adultFilter: Boolean = true,
+        val safeSearch: Boolean = true,
+        val allowOtherVPN: Boolean = false,
+        val adminActive: Boolean = false,
+        val appLockService: Boolean = false,
+        val appLimits: Map<String, Int> = emptyMap(),
+        val usageAccess: Boolean = false,
+        val appScheduleOn: Boolean = false,
+        val appScheduleStart: Int = 21 * 60,
+        val appScheduleEnd: Int = 7 * 60,
+        val appScheduleApps: Set<String> = emptySet()
     )
 
     private val _state = MutableStateFlow(
@@ -78,10 +108,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             recoverySet = PinStore.hasRecovery,
             scheduleOn = Schedule.enabled,
             scheduleStart = Schedule.startMinute,
-            scheduleEnd = Schedule.endMinute
+            scheduleEnd = Schedule.endMinute,
+            onboardingDone = Prefs.onboardingDone,
+            adultFilter = Prefs.adultFilter,
+            safeSearch = Prefs.safeSearch,
+            allowOtherVPN = Prefs.allowOtherVPN
         )
     )
     val state: StateFlow<UiState> = _state
+
+    /** The first PIN entry while a new PIN waits for its confirmation. */
+    private var pendingPin: String? = null
 
     init {
         viewModelScope.launch {
@@ -108,6 +145,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             EventLog.flow.collect { events -> _state.update { it.copy(events = events) } }
         }
+        viewModelScope.launch {
+            Stats.flow.collect { weekly -> _state.update { it.copy(weekly = weekly) } }
+        }
         refreshFlags()
         refreshManaged()
     }
@@ -122,9 +162,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // MARK: - Filter
 
     fun startService() {
+        // The service clears the revoked flag when the filter really starts.
         FilterVpnService.start(getApplication())
-        FilterState.setRevoked(false)
-        Prefs.revoked = false
         refreshFlags()
     }
 
@@ -157,6 +196,65 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Prefs.wanted = true
         Prefs.scheduled = false
         refreshFlags()
+    }
+
+    /**
+     * Off by default. On: another VPN may run for 1 hour before Netlock
+     * reconnects. Off: Netlock reconnects as soon as the slot is taken.
+     */
+    fun setAllowOtherVPN(enabled: Boolean) {
+        Prefs.allowOtherVPN = enabled
+        EventLog.log(
+            "filter",
+            if (enabled) "Other VPNs allowed for 1 hour" else "Other VPNs not allowed"
+        )
+        if (!enabled && Prefs.wanted && !Prefs.paused && !_state.value.running) {
+            // Take the slot back now instead of waiting out the hour.
+            FilterVpnService.start(getApplication())
+        }
+        _state.update { it.copy(allowOtherVPN = enabled) }
+    }
+
+    // MARK: - Adult content
+
+    /** The bundled adult list is applied by the VPN. A PIN guards switching it off. */
+    fun setAdultFilter(enabled: Boolean) {
+        if (!enabled && _state.value.pinSet) {
+            requirePin(After.AdultFilter(false), text(R.string.pin_adult_off_title)) {
+                setAdultFilterNow(false)
+            }
+            return
+        }
+        setAdultFilterNow(enabled)
+    }
+
+    private fun setAdultFilterNow(enabled: Boolean) {
+        Prefs.adultFilter = enabled
+        EventLog.log(
+            "filter",
+            if (enabled) "Adult content filter on" else "Adult content filter off"
+        )
+        _state.update { it.copy(adultFilter = enabled) }
+    }
+
+    /** Safe search can be turned off with the PIN when one is set. */
+    fun setSafeSearch(enabled: Boolean) {
+        if (!enabled && _state.value.pinSet) {
+            requirePin(After.SafeSearch(false), text(R.string.pin_safe_search_title)) {
+                setSafeSearchNow(false)
+            }
+            return
+        }
+        setSafeSearchNow(enabled)
+    }
+
+    private fun setSafeSearchNow(enabled: Boolean) {
+        Prefs.safeSearch = enabled
+        EventLog.log(
+            "filter",
+            if (enabled) "Safe search on" else "Safe search off"
+        )
+        _state.update { it.copy(safeSearch = enabled) }
     }
 
     // MARK: - Sites
@@ -225,39 +323,234 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(scheduleEnd = Schedule.endMinute) }
     }
 
+    // MARK: - App limits and schedule
+
+    fun openUsageAccess() {
+        AdminManager.allowSystemSettings()
+        try {
+            getApplication<Application>().startActivity(
+                AppRules.usageAccessIntent()
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (error: Exception) {
+            _state.update { it.copy(message = text(R.string.admin_open_error)) }
+        }
+    }
+
+    /** Changing or removing a limit needs the PIN when one is set. */
+    fun setAppLimit(packageName: String, minutes: Int?) {
+        if (_state.value.pinSet) {
+            requirePin(After.SetLimit(packageName, minutes), text(R.string.pin_limits_title)) {
+                setAppLimitNow(packageName, minutes)
+            }
+        } else {
+            setAppLimitNow(packageName, minutes)
+        }
+    }
+
+    private fun setAppLimitNow(packageName: String, minutes: Int?) {
+        AppRules.setLimit(packageName, minutes)
+        EventLog.log(
+            "limits",
+            if (minutes == null) "Removed limit for $packageName" else "Limit $packageName to $minutes min a day"
+        )
+        _state.update { it.copy(appLimits = AppRules.limits()) }
+    }
+
+    fun setAppScheduleEnabled(enabled: Boolean) {
+        if (enabled) {
+            setScheduleEnabledNow(true)
+        } else if (_state.value.pinSet) {
+            requirePin(After.SetScheduleEnabled(false), text(R.string.pin_schedule_title)) {
+                setScheduleEnabledNow(false)
+            }
+        } else {
+            setScheduleEnabledNow(false)
+        }
+    }
+
+    private fun setScheduleEnabledNow(enabled: Boolean) {
+        AppRules.scheduleEnabled = enabled
+        EventLog.log(
+            "schedule",
+            if (enabled) {
+                "App schedule on ${Schedule.label(AppRules.scheduleStart)} to ${Schedule.label(AppRules.scheduleEnd)}"
+            } else {
+                "App schedule off"
+            }
+        )
+        _state.update { it.copy(appScheduleOn = enabled) }
+    }
+
+    fun setScheduleTime(start: Int, end: Int) {
+        val run = { setScheduleTimeNow(start, end) }
+        if (_state.value.pinSet) {
+            requirePin(After.SetScheduleTime(start, end), text(R.string.pin_schedule_title)) { run() }
+        } else {
+            run()
+        }
+    }
+
+    private fun setScheduleTimeNow(start: Int, end: Int) {
+        AppRules.scheduleStart = start
+        AppRules.scheduleEnd = end
+        _state.update {
+            it.copy(appScheduleStart = AppRules.scheduleStart, appScheduleEnd = AppRules.scheduleEnd)
+        }
+    }
+
+    fun setScheduleApps(apps: Set<String>) {
+        if (_state.value.pinSet) {
+            requirePin(After.SetScheduleApps(apps), text(R.string.pin_schedule_title)) {
+                setScheduleAppsNow(apps)
+            }
+        } else {
+            setScheduleAppsNow(apps)
+        }
+    }
+
+    private fun setScheduleAppsNow(apps: Set<String>) {
+        AppRules.setScheduleApps(apps)
+        _state.update { it.copy(appScheduleApps = apps) }
+    }
+
     // MARK: - Managed mode
 
     fun refreshManaged() {
-        if (!AdminManager.isOwner) {
-            _state.update { it.copy(owner = false) }
-            return
-        }
         _state.update {
             it.copy(
-                owner = true,
+                owner = AdminManager.isOwner,
+                adminActive = AdminManager.isAdminActive,
+                appLockService = AdminManager.isAppLockServiceOn(),
                 managedApps = AdminManager.launchableApps(),
-                lockedApps = AdminManager.lockedApps(),
+                selectedApps = AdminManager.selectedApps(),
+                appsLocked = AdminManager.appsLocked(),
                 uninstallBlocked = AdminManager.isUninstallBlocked(),
                 alwaysOn = AdminManager.isAlwaysOn()
             )
         }
     }
 
-    fun toggleLockedApp(packageName: String) {
-        val current = _state.value.lockedApps
-        val next = if (packageName in current) current - packageName else current + packageName
-        AdminManager.lockApps(next)
-        EventLog.log(
-            "admin",
-            if (packageName in next) "Locked $packageName" else "Unlocked $packageName"
-        )
-        _state.update { it.copy(lockedApps = next) }
+    /** Opens the system dialog that turns on Device Admin for Netlock. */
+    fun openAdminSetup() {
+        val intent = AdminManager.adminActivationIntent() ?: return
+        AdminManager.allowSystemSettings()
+        try {
+            getApplication<Application>().startActivity(
+                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (error: Exception) {
+            _state.update { it.copy(message = text(R.string.admin_open_error)) }
+        }
     }
 
-    fun setUninstallBlocked(blocked: Boolean) {
+    /** Turning off Device Admin needs the PIN when one is set. */
+    fun requestAdminOff() {
+        if (_state.value.pinSet) {
+            requirePin(After.AdminOff, text(R.string.pin_admin_off_title)) { adminOffNow() }
+        } else {
+            adminOffNow()
+        }
+    }
+
+    private fun adminOffNow() {
+        AdminManager.deactivateAdmin()
+        EventLog.log("admin", "Device Admin off")
+        refreshManaged()
+    }
+
+    /** Opening Accessibility settings to change the service needs the PIN when one is set. */
+    fun requestDisableAppLock() {
+        if (_state.value.pinSet) {
+            requirePin(After.OpenAccessibility, text(R.string.pin_app_lock_off_title)) {
+                openAppLockSetup()
+            }
+        } else {
+            openAppLockSetup()
+        }
+    }
+
+    /** Opens Accessibility settings, where the App lock service is turned on. */
+    fun openAppLockSetup() {
+        AdminManager.allowSystemSettings()
+        try {
+            getApplication<Application>().startActivity(
+                AdminManager.accessibilitySettingsIntent()
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (error: Exception) {
+            _state.update { it.copy(message = text(R.string.admin_open_error)) }
+        }
+    }
+
+    /** Picking an app needs the PIN once apps are actually locked. */
+    fun toggleLockedApp(packageName: String) {
+        if (_state.value.appsLocked) {
+            requirePin(
+                After.ToggleApp(packageName),
+                text(R.string.pin_change_apps_title)
+            ) { toggleLockedAppNow(packageName) }
+            return
+        }
+        toggleLockedAppNow(packageName)
+    }
+
+    private fun toggleLockedAppNow(packageName: String) {
+        val current = _state.value.selectedApps
+        val next = if (packageName in current) current - packageName else current + packageName
+        AdminManager.setSelectedApps(next)
+        EventLog.log(
+            "admin",
+            if (packageName in next) "Selected $packageName" else "Removed $packageName"
+        )
+        _state.update { it.copy(selectedApps = next) }
+    }
+
+    /** Locking apps needs no PIN; unlocking them does. */
+    fun requestAppsLock(locked: Boolean) {
+        if (locked && !AdminManager.canLockApps()) {
+            _state.update { it.copy(message = text(R.string.app_lock_need_service)) }
+            return
+        }
+        if (!locked && _state.value.pinSet) {
+            requirePin(After.UnlockApps, text(R.string.pin_unlock_apps_title)) {
+                setAppsLockedNow(false)
+            }
+        } else {
+            setAppsLockedNow(locked)
+        }
+    }
+
+    private fun setAppsLockedNow(locked: Boolean) {
+        AdminManager.setAppsLocked(locked)
+        EventLog.log("admin", if (locked) "Apps locked" else "Apps unlocked")
+        _state.update { it.copy(appsLocked = locked) }
+    }
+
+    /** Blocking uninstall needs no PIN; allowing uninstall does. */
+    fun requestUninstallBlocked(blocked: Boolean) {
+        if (blocked && !AdminManager.isOwner && !AdminManager.isAdminActive) {
+            _state.update { it.copy(message = text(R.string.uninstall_needs_admin)) }
+            return
+        }
+        if (!blocked && _state.value.pinSet) {
+            requirePin(After.UninstallBlocked(false), text(R.string.pin_uninstall_title)) {
+                setUninstallNow(false)
+            }
+        } else {
+            setUninstallNow(blocked)
+        }
+    }
+
+    private fun setUninstallNow(blocked: Boolean) {
         AdminManager.setUninstallBlocked(blocked)
         EventLog.log("admin", if (blocked) "Uninstall blocked" else "Uninstall allowed")
         _state.update { it.copy(uninstallBlocked = blocked) }
+    }
+
+    fun completeOnboarding() {
+        Prefs.onboardingDone = true
+        _state.update { it.copy(onboardingDone = true) }
     }
 
     fun setAlwaysOn(enabled: Boolean) {
@@ -325,12 +618,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     updateDialog { it.copy(error = text(R.string.pin_error_length)) }
                     return
                 }
+                pendingPin = pin
+                _state.update {
+                    it.copy(
+                        pinDialog = PinDialog(
+                            mode = PinMode.CONFIRM,
+                            title = text(R.string.pin_confirm_title),
+                            after = dialog.after
+                        )
+                    )
+                }
+            }
+
+            PinMode.CONFIRM -> {
+                if (pin != pendingPin) {
+                    pendingPin = null
+                    _state.update {
+                        it.copy(
+                            pinDialog = PinDialog(
+                                mode = PinMode.CREATE,
+                                title = text(R.string.pin_create_title),
+                                after = dialog.after,
+                                error = text(R.string.pin_error_mismatch)
+                            )
+                        )
+                    }
+                    return
+                }
+                pendingPin = null
                 if (!PinStore.save(pin)) {
                     updateDialog { it.copy(error = text(R.string.pin_error_save)) }
                     return
                 }
                 EventLog.log("pin", "Parent PIN set")
                 _state.update { it.copy(pinDialog = null, pinSet = true) }
+                dialog.after?.let(::execute)
             }
 
             PinMode.VERIFY -> {
@@ -459,6 +781,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             }
+            After.UnlockApps -> setAppsLockedNow(false)
+            is After.UninstallBlocked -> setUninstallNow(after.blocked)
+            is After.ToggleApp -> toggleLockedAppNow(after.packageName)
             is After.RemoveSite -> {
                 Sites.remove(after.site)
                 EventLog.log("site", "Removed ${after.site}")
@@ -467,6 +792,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Keywords.remove(after.keyword)
                 EventLog.log("keyword", "Removed keyword ${after.keyword}")
             }
+            is After.AdultFilter -> setAdultFilterNow(after.enabled)
+            is After.SafeSearch -> setSafeSearchNow(after.enabled)
+            is After.AdminOff -> adminOffNow()
+            is After.OpenAccessibility -> openAppLockSetup()
+            is After.SetLimit -> setAppLimitNow(after.packageName, after.minutes)
+            is After.SetScheduleEnabled -> setScheduleEnabledNow(after.enabled)
+            is After.SetScheduleTime -> setScheduleTimeNow(after.start, after.end)
+            is After.SetScheduleApps -> setScheduleAppsNow(after.apps)
         }
     }
 
@@ -522,9 +855,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 recoverySet = PinStore.hasRecovery,
                 scheduleOn = Schedule.enabled,
                 scheduleStart = Schedule.startMinute,
-                scheduleEnd = Schedule.endMinute
+                scheduleEnd = Schedule.endMinute,
+                onboardingDone = Prefs.onboardingDone,
+                adultFilter = Prefs.adultFilter,
+                safeSearch = Prefs.safeSearch,
+                allowOtherVPN = Prefs.allowOtherVPN,
+                weekly = Stats.recent(),
+                topHosts = Stats.topHosts(),
+                lastWeekBlocked = Stats.comparison().lastWeek,
+                topApps = AppRules.topUsedApps(getApplication()),
+                appLimits = AppRules.limits(),
+                usageAccess = AppRules.hasUsageAccess(getApplication()),
+                appScheduleOn = AppRules.scheduleEnabled,
+                appScheduleStart = AppRules.scheduleStart,
+                appScheduleEnd = AppRules.scheduleEnd,
+                appScheduleApps = AppRules.scheduleApps()
             )
         }
+        com.joshc.netlock.widget.NetlockWidget.update(getApplication())
     }
 
     private fun lockoutMessage(millis: Long): String {

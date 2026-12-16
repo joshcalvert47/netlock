@@ -3,6 +3,10 @@
     <string name="app_name">Netlock</string>
     <string name="filter_channel">DNS-Filter</string>
     <string name="filter_running">DNS für alle Apps wird gefiltert</string>
+    <string name="notify_other_vpn_title">Ein anderes VPN ist aktiv</string>
+    <string name="notify_other_vpn_text">Netlock verbindet den Filter in 1 Stunde wieder.</string>
+    <string name="notify_other_vpn_text_off">Netlock versucht, den Filter wieder zu verbinden.</string>
+    <string name="notify_other_vpn_paused">Der Filter ist pausiert. Schalte ihn in Netlock wieder ein.</string>
     <string name="filter_stop">Stoppen</string>
 
     <!-- Status card -->
@@ -85,8 +89,8 @@
     <string name="recovery_code_hint">6-stelliger Code</string>
 
     <!-- Managed mode -->
-    <string name="managed_title">Verwalteter Modus</string>
-    <string name="managed_off_body">Ein Elternteil kann das Telefon verwalten. Dafür sind ein Werksreset und ein adb-Befehl nötig. Das schaltet App-Sperren, deinstall-Schutz und den dauerhaften Filter frei.</string>
+    <string name="managed_title">Device Owner</string>
+    <string name="managed_off_body">Apps ohne Computer sperren: Aktiviere hier Device Admin und den App-Sperrdienst. Als Device Owner kommen Deinstallationsschutz und der dauerhafte Filter dazu.</string>
     <string name="managed_owner_body">Dieses Telefon wird von Netlock verwaltet. Die Schalter gelten sofort.</string>
     <string name="managed_always_on">Filter immer eingeschaltet lassen</string>
     <string name="managed_uninstall">Deinstallation von Netlock sperren</string>
@@ -116,11 +120,11 @@
     <string name="pin_pause_title">Gib die Eltern-PIN ein, um den Filter zu pausieren.</string>
     <string name="pin_remove_site_title">Gib die Eltern-PIN ein, um %1$s zu entfernen.</string>
     <string name="pin_remove_keyword_title">Gib die Eltern-PIN ein, um das Schlüsselwort %1$s zu entfernen.</string>
-    <string name="pin_create_title">Wähle eine PIN mit 4 bis 8 Ziffern.</string>
+    <string name="pin_create_title">Wähle eine 6-stellige PIN.</string>
     <string name="pin_change_title">Gib die Eltern-PIN ein, um sie zu ändern.</string>
     <string name="pin_remove_title">Gib die Eltern-PIN ein, um sie zu entfernen.</string>
-    <string name="pin_create_new_title">Wähle eine neue PIN mit 4 bis 8 Ziffern.</string>
-    <string name="pin_error_length">Nutze 4 bis 8 Ziffern.</string>
+    <string name="pin_create_new_title">Wähle eine neue 6-stellige PIN.</string>
+    <string name="pin_error_length">Nutze 6 Ziffern.</string>
     <string name="pin_error_save">Die PIN konnte nicht gespeichert werden.</string>
     <string name="pin_error_wrong">Falsche PIN.</string>
     <string name="pin_set_first">Setze zuerst eine Eltern-PIN.</string>
@@ -131,4 +135,278 @@
     <string name="lockout_seconds">Zu viele Versuche. Versuche es in %1$d Sekunden erneut.</string>
     <string name="lockout_minute">Zu viele Versuche. Versuche es in 1 Minute erneut.</string>
     <string name="lockout_minutes">Zu viele Versuche. Versuche es in %1$d Minuten erneut.</string>
+
+    <!-- Tabs -->
+    <string name="tab_protection">Schutz</string>
+    <string name="tab_apps">Apps</string>
+    <string name="tab_vpn">VPN</string>
+    <string name="tab_browser">Browser</string>
+    <string name="tab_blockers">Blocker</string>
+    <string name="tab_settings">Einstellungen</string>
+
+    <!-- Protection tab -->
+    <string name="badge_protected">Geschützt</string>
+    <string name="badge_needs_action">Handlungsbedarf</string>
+    <string name="layers_active">%1$d von 5 Ebenen aktiv</string>
+    <string name="section_layers">Ebenen</string>
+    <string name="section_layers_detail">%1$d von 5 an</string>
+    <string name="layer_adult">Erwachseneninhalte</string>
+    <string name="layer_keyword">Schlüsselwort-Filter</string>
+    <string name="layer_vpn">Filter-VPN</string>
+    <string name="layer_locked">Gesperrte Apps</string>
+    <string name="layer_browsers">Browser gefiltert</string>
+    <string name="status_filtering">Filtert</string>
+    <string name="status_on">An</string>
+    <string name="status_off">Aus</string>
+    <string name="status_paused">Pausiert</string>
+    <string name="status_bypassed">Umgangen</string>
+    <string name="status_connected">Verbunden</string>
+    <string name="status_filtered">Gefiltert</string>
+    <string name="status_none">Keine</string>
+    <string name="status_locked_count">%1$d gesperrt</string>
+    <string name="status_always_on">Immer an</string>
+    <string name="finish_setup">Einrichtung abschließen</string>
+    <string name="finish_setup_count">%1$d von 5</string>
+    <string name="section_activity">Aktivität</string>
+    <string name="section_parent">Eltern</string>
+    <string name="section_parent_footer">Eine PIN ist nötig, bevor der Schutz ausgeschaltet werden kann.</string>
+    <string name="row_parent_pin">Eltern-PIN</string>
+    <string name="value_set">Gesetzt</string>
+    <string name="value_not_set">Nicht gesetzt</string>
+    <string name="warn_vpn_title">Ein anderes VPN ist aktiv</string>
+    <string name="warn_vpn_body">Es kann die Verbindung bis zu 1 Stunde lang nutzen. Danach verbindet Netlock den Filter wieder.</string>
+    <string name="warn_vpn_body_off">Ein anderes VPN ist aktiv. Netlock versucht, den Filter wieder zu verbinden.</string>
+    <string name="action_take_back">Filterung zurückholen</string>
+    <string name="warn_paused_title">Filter pausiert</string>
+    <string name="warn_paused_body">Ein anderes VPN kann die Verbindung nutzen. Schalte die Filterung danach wieder ein.</string>
+    <string name="summary_protected">Alle Ebenen sind an. Dieses Telefon ist geschützt.</string>
+    <string name="summary_needs">Einige Ebenen sind aus. Öffne sie, um die Einrichtung abzuschließen.</string>
+    <string name="summary_vpn_off">Das Filter-VPN ist aus. Nichts wird gefiltert.</string>
+    <string name="summary_paused">Die Filterung ist für ein anderes VPN pausiert.</string>
+    <string name="summary_bypassed">Ein anderes VPN ist aktiv. Netlock verbindet in 1 Stunde wieder.</string>
+    <string name="summary_bypassed_off">Ein anderes VPN ist aktiv. Netlock verbindet gerade wieder.</string>
+
+    <!-- Apps tab -->
+    <string name="apps_sub_managed">%1$d von 2 Steuerungen an</string>
+    <string name="apps_sub_off">Aktiviere unten den App-Sperrdienst, um Apps zu sperren.</string>
+    <string name="section_access">Zugriff</string>
+    <string name="section_apps">Apps</string>
+    <string name="apps_footer">Gesperrte Apps landen stattdessen auf dem Startbildschirm. Als Device Owner setzt Android sie aus.</string>
+    <string name="toggle_lock_apps">Ausgewählte Apps sperren</string>
+    <string name="toggle_lock_sub">Ausgewählte Apps lassen sich nicht öffnen</string>
+    <string name="section_this_app">Diese App</string>
+    <string name="this_app_footer">Deinstallationssperre und Immer-an-Filter brauchen Device Owner. Mit Device Admin fragt Deinstallieren zuerst nach der PIN.</string>
+    <string name="apps_selected_count">%1$d ausgewählt</string>
+    <string name="apps_none_selected">Nichts ausgewählt</string>
+
+    <!-- VPN tab -->
+    <string name="vpn_toggle_title">Jede App filtern</string>
+    <string name="vpn_toggle_sub_on">Alle DNS-Anfragen laufen durch den Filter</string>
+    <string name="vpn_toggle_sub_off">Fügt Netlock in Einstellungen → VPN hinzu</string>
+    <string name="vpn_toggle_sub_paused">Pausiert: Ein anderes VPN kann jetzt laufen</string>
+    <string name="vpn_footer">Netlock betreibt die VPN-Verbindung dieses Telefons, sodass alle DNS-Anfragen durch den Filter laufen. Wenn „Andere VPNs erlauben“ an ist, kann ein anderes VPN bis zu 1 Stunde übernehmen; danach verbindet Netlock den Filter wieder.</string>
+    <string name="section_tailnet">Tailscale und andere VPNs</string>
+    <string name="tailnet_footer">Schalte „Andere VPNs erlauben“ ein, damit ein anderes VPN 1 Stunde laufen kann; wenn sie aus ist, verbindet Netlock sofort wieder. Um die Filterung bis zum manuellen Einschalten zu stoppen, pausiere den Filter hier. Zum Pausieren ist die Eltern-PIN nötig; zum Einschalten nicht.</string>
+    <string name="allow_other_vpn_title">Andere VPNs erlauben</string>
+    <string name="allow_other_vpn_sub_on">Ein: anderes VPN darf 1 Stunde laufen</string>
+    <string name="allow_other_vpn_sub_off">Aus: Netlock verbindet sofort wieder</string>
+    <string name="action_pause_vpn">Filter für ein anderes VPN pausieren</string>
+    <string name="section_this_vpn">Dieses VPN</string>
+    <string name="vpn_remove_footer">Entfernen stoppt die Filterung für alle Apps, bis es wieder eingeschaltet wird.</string>
+    <string name="action_remove_vpn">Filter-VPN entfernen</string>
+    <string name="section_bypassed">Umgangen</string>
+    <string name="bypassed_footer">Netlock verbindet den Filter nach 1 Stunde automatisch wieder. Du kannst ihn auch sofort wieder verbinden.</string>
+    <string name="bypassed_footer_off">Netlock verbindet den Filter automatisch wieder. Du kannst ihn auch sofort wieder verbinden.</string>
+    <string name="tamper_footer">Nur auf diesem Telefon gespeichert; nichts wird gesendet.</string>
+    <string name="action_clear_log">Protokoll leeren</string>
+
+    <!-- Browser tab -->
+    <string name="browser_sub_on">Erwachsenenseiten, gesperrte Seiten und Schlüsselwörter werden in jedem Browser gefiltert.</string>
+    <string name="browser_sub_off">Das Filter-VPN ist aus. Browserinhalte werden nicht gefiltert.</string>
+    <string name="browser_keywords_detail">%1$d, immer an</string>
+    <string name="sites_footer">Zusätzlich zur mitgelieferten Liste. Bis zu 50 Seiten.</string>
+    <string name="keywords_footer">Standardmäßig an und nicht abschaltbar. Eine Seite mit einem dieser Wörter im Namen ist gesperrt. Bis zu 50 Wörter.</string>
+    <string name="section_blocker">Inhaltsblocker</string>
+    <string name="blocker_note_title">Keine Browser-Erweiterung nötig</string>
+    <string name="blocker_note_body">Das Filter-VPN wendet die Erwachsenenliste, deine gesperrten Seiten und Schlüsselwörter in jedem Browser und jeder App an. Android hat keinen Inhaltsblocker im Browser, daher lassen sich Suchseiten und Web-Bilder nicht nach Schlüsselwörtern sperren.</string>
+    <string name="action_open_vpn">Filter-VPN öffnen</string>
+
+    <!-- Setup wizard -->
+    <string name="onb_step_of">%1$d von %2$d</string>
+    <string name="onb_welcome_title">Schutz einrichten</string>
+    <string name="onb_welcome_sub">Vier Ebenen halten Erwachseneninhalte und VPNs von diesem Telefon fern. Alles läuft auf dem Gerät — nichts wird gesendet.</string>
+    <string name="onb_layer_vpn">Filter-VPN</string>
+    <string name="onb_layer_keywords">Schlüsselwort-Filter</string>
+    <string name="onb_layer_apps">App-Sperren (optional)</string>
+    <string name="onb_layer_pin">Eltern-PIN</string>
+    <string name="onb_adult_title">Filter-VPN einschalten</string>
+    <string name="onb_adult_sub">Netlock betreibt die VPN-Verbindung selbst und filtert DNS darin, sodass jede App abgedeckt ist. Der Schlüsselwort-Filter ist standardmäßig an.</string>
+    <string name="onb_apps_title">Apps sperren (optional)</string>
+    <string name="onb_apps_sub">Aktiviere Device Admin und den App-Sperrdienst und wähle dann Apps zum Sperren. Dieser Schritt ist optional.</string>
+    <string name="onb_pin_title">Eltern-PIN setzen</string>
+    <string name="onb_pin_sub">Die PIN ist nötig, bevor der Schutz in Netlock ausgeschaltet werden kann.</string>
+    <string name="onb_done_title">Alles fertig</string>
+    <string name="onb_done_sub">Der Schutz läuft. Du kannst jede Ebene später über die Tabs in der App ändern.</string>
+    <string name="onb_encourage_welcome">Hallo! Richten wir alles ein, damit du sicherer bist.</string>
+    <string name="onb_encourage_adult">Netlock wird das VPN. So rutscht nichts am Filter vorbei.</string>
+    <string name="onb_encourage_apps">Möchtest du etwas wegsperren? Wähle es hier aus.</string>
+    <string name="onb_encourage_pin">Fast fertig: eine PIN, die nur ein Elternteil kennt.</string>
+    <string name="onb_encourage_done">Alles fertig. Dieses Telefon ist jetzt sicherer.</string>
+    <string name="onb_continue">Weiter</string>
+    <string name="onb_start">Starten</string>
+    <string name="onb_finish">Fertig</string>
+    <string name="onb_blocked_vpn">Filter-VPN einschalten</string>
+    <string name="onb_blocked_pin">Eltern-PIN setzen</string>
+    <string name="onb_footer_note">Jeder Schritt muss fertig sein — der Schutz wirkt nur, wenn alle an sind.</string>
+    <string name="onb_check_vpn">Filter-VPN</string>
+    <string name="onb_check_pin">Eltern-PIN</string>
+    <string name="onb_check_apps">Gesperrte Apps</string>
+    <string name="onb_check_done">Fertig</string>
+    <string name="onb_check_not_yet">Noch nicht</string>
+    <string name="onb_note_vpn">Android fragt einmal nach der Erlaubnis, Netlock als VPN hinzuzufügen. Danach bleibt der Tunnel verfügbar.</string>
+    <string name="onb_note_apps">App-Sperren sind optional. Aktiviere Device Admin und den App-Sperrdienst und wähle dann Apps.</string>
+    <string name="onb_note_pin">Ohne PIN kann jeder den Filter in Netlock ausschalten.</string>
+    <string name="onb_note_done">Jede Zeile oben muss an sein, bevor die Einrichtung endet.</string>
+    <string name="onb_managed_notice_title">Der verwaltete Modus ist aus</string>
+    <string name="onb_vpn_connected">Alle Apps werden gefiltert</string>
+    <string name="onb_pin_not_set">Nicht gesetzt</string>
+    <string name="onb_pin_value">Eltern-PIN</string>
+    <string name="onb_apps_value">Apps sperren</string>
+    <string name="onb_takes_two">Dauert etwa eine Minute</string>
+    <string name="action_back">Zurück</string>
+    <string name="action_turn_on_filter">Filter-VPN einschalten</string>
+
+    <!-- PIN keypad -->
+    <string name="pin_label">Eltern-PIN</string>
+    <string name="pin_caption">Nur ein Elternteil kann den Schutz ändern.</string>
+    <string name="pin_unlocked">Entsperrt</string>
+    <string name="pin_saved">PIN gespeichert</string>
+    <string name="pin_confirm_title">Noch einmal eingeben.</string>
+    <string name="pin_error_mismatch">Die PINs stimmten nicht überein.</string>
+    <string name="pin_current_title">Gib deine aktuelle PIN ein.</string>
+    <string name="pin_current_caption">Bestätige, dass du es bist, bevor du die PIN änderst.</string>
+    <string name="pin_create_caption">Schritt 1 von 2. Diese PIN schützt jeden Schalter in der App.</string>
+    <string name="pin_confirm_caption">Schritt 2 von 2. Nur zur Sicherheit.</string>
+    <string name="pin_enter_old_title">Gib deine Eltern-PIN ein.</string>
+    <string name="pin_change_apps_title">Gib die Eltern-PIN ein, um die gesperrten Apps zu ändern.</string>
+    <string name="pin_unlock_apps_title">Gib die Eltern-PIN ein, um Apps zu entsperren.</string>
+    <string name="pin_uninstall_title">Gib die Eltern-PIN ein, um die Deinstallation von Netlock zu erlauben.</string>
+    <string name="pin_remove_site_title_short">Gib die Eltern-PIN ein, um eine gesperrte Seite zu entfernen.</string>
+    <string name="pin_remove_keyword_title_short">Gib die Eltern-PIN ein, um ein Schlüsselwort zu entfernen.</string>
+    <string name="pin_remove_pin_title">Gib die Eltern-PIN ein, um die PIN auszuschalten.</string>
+
+    <!-- Settings sheet -->
+    <string name="settings_title">Einstellungen</string>
+    <string name="settings_sub_pin_on">Eltern-PIN gesetzt</string>
+    <string name="settings_sub_pin_off">Eltern-PIN nicht gesetzt</string>
+    <string name="action_done">Fertig</string>
+    <string name="pin_turn_off">PIN ausschalten</string>
+    <string name="settings_pin_footer">Nötig, bevor der Schutz ausgeschaltet werden kann.</string>
+    <string name="action_run_setup_again">Einrichtung erneut starten</string>
+    <string name="settings_recovery_footer">Die Wiederherstellung nutzt einen Code aus deiner Authenticator-App. Er wird nur einmal angezeigt.</string>
+    <string name="keywords_built_in">Eingebaute Schlüsselwörter</string>
+    <string name="vpn_sub_connected">Verbunden — alle DNS-Anfragen laufen durch den Filter.</string>
+    <string name="vpn_sub_off">Noch nicht eingerichtet.</string>
+    <string name="action_delete">Löschen</string>
+    <string name="onb_blocked_done">Beende jeden Schritt, um fortzufahren</string>
+    <string name="adult_toggle_sub_on">Wird vom Filter-VPN in jedem Browser gesperrt.</string>
+    <string name="adult_toggle_sub_off">Aus. Die Erwachsenenliste wird nicht angewendet.</string>
+    <string name="adult_toggle_sub_wait">Aktiv, sobald das Filter-VPN läuft.</string>
+    <string name="pin_adult_off_title">Gib deine Eltern-PIN ein, um den Filter für Erwachseneninhalte auszuschalten.</string>
+    <string name="admin_title">Device Admin</string>
+    <string name="admin_off_body">Erlaubt Netlock, den Bildschirm zu sperren, und macht das Deinstallieren zu einem Extra-Schritt.</string>
+    <string name="admin_turn_on">Device Admin aktivieren</string>
+    <string name="admin_explanation">Netlock nutzt Device Admin, um den Bildschirm zu sperren und vor dem Deinstallieren nach der Eltern-PIN zu fragen.</string>
+    <string name="app_lock_service_title">App-Sperrdienst</string>
+    <string name="app_lock_service_off_body">Sperrt die von dir gewählten Apps ohne Device Owner. Aktiviere den Dienst in den Bedienungshilfen. Netlock liest keine Bildschirminhalte.</string>
+    <string name="app_lock_service_turn_on">App-Sperrdienst aktivieren</string>
+    <string name="app_lock_service_label">Netlock App-Sperre</string>
+    <string name="app_lock_service_desc">Sperrt die Apps, die ein Elternteil in Netlock gewählt hat. Netlock liest keine Bildschirminhalte.</string>
+    <string name="app_lock_need_service">Aktiviere zuerst den App-Sperrdienst.</string>
+    <string name="admin_open_error">Dieser Bildschirm lässt sich auf diesem Telefon nicht öffnen.</string>
+    <string name="summary_fully_protected">Vollständig geschützt</string>
+    <string name="summary_mostly_protected">Größtenteils geschützt</string>
+    <string name="summary_partly_protected">Teilweise geschützt</string>
+    <string name="summary_at_risk">Gefährdet</string>
+    <string name="summary_not_protected">Nicht geschützt</string>
+    <string name="picker_title">Apps zum Sperren wählen</string>
+    <string name="picker_choose">Apps wählen</string>
+    <string name="picker_footer">Gewählte Apps lassen sich nicht öffnen, solange „Ausgewählte Apps sperren“ an ist.</string>
+    <string name="admin_turn_off">Device Admin ausschalten</string>
+    <string name="app_lock_service_turn_off">App-Sperrdienst ausschalten</string>
+    <string name="admin_disable_warning">Device Admin lässt sich nur ausschalten, nachdem du deine Eltern-PIN in Netlock eingegeben hast. Netlock schließt den System-Bildschirm für Device Admin und öffnet die App, wenn der App-Sperrdienst aktiv ist.</string>
+    <string name="pin_admin_off_title">Gib deine Eltern-PIN ein, um Device Admin auszuschalten.</string>
+    <string name="pin_app_lock_off_title">Gib deine Eltern-PIN ein, um den App-Sperrdienst zu ändern.</string>
+    <string name="section_sites_keywords">Gesperrte Seiten und Schlüsselwörter</string>
+
+    <!-- Weekly report -->
+    <string name="weekly_title">Letzte 7 Tage</string>
+    <string name="weekly_footer">Blockierte Anfragen pro Tag. Nur auf diesem Telefon gespeichert.</string>
+    <string name="weekly_blocked_week">Diese Woche blockiert</string>
+
+    <!-- App limits and schedules -->
+    <string name="limits_section_title">App-Limits und Zeitpläne</string>
+    <string name="limits_footer">Limits brauchen Nutzungszugriff, damit Netlock sieht, wie lange eine App heute offen war. Beides braucht den App-Sperrdienst.</string>
+    <string name="limits_need_service">Aktiviere den App-Sperrdienst, um Limits und den Zeitplan durchzusetzen.</string>
+    <string name="limits_usage_access">Nutzungszugriff</string>
+    <string name="limits_usage_needed">Aktiviere den Nutzungszugriff, um tägliche App-Limits zu nutzen.</string>
+    <string name="limits_usage_grant">Nutzungszugriff erlauben</string>
+    <string name="limits_apps_row">Tägliche App-Limits</string>
+    <string name="limits_apps_none">Keine gesetzt</string>
+    <string name="limits_apps_count">%1$d gesetzt</string>
+    <string name="limits_picker_title">App-Limits</string>
+    <string name="limits_picker_footer">Tippe eine App an, um sie zu begrenzen. Mit − und + änderst du die Minuten. Nach dem Limit wird die App für den Rest des Tages gesperrt.</string>
+    <string name="limits_minutes">%1$d Min. pro Tag</string>
+    <string name="schedule_toggle">Apps laut Zeitplan sperren</string>
+    <string name="schedule_toggle_sub">Jeden Tag von %1$s bis %2$s</string>
+    <string name="app_schedule_start">Beginnt %1$s</string>
+    <string name="app_schedule_end">Endet %1$s</string>
+    <string name="schedule_apps">Im Zeitplan gesperrte Apps</string>
+    <string name="schedule_apps_none">Keine gewählt</string>
+    <string name="schedule_apps_count">%1$d gewählt</string>
+    <string name="schedule_picker_title">Apps für den Zeitplan wählen</string>
+    <string name="schedule_picker_footer">Diese Apps werden im Zeitfenster gesperrt.</string>
+    <string name="pin_limits_title">Gib deine Eltern-PIN ein, um App-Limits zu ändern.</string>
+    <string name="pin_schedule_title">Gib deine Eltern-PIN ein, um den App-Zeitplan zu ändern.</string>
+
+    <!-- Widget -->
+    <string name="widget_label">Netlock-Status</string>
+    <string name="widget_description">Zeigt den Schutzstatus und die heute blockierten Anfragen.</string>
+    <string name="widget_not_set_up">Nicht eingerichtet</string>
+    <string name="widget_protected">Geschützt</string>
+    <string name="widget_paused">Pausiert</string>
+    <string name="widget_bypassed">Umgangen</string>
+    <string name="widget_connecting">Verbindet</string>
+    <string name="widget_off">Aus</string>
+    <string name="widget_blocked_today">Heute %1$d blockiert</string>
+    <string name="widget_hint">Tippen, um Netlock zu öffnen</string>
+
+    <!-- Report detail -->
+    <string name="report_last_week">Letzte Woche</string>
+    <string name="report_change">Änderung</string>
+    <string name="report_change_more">%1$d mehr</string>
+    <string name="report_change_less">%1$d weniger</string>
+    <string name="report_change_same">Gleich</string>
+    <string name="report_top_sites">Heute meistblockierte Seiten</string>
+    <string name="report_top_apps">Heute meistgenutzte Apps</string>
+    <string name="report_none">Noch nichts.</string>
+    <string name="report_apps_need_usage">Aktiviere den Nutzungszugriff, um die meistgenutzten Apps zu sehen.</string>
+    <string name="report_usage_minutes">%1$d Min.</string>
+    <string name="report_usage_hours">%1$d Std. %2$d Min.</string>
+
+    <!-- Safe search -->
+    <string name="safe_search_title">SafeSearch</string>
+    <string name="safe_search_sub_on">Erzwungen für Google, Bing, YouTube und DuckDuckGo</string>
+    <string name="safe_search_sub_off">Aus</string>
+    <string name="pin_safe_search_title">Gib deine Eltern-PIN ein, um SafeSearch auszuschalten.</string>
+
+    <!-- Uninstall protection -->
+    <string name="managed_uninstall_sub">Braucht Device Admin; Deinstallieren fragt nach der PIN</string>
+    <string name="uninstall_needs_admin">Aktiviere zuerst Device Admin, um die Deinstallation zu sperren.</string>
+
+    <!-- Setup permissions step -->
+    <string name="onb_perms_title">Berechtigungen erlauben</string>
+    <string name="onb_perms_sub">Einige Schalter liegen in den Android-Einstellungen. Netlock öffnet dir jeden Bildschirm.</string>
+    <string name="onb_encourage_perms">Zwei Minuten hier und jede Ebene kann ihre Aufgabe tun.</string>
+    <string name="onb_perms_note">Filter-VPN: prüft jede Anfrage. App-Sperrdienst: sperrt gewählte Apps und Limits. Nutzungszugriff: misst die App-Zeit für Limits. Device Admin: schützt Netlock vor dem Deinstallieren.</string>
 </resources>

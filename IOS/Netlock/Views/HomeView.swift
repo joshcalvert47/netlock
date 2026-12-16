@@ -5,7 +5,6 @@ struct HomeView: View {
     @Environment(ProtectionModel.self) private var model
     var openTab: (AppTab) -> Void = { _ in }
 
-    @State private var showParentControls = false
     @State private var showSetup = false
 
     private let columns = [
@@ -36,12 +35,14 @@ struct HomeView: View {
                     }
                 }
 
-                if model.vpnConnected {
+                if model.vpnConnected || model.otherVPNAllowed {
                     warningCard(
                         title: "Another VPN is on",
-                        message: "Lookups leave through that VPN, so they never reach Netlock's filter."
+                        message: model.allowOtherVPN
+                            ? "Netlock lets it run for 1 hour, then reconnects the filter."
+                            : "Netlock is reconnecting the filter."
                     ) {
-                        Button("Take Back Filtering") {
+                        Button("Reconnect Now") {
                             Task { await model.installDNS() }
                         }
                         SettingsPathRow(target: .vpn)
@@ -50,12 +51,14 @@ struct HomeView: View {
 
                 layersSection
 
+                weeklyCard
+
                 CardGroup(
                     title: "Parent",
                     footer: "A PIN is required before protection can be turned off."
                 ) {
                     Button {
-                        showParentControls = true
+                        openTab(.settings)
                     } label: {
                         CardRow(
                             symbol: "person.badge.key",
@@ -72,9 +75,6 @@ struct HomeView: View {
             .animation(.smooth, value: model.score)
             .sensoryFeedback(.success, trigger: model.activeLayers) { old, new in
                 new > old
-            }
-            .sheet(isPresented: $showParentControls) {
-                ParentControlsView()
             }
             .fullScreenCover(isPresented: $showSetup) {
                 OnboardingView(startAtFirstIncomplete: true)
@@ -147,19 +147,53 @@ struct HomeView: View {
         }
     }
 
+    /// Last seven days of filter traffic, drawn as one bar per day.
+    private var weeklyCard: some View {
+        let maxBlocked = max(model.weekly.map(\.blocked).max() ?? 0, 1)
+        let total = model.weekly.reduce(0) { $0 + $1.blocked }
+
+        return CardGroup(
+            title: "Last 7 days",
+            footer: "Blocked requests per day. Kept on this phone only."
+        ) {
+            HStack(alignment: .bottom, spacing: 8) {
+                ForEach(model.weekly) { day in
+                    VStack(spacing: 6) {
+                        Text("\(day.blocked)")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Theme.body)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Capsule()
+                            .fill(Theme.accent.opacity(day.blocked > 0 ? 1 : 0.2))
+                            .frame(height: max(6, 64 * CGFloat(day.blocked) / CGFloat(maxBlocked)))
+                        Text(day.label)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Theme.body)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(day.label): \(day.blocked) blocked, \(day.queries) lookups")
+                }
+            }
+            .frame(height: 108, alignment: .bottom)
+
+            Divider()
+
+            StatusRow(
+                symbol: "hand.raised.fill",
+                title: "Blocked this week",
+                value: "\(total)",
+                isOn: nil
+            )
+        }
+    }
+
     private var layersSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title: "Layers", detail: "\(model.activeLayers) of 5 on")
 
             LazyVGrid(columns: columns, spacing: 12) {
-                layerTile(
-                    .safari,
-                    symbol: "hand.raised.fill",
-                    title: "Adult content",
-                    status: model.adultFilterOn ? "Filtering" : "Off",
-                    isOn: model.adultFilterOn
-                )
-
                 layerTile(
                     .dns,
                     symbol: "lock.shield.fill",
@@ -169,7 +203,15 @@ struct HomeView: View {
                 )
 
                 layerTile(
-                    .safari,
+                    .blockers,
+                    symbol: "hand.raised.fill",
+                    title: "Adult content",
+                    status: model.adultFilterOn ? "Filtering" : "Off",
+                    isOn: model.adultFilterOn
+                )
+
+                layerTile(
+                    .blockers,
                     symbol: "safari",
                     title: "Safari blocker",
                     status: model.safariEnabled == true ? "On" : "Off",
@@ -177,7 +219,7 @@ struct HomeView: View {
                 )
 
                 layerTile(
-                    .screenTime,
+                    .blockers,
                     symbol: "lock.fill",
                     title: "Locked apps",
                     status: model.lockedAppsCount > 0 ? "\(model.lockedAppsCount) locked" : "None",
@@ -185,7 +227,7 @@ struct HomeView: View {
                 )
 
                 layerTile(
-                    .screenTime,
+                    .blockers,
                     symbol: "globe",
                     title: "Other browsers",
                     status: browserStatus,
@@ -237,7 +279,7 @@ struct HomeView: View {
 
     private var dnsStatus: String {
         if model.filterPaused { return "Paused" }
-        if model.vpnConnected { return "Bypassed" }
+        if model.vpnConnected || model.otherVPNAllowed { return "Other VPN" }
         if model.tunnelConnecting { return "Connecting" }
         return model.dnsEnabled ? "On" : "Off"
     }

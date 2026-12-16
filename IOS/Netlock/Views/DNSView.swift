@@ -30,7 +30,7 @@ struct DNSView: View {
 
                 CardGroup(
                     title: "Filter VPN",
-                    footer: "Netlock runs this iPhone's VPN connection, so every app's lookups go through the filter — not just Safari's. iOS allows one VPN at a time, which is why it also stops another VPN from taking DNS while it runs."
+                    footer: "Netlock runs this iPhone's VPN connection, so every app's lookups go through the filter — not just Safari's. iOS allows one VPN at a time. With Allow other VPNs on, another VPN can run for up to 1 hour; then Netlock reconnects."
                 ) {
                     CardToggle(
                         symbol: "lock.shield.fill",
@@ -68,15 +68,19 @@ struct DNSView: View {
 
                 }
 
-                if model.vpnConnected {
+                                if model.vpnConnected || model.otherVPNAllowed {
                     CardGroup(
-                        title: "Bypassed",
-                        footer: "Netlock takes DNS back as soon as its tunnel reconnects."
+                        title: "Other VPN",
+                        footer: model.allowOtherVPN
+                            ? "Netlock reconnects its filter automatically after 1 hour."
+                            : "Netlock reconnects its filter automatically."
                     ) {
                         NoticeCard(
                             symbol: "exclamationmark.triangle.fill",
                             title: "Another VPN is on",
-                            message: "While a different VPN runs, lookups leave through it and never reach the filter."
+                            message: model.allowOtherVPN
+                                ? "It can run for up to 1 hour. Until then, lookups leave through it and do not reach the filter."
+                                : "Lookups leave through it and do not reach the filter until Netlock reconnects."
                         )
 
                         Divider()
@@ -86,7 +90,7 @@ struct DNSView: View {
                         } label: {
                             CardRow(
                                 symbol: "arrow.clockwise",
-                                title: "Take Back Filtering",
+                                title: "Reconnect Now",
                                 showsChevron: false
                             )
                             .font(.subheadline.weight(.semibold))
@@ -94,15 +98,28 @@ struct DNSView: View {
                         .buttonStyle(PressableStyle())
 
                         Divider()
-
                         SettingsPathRow(target: .vpn)
                     }
                 }
 
                 CardGroup(
                     title: "Tailscale and other VPNs",
-                    footer: "iOS runs one VPN at a time, so Netlock and a tailnet cannot both connect. Pause the filter first, then start the other VPN: the tailnet works and nothing is filtered or locked while the pause lasts. The parent PIN is needed to pause; turning filtering back on needs no PIN."
+                    footer: "Turn on Allow other VPNs to let another VPN run for 1 hour; then Netlock reconnects. When it is off, Netlock reconnects at once. To stop filtering until you turn it back on, pause the filter here; the parent PIN is needed to pause, and turning filtering back on needs no PIN."
                 ) {
+                    CardToggle(
+                        symbol: "arrow.triangle.branch",
+                        title: "Allow other VPNs",
+                        subtitle: model.allowOtherVPN
+                            ? "On: another VPN can run for 1 hour"
+                            : "Off: Netlock reconnects right away",
+                        isOn: Binding(
+                            get: { model.allowOtherVPN },
+                            set: { model.setAllowOtherVPN($0) }
+                        )
+                    )
+
+                    Divider()
+
                     if model.filterPaused {
                         StatusRow(
                             symbol: "pause.circle.fill",
@@ -201,8 +218,10 @@ struct DNSView: View {
         if model.filterPaused {
             return "Paused so another VPN can run. Nothing is filtered."
         }
-        if model.vpnConnected {
-            return "Another VPN has taken DNS from the filter."
+        if model.vpnConnected || model.otherVPNAllowed {
+            return model.otherVPNAllowed
+                ? "Another VPN is on. Netlock reconnects after 1 hour."
+                : "Another VPN is on. Netlock is reconnecting."
         }
         if model.dnsEnabled {
             return "Connected — every app's lookups go through the filter."
@@ -219,6 +238,8 @@ struct DNSView: View {
     private var tunnelValue: String {
         if model.filterPaused { return "Paused" }
         if model.dnsEnabled { return "Connected" }
+        if model.otherVPNAllowed { return "Other VPN (1 h)" }
+        if model.vpnConnected { return "Other VPN" }
         if model.tunnelConnecting { return "Connecting" }
         return model.dnsInstalled ? "Off" : "Not set up"
     }

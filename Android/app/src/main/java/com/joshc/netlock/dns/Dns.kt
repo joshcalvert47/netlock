@@ -122,6 +122,60 @@ object Dns {
         return false
     }
 
+    /** Builds a plain lookup for `name`, for example to reach a safe search host. */
+    fun queryPacket(id: Int, name: String, type: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        fun put16(value: Int) {
+            out.write((value ushr 8) and 0xFF)
+            out.write(value and 0xFF)
+        }
+        put16(id)
+        put16(0x0100) // recursion desired
+        put16(1) // one question
+        put16(0)
+        put16(0)
+        put16(0)
+        for (label in name.split('.')) {
+            val bytes = label.toByteArray(Charsets.UTF_8)
+            if (bytes.isEmpty() || bytes.size > 63) continue
+            out.write(bytes.size)
+            out.write(bytes)
+        }
+        out.write(0)
+        put16(type)
+        put16(1)
+        return out.toByteArray()
+    }
+
+    /** The first A or AAAA address in an answer, or null when there is none. */
+    fun firstAddress(response: ByteArray, wantType: Int): ByteArray? {
+        if (response.size < 12) return null
+        val questions = Ipv4.be16(response, 4)
+        val answers = Ipv4.be16(response, 6)
+        if (answers <= 0) return null
+
+        var offset = 12
+        repeat(questions) {
+            val parsed = nameAt(response, offset) ?: return null
+            offset = parsed.second + 4
+        }
+        repeat(answers) {
+            val parsed = nameAt(response, offset) ?: return null
+            val afterName = parsed.second
+            if (afterName + 10 > response.size) return null
+            val type = Ipv4.be16(response, afterName)
+            val length = Ipv4.be16(response, afterName + 8)
+            val start = afterName + 10
+            if (start + length > response.size) return null
+            val size = if (type == TYPE_AAAA) 16 else 4
+            if (type == wantType && length == size) {
+                return response.copyOfRange(start, start + length)
+            }
+            offset = start + length
+        }
+        return null
+    }
+
     /** A name, possibly compressed. Returns the name and the offset after it. */
     private fun nameAt(data: ByteArray, start: Int): Pair<String, Int>? {
         val labels = ArrayList<String>()

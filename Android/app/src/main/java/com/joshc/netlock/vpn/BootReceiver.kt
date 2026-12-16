@@ -15,6 +15,13 @@ class BootReceiver : BroadcastReceiver() {
         // Alarms do not survive a reboot, so quiet hours are re-armed here.
         Schedule.arm(context)
         if (!Prefs.wanted || Prefs.paused) return
+        // If another VPN still has its hour, wait for the alarm instead of
+        // starting right away.
+        val remaining = Prefs.reconnectAt - System.currentTimeMillis()
+        if (Prefs.revoked && remaining > 0) {
+            Reconnect.scheduleIn(context, remaining)
+            return
+        }
         FilterVpnService.start(context)
     }
 }

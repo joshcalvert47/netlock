@@ -3,6 +3,7 @@ import Foundation
 import ManagedSettings
 import NetworkExtension
 import Observation
+import WidgetKit
 
 /// Single source of truth for the protection layers. Every value shown in the
 /// UI is read back from the system, never from "we configured it once".
@@ -21,6 +22,7 @@ final class ProtectionModel {
         static let denyInstalls = "denyAppInstallsWanted"
         static let paused = "filterVPNPaused"
         static let screenTimePasscode = "screenTimePasscodeConfirmed"
+        static let allowOtherVPN = "allowOtherVPN"
     }
 
     private let shields = ShieldController()
@@ -67,6 +69,48 @@ final class ProtectionModel {
     /// Nothing is filtered or locked while this is true: the dead-man switch is
     /// off on purpose, and only the PIN can set it.
     var filterPaused: Bool
+    /// Another VPN is running. It may keep the VPN slot until this time (one
+    /// hour after it took over); after that Netlock reconnects its own tunnel.
+    var otherVPNUntil: Date?
+    /// Off by default. When on, another VPN can run for one hour before Netlock
+    /// reconnects. When off, Netlock reconnects right away.
+    var allowOtherVPN: Bool
+    var otherVPNAllowed: Bool {
+        guard allowOtherVPN, let otherVPNUntil else { return false }
+        return otherVPNUntil > .now
+    }
+
+    /// Blocked and total lookups per day for the last seven days.
+    var weekly: [NetlockShared.DailyStat] = NetlockShared.weeklyStats()
+
+    /// Per-app daily limits and the schedule that blocks chosen apps.
+    struct LimitRule: Identifiable {
+        let id: UUID
+        var minutes: Int
+        var selection: FamilyActivitySelection
+
+        var appCount: Int {
+            selection.applicationTokens.count + selection.categoryTokens.count
+        }
+    }
+
+    var limitRules: [LimitRule] = []
+    var limitScheduleOn = NetlockShared.scheduleOn
+    var limitScheduleStart = NetlockShared.scheduleStart
+    var limitScheduleEnd = NetlockShared.scheduleEnd
+    var limitScheduleSelection = FamilyActivitySelection()
+
+    /// Bedtime mode, the whole-device daily limit and the restriction pause.
+    var bedtimeOn = NetlockShared.bedtimeOn
+    var bedtimeStart = NetlockShared.bedtimeStart
+    var bedtimeEnd = NetlockShared.bedtimeEnd
+    var dailyLimitMinutes = NetlockShared.dailyLimitMinutes
+    var restrictionsPausedUntil: Date? = NetlockShared.pauseUntil
+
+    var restrictionsPaused: Bool {
+        guard let until = restrictionsPausedUntil else { return false }
+        return until > .now
+    }
 
     var message: String?
 
@@ -105,6 +149,10 @@ final class ProtectionModel {
         userKeywords = NetlockShared.userKeywords
         blockedBrowserIDs = Set(defaults.stringArray(forKey: Key.blockedBrowserIDs) ?? [])
         filterPaused = defaults.bool(forKey: Key.paused)
+        let allowOther = defaults.bool(forKey: Key.allowOtherVPN)
+        allowOtherVPN = allowOther
+        if !allowOther { NetlockShared.clearOtherVPNWindow() }
+        otherVPNUntil = NetlockShared.otherVPNUntil
         // "shieldSelection" is the key used before apps and browsers were split.
         appSelection = Self.decodeSelection(
             defaults.data(forKey: Key.apps) ?? defaults.data(forKey: "shieldSelection")
@@ -117,6 +165,143 @@ final class ProtectionModel {
         )) ?? []
         sharedEvents = NetlockShared.events()
         detectedBrowsers = AppDetector.probedInstalled()
+        loadLimits()
+    }
+
+    private func reloadRestrictions() {
+        bedtimeOn = NetlockShared.bedtimeOn
+        bedtimeStart = NetlockShared.bedtimeStart
+        bedtimeEnd = NetlockShared.bedtimeEnd
+        dailyLimitMinutes = NetlockShared.dailyLimitMinutes
+        restrictionsPausedUntil = NetlockShared.pauseUntil
+    }
+
+    private func loadLimits() {
+        limitRules = NetlockShared.limitRules.compactMap { rule in
+            let selection = ScreenTimeLimits.decode(rule.selection)
+            guard !selection.applicationTokens.isEmpty || !selection.categoryTokens.isEmpty else {
+                return nil
+            }
+            return LimitRule(
+                id: UUID(uuidString: rule.id) ?? UUID(),
+                minutes: rule.minutes,
+                selection: selection
+            )
+        }
+        limitScheduleSelection = ScreenTimeLimits.decode(NetlockShared.scheduleSelection)
+    }
+
+    private func saveLimits() {
+        let data: [NetlockShared.LimitRuleData] = limitRules.compactMap { rule in
+            guard let encoded = ScreenTimeLimits.encode(rule.selection) else { return nil }
+            return NetlockShared.LimitRuleData(
+                id: rule.id.uuidString,
+                minutes: rule.minutes,
+                selection: encoded
+            )
+        }
+        NetlockShared.setLimitRules(data)
+        NetlockShared.setScheduleWindow(start: limitScheduleStart, end: limitScheduleEnd)
+        NetlockShared.setScheduleOn(limitScheduleOn)
+        NetlockShared.setScheduleSelection(ScreenTimeLimits.encode(limitScheduleSelection))
+        ScreenTimeLimits.apply()
+    }
+
+    // MARK: - App limits and schedule
+
+    func addLimitRule(selection: FamilyActivitySelection, minutes: Int) {
+        guard !selection.applicationTokens.isEmpty || !selection.categoryTokens.isEmpty else {
+            message = "Choose at least one app first."
+            return
+        }
+        guard minutes >= 1 else { return }
+        limitRules.append(
+            LimitRule(id: UUID(), minutes: min(minutes, 24 * 60), selection: selection)
+        )
+        saveLimits()
+    }
+
+    func removeLimitRule(id: UUID) {
+        limitRules.removeAll { $0.id == id }
+        saveLimits()
+    }
+
+    func updateLimitRule(id: UUID, minutes: Int) {
+        guard let index = limitRules.firstIndex(where: { $0.id == id }), minutes >= 1 else { return }
+        limitRules[index].minutes = min(minutes, 24 * 60)
+        saveLimits()
+    }
+
+    func setLimitSchedule(on: Bool) {
+        limitScheduleOn = on
+        saveLimits()
+    }
+
+    func setLimitSchedule(start: Int, end: Int) {
+        limitScheduleStart = min(max(start, 0), 1439)
+        limitScheduleEnd = min(max(end, 0), 1439)
+        saveLimits()
+    }
+
+    func setLimitScheduleSelection(_ selection: FamilyActivitySelection) {
+        limitScheduleSelection = selection
+        saveLimits()
+    }
+
+    func setBedtime(on: Bool) {
+        bedtimeOn = on
+        saveRestrictions()
+    }
+
+    func setBedtimeWindow(start: Int, end: Int) {
+        bedtimeStart = min(max(start, 0), 1439)
+        bedtimeEnd = min(max(end, 0), 1439)
+        saveRestrictions()
+    }
+
+    /// Pass nil to turn the whole-device daily limit off.
+    func setDailyLimit(minutes: Int?) {
+        if let minutes {
+            dailyLimitMinutes = min(max(minutes, 15), 12 * 60)
+        } else {
+            dailyLimitMinutes = 0
+        }
+        saveRestrictions()
+    }
+
+    private func saveRestrictions() {
+        NetlockShared.setBedtimeOn(bedtimeOn)
+        NetlockShared.setBedtimeWindow(start: bedtimeStart, end: bedtimeEnd)
+        NetlockShared.setDailyLimitMinutes(dailyLimitMinutes)
+        ScreenTimeLimits.apply()
+    }
+
+    /// Pauses the Screen Time restrictions for `duration` seconds, or until the
+    /// parent resumes when nil. The pause is stored in the App Group and a
+    /// DeviceActivity interval ends it while the app is closed.
+    func pauseRestrictions(for duration: TimeInterval?) {
+        let until: Date
+        if let duration {
+            until = Date().addingTimeInterval(duration)
+        } else {
+            until = Date().addingTimeInterval(10 * 365 * 86_400)
+        }
+        NetlockShared.setPause(until: until)
+        restrictionsPausedUntil = until
+        NetlockShared.log(
+            "limits",
+            duration == nil
+                ? "Restrictions paused until resumed"
+                : "Restrictions paused for \(Int(duration! / 60)) min"
+        )
+        ScreenTimeLimits.apply()
+    }
+
+    func resumeRestrictions() {
+        NetlockShared.setPause(until: nil)
+        restrictionsPausedUntil = nil
+        NetlockShared.log("limits", "Restrictions resumed")
+        ScreenTimeLimits.apply()
     }
 
     // MARK: - Derived state
@@ -174,9 +359,9 @@ final class ProtectionModel {
         guard defaults.bool(forKey: "didCompleteOnboarding"),
               defaults.bool(forKey: Key.filterVPN)
         else { return false }
-        // Another VPN holds the tunnel slot: filtering is gone right now, no
-        // grace period needed.
-        if vpnConnected { return true }
+        // Another VPN is allowed to run for up to an hour. Do not lock while
+        // it holds the slot; Netlock reconnects when the hour is over.
+        if vpnConnected || otherVPNAllowed { return false }
         guard !dnsEnabled, !tunnelConnecting else { return false }
         // The configuration itself was taken away.
         if !dnsInstalled { return true }
@@ -318,11 +503,36 @@ final class ProtectionModel {
         trackAuthorization()
         await runCanaryIfDue()
         sharedEvents = NetlockShared.events()
+        weekly = NetlockShared.weeklyStats()
+        reloadRestrictions()
+        ScreenTimeLimits.apply()
+        updateWidget()
         hasLoaded = true
         Notifier.requestAuthorization()
         startTunnelWatchdog()
         startTunnelHeartbeat()
         resumeFilterVPNIfNeeded()
+    }
+
+    /// Writes the current state to the App Group for the home screen widget
+    /// and asks WidgetKit to redraw it.
+    func updateWidget() {
+        let status: String
+        if filterPaused {
+            status = "Paused"
+        } else if accessRevoked {
+            status = "Access off"
+        } else if isProtectionDown {
+            status = "Protection off"
+        } else if dnsEnabled {
+            status = "Protected"
+        } else if defaults.bool(forKey: Key.filterVPN) {
+            status = "Connecting"
+        } else {
+            status = "Off"
+        }
+        NetlockShared.setWidgetState(status: status, blockedToday: NetlockShared.blockedToday)
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     private func refreshDNS() async {
@@ -337,16 +547,35 @@ final class ProtectionModel {
             && !snapshot.enabled
             && !snapshot.connecting
 
-        if filterPaused || snapshot.enabled || !defaults.bool(forKey: Key.filterVPN) {
+        let wanted = defaults.bool(forKey: Key.filterVPN)
+        let now = Date.now
+        if filterPaused || !wanted {
             tunnelDownSince = nil
-        } else if !snapshot.connecting, tunnelDownSince == nil {
+            if filterPaused { NetlockShared.clearOtherVPNWindow() }
+        } else if snapshot.enabled {
+            tunnelDownSince = nil
+            NetlockShared.clearOtherVPNWindow()
+        } else if snapshot.connecting {
+            // The tunnel is coming back; leave the hour alone.
+        } else if allowOtherVPN, vpnConnected || NetlockShared.otherVPNUntil != nil {
+            // Another VPN took the slot (or the tunnel stopped on its own).
+            // With Allow other VPNs on, give it one hour, then reconnect.
+            let until = NetlockShared.beginOtherVPNWindow()
+            if until > now {
+                await tunnel.suspendOnDemand()
+            } else if snapshot.installed {
+                await tunnel.rearmOnDemand()
+            }
+        } else if tunnelDownSince == nil {
             tunnelDownSince = .now
         }
+        otherVPNUntil = NetlockShared.otherVPNUntil
+        updateWidget()
 
         // The on-demand rule is what brings the tunnel back after a reboot or a
-        // network change. Nothing in the app can stop another VPN taking the
-        // slot, so the rule is re-armed whenever it goes missing.
-        if !filterPaused, snapshot.installed, !snapshot.onDemand, defaults.bool(forKey: Key.filterVPN) {
+        // network change. While another VPN is allowed to run it stays off.
+        if !filterPaused, snapshot.installed, wanted,
+           !otherVPNAllowed, !snapshot.onDemand {
             await tunnel.rearmOnDemand()
         }
         updateLockdown()
@@ -597,6 +826,10 @@ final class ProtectionModel {
         filterPaused = false
         defaults.set(false, forKey: Key.paused)
         NetlockShared.setPaused(false)
+        NetlockShared.clearOtherVPNWindow()
+        otherVPNUntil = nil
+        recoveryAttempt = 0
+        warnedTunnelTakeover = false
         isWorking = true
         do {
             try await tunnel.enable(
@@ -628,6 +861,8 @@ final class ProtectionModel {
         isWorking = false
         await refreshDNS()
         vpnConnected = !filterPaused && VPNMonitor.isConnected() && !dnsEnabled && !tunnelConnecting
+        otherVPNUntil = nil
+        NetlockShared.clearOtherVPNWindow()
         // A PIN-approved shutdown is the one case where the lock comes off
         // without the tunnel being back.
         shields.clearLockdown()
@@ -655,6 +890,8 @@ final class ProtectionModel {
         // Set before the stop: the extension reads this in `stopTunnel`, and the
         // stop can land before this method resumes.
         NetlockShared.setPaused(true)
+        NetlockShared.clearOtherVPNWindow()
+        otherVPNUntil = nil
         do {
             try await tunnel.pause()
             filterPaused = true
@@ -729,12 +966,37 @@ final class ProtectionModel {
               !warnedTunnelTakeover
         else { return }
         warnedTunnelTakeover = true
-        recordTamper("Another VPN replaced the filter VPN.")
-        message = "Another VPN replaced Netlock and took DNS with it. Netlock is asking iOS for the connection back — accept the prompt to keep filtering."
-        Notifier.post(
-            title: "Filtering was replaced",
-            body: "Another VPN took DNS from Netlock. Open Netlock to take the connection back."
-        )
+        if allowOtherVPN {
+            recordTamper("Another VPN replaced the filter VPN. Netlock reconnects in 1 hour.")
+            NetlockShared.log("takeover", "Another VPN took the connection. Netlock reconnects in 1 hour.")
+            Notifier.post(
+                title: "Another VPN is on",
+                body: "Netlock lets it run for 1 hour, then reconnects the filter."
+            )
+        } else {
+            recordTamper("Another VPN replaced the filter VPN. Netlock is reconnecting.")
+            NetlockShared.log("takeover", "Another VPN took the connection. Netlock is reconnecting.")
+            Notifier.post(
+                title: "Another VPN is on",
+                body: "Netlock is reconnecting the filter."
+            )
+        }
+    }
+
+    /// Lets another VPN run for up to one hour before Netlock reconnects.
+    /// Off by default. Turning it off drops any running hour and reconnects
+    /// the filter at once.
+    func setAllowOtherVPN(_ on: Bool) {
+        allowOtherVPN = on
+        defaults.set(on, forKey: Key.allowOtherVPN)
+        NetlockShared.setAllowOtherVPN(on)
+        guard !on else { return }
+        NetlockShared.clearOtherVPNWindow()
+        otherVPNUntil = nil
+        Task {
+            await refreshDNS()
+            recoverFilterVPN()
+        }
     }
 
     /// The canary is the only layer that checks the result instead of the
@@ -779,6 +1041,7 @@ final class ProtectionModel {
     private var shouldRecoverFilterVPN: Bool {
         defaults.bool(forKey: Key.filterVPN)
             && !filterPaused
+            && !otherVPNAllowed
             && dnsInstalled
             && !dnsEnabled
             && !tunnelConnecting
@@ -800,6 +1063,7 @@ final class ProtectionModel {
             guard self.shouldRecoverFilterVPN else { return }
 
             do {
+                await self.tunnel.rearmOnDemand()
                 try await self.tunnel.start()
             } catch {
                 if !self.warnedTunnelFailure {
@@ -815,6 +1079,8 @@ final class ProtectionModel {
             if self.dnsEnabled {
                 self.recoveryAttempt = 0
                 self.warnedTunnelTakeover = false
+                NetlockShared.clearOtherVPNWindow()
+                self.otherVPNUntil = nil
             }
         }
     }

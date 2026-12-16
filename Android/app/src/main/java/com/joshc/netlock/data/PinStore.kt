@@ -20,8 +20,8 @@ object PinStore {
     private const val KEY_RECOVERY_FAILS = "pinRecoveryFails"
     private const val KEY_RECOVERY_UNTIL = "pinRecoveryUntil"
 
-    const val MIN_LENGTH = 4
-    const val MAX_LENGTH = 8
+    const val MIN_LENGTH = 6
+    const val MAX_LENGTH = 6
 
     private val lockoutDurations = longArrayOf(60_000, 300_000, 900_000, 3_600_000)
 

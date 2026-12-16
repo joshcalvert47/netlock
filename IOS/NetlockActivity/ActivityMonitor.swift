@@ -1,9 +1,202 @@
 import DeviceActivity
+import FamilyControls
+import Foundation
+import ManagedSettings
 
-/// The DeviceActivity monitor used to put the VPN-app shields back every two
-/// hours. Netlock no longer detects or blocks VPN apps: iOS allows one VPN at a
-/// time, so another VPN stops the filter tunnel instead of slipping past it, and
-/// a parent who wants a tailnet pauses filtering on purpose. There is nothing
-/// left to repair, and the app no longer registers windows, so this monitor is
-/// idle. The target stays in the project so the bundle layout does not change.
-final class ActivityMonitor: DeviceActivityMonitor {}
+/// Runs inside the Screen Time monitor extension. The app registers daily app
+/// limits, the schedule, bedtime mode, the daily device limit and the pause
+/// window; when a threshold is reached or a window opens, this puts the shields
+/// on, and takes them off when the window closes, a pause starts or a new day
+/// begins.
+final class ActivityMonitor: DeviceActivityMonitor {
+    private let limits = ManagedSettingsStore(named: ManagedSettingsStore.Name("Netlock.Limits"))
+    private let schedule = ManagedSettingsStore(named: ManagedSettingsStore.Name("Netlock.Schedule"))
+    private let bedtime = ManagedSettingsStore(named: ManagedSettingsStore.Name("Netlock.Bedtime"))
+    private let daily = ManagedSettingsStore(named: ManagedSettingsStore.Name("Netlock.Daily"))
+
+    private let eventPrefix = "netlock.limit."
+    private let dailyEvent = "netlock.daily.reached"
+
+    override func intervalDidStart(for activity: DeviceActivityName) {
+        super.intervalDidStart(for: activity)
+        let name = activity.rawValue
+        if name == "netlock.limits" {
+            // A new day: limits start again from zero.
+            NetlockShared.clearLimitReached()
+            clearLimits()
+        } else if name == "netlock.daily" {
+            // A new day: the device budget starts again from zero.
+            NetlockShared.clearDailyReached()
+            clearDaily()
+        } else if name.hasPrefix("netlock.bedtime") {
+            if !NetlockShared.isPauseActive { applyBedtime() }
+        } else if name.hasPrefix("netlock.schedule") {
+            if !NetlockShared.isPauseActive { applySchedule() }
+        } else if name == "netlock.pause" {
+            if NetlockShared.isPauseActive { clearAll() }
+        }
+    }
+
+    override func intervalDidEnd(for activity: DeviceActivityName) {
+        super.intervalDidEnd(for: activity)
+        let name = activity.rawValue
+        if name.hasPrefix("netlock.schedule") {
+            clearSchedule()
+        } else if name.hasPrefix("netlock.bedtime") {
+            clearBedtime()
+        } else if name == "netlock.pause" {
+            // A timed pause is over: put back whatever should still be on.
+            // Stopping the activity while a pause is still running also lands
+            // here, so only a pause that has really ended is cleared.
+            guard let until = NetlockShared.pauseUntil, until <= Date() else { return }
+            NetlockShared.setPause(until: nil)
+            reapplyRestrictions()
+        }
+    }
+
+    override func eventDidReachThreshold(
+        _ event: DeviceActivityEvent.Name,
+        activity: DeviceActivityName
+    ) {
+        super.eventDidReachThreshold(event, activity: activity)
+
+        if event.rawValue == dailyEvent {
+            NetlockShared.markDailyReached()
+            if !NetlockShared.isPauseActive { applyDaily() }
+            return
+        }
+
+        guard event.rawValue.hasPrefix(eventPrefix) else { return }
+        let id = String(event.rawValue.dropFirst(eventPrefix.count))
+        guard NetlockShared.limitRules.contains(where: { $0.id == id }) else { return }
+        // Remember the rule even during a pause, so the shield comes back when
+        // the pause ends.
+        NetlockShared.markLimitReached(id)
+        guard !NetlockShared.isPauseActive else { return }
+        applyLimits(NetlockShared.limitReachedIDs)
+    }
+
+    // MARK: - Shields
+
+    private func decode(_ data: Data) -> FamilyActivitySelection {
+        (try? PropertyListDecoder().decode(FamilyActivitySelection.self, from: data))
+            ?? FamilyActivitySelection()
+    }
+
+    private func applyLimits(_ reached: Set<String>) {
+        guard !reached.isEmpty else { return }
+        var apps: Set<ApplicationToken> = []
+        var categories: Set<ActivityCategoryToken> = []
+        for rule in NetlockShared.limitRules where reached.contains(rule.id) {
+            let selection = decode(rule.selection)
+            apps.formUnion(selection.applicationTokens)
+            categories.formUnion(selection.categoryTokens)
+        }
+        if !apps.isEmpty { limits.shield.applications = apps }
+        if !categories.isEmpty {
+            limits.shield.applicationCategories = .specific(categories)
+        }
+    }
+
+    private func applySchedule() {
+        guard NetlockShared.scheduleOn,
+              let data = NetlockShared.scheduleSelection,
+              let selection = try? PropertyListDecoder().decode(
+                FamilyActivitySelection.self,
+                from: data
+              )
+        else { return }
+
+        let apps = selection.applicationTokens
+        schedule.shield.applications = apps.isEmpty ? nil : apps
+        let categories = selection.categoryTokens
+        schedule.shield.applicationCategories = categories.isEmpty
+            ? nil
+            : .specific(categories)
+    }
+
+    private func applyBedtime() {
+        applyAllExceptEssentials(to: bedtime)
+    }
+
+    private func applyDaily() {
+        applyAllExceptEssentials(to: daily)
+    }
+
+    /// Shields every app except Netlock and the essentials, the same set the
+    /// dead-man switch keeps usable.
+    private func applyAllExceptEssentials(to store: ManagedSettingsStore) {
+        var exempt: Set<ApplicationToken> = []
+        for bundleID in NetlockShared.essentialBundleIDs where NetlockShared.essentialsOn {
+            if let token = Application(bundleIdentifier: bundleID).token {
+                exempt.insert(token)
+            }
+        }
+        if let token = Application(bundleIdentifier: NetlockShared.appBundleID).token {
+            exempt.insert(token)
+        }
+        store.shield.applications = nil
+        store.shield.applicationCategories = .all(except: exempt)
+    }
+
+    private func clearLimits() {
+        limits.shield.applications = nil
+        limits.shield.applicationCategories = nil
+    }
+
+    private func clearSchedule() {
+        schedule.shield.applications = nil
+        schedule.shield.applicationCategories = nil
+    }
+
+    private func clearBedtime() {
+        bedtime.shield.applications = nil
+        bedtime.shield.applicationCategories = nil
+    }
+
+    private func clearDaily() {
+        daily.shield.applications = nil
+        daily.shield.applicationCategories = nil
+    }
+
+    private func clearAll() {
+        clearLimits()
+        clearSchedule()
+        clearBedtime()
+        clearDaily()
+    }
+
+    /// Puts back what should be on right now: a timed pause has just ended, so
+    /// a running schedule or bedtime, an app limit already reached today and a
+    /// daily budget already used up all return.
+    private func reapplyRestrictions() {
+        guard !NetlockShared.isPauseActive else { return }
+        clearAll()
+        let minute = currentMinute()
+        applyLimits(NetlockShared.limitReachedIDs)
+        if NetlockShared.scheduleOn,
+           inWindow(start: NetlockShared.scheduleStart, end: NetlockShared.scheduleEnd, minute: minute) {
+            applySchedule()
+        }
+        if NetlockShared.bedtimeOn,
+           inWindow(start: NetlockShared.bedtimeStart, end: NetlockShared.bedtimeEnd, minute: minute) {
+            applyBedtime()
+        }
+        if NetlockShared.dailyLimitMinutes > 0, NetlockShared.isDailyReachedToday {
+            applyDaily()
+        }
+    }
+
+    private func inWindow(start: Int, end: Int, minute: Int) -> Bool {
+        guard start != end else { return false }
+        if start < end {
+            return minute >= start && minute < end
+        }
+        return minute >= start || minute < end
+    }
+
+    private func currentMinute() -> Int {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+    }
+}

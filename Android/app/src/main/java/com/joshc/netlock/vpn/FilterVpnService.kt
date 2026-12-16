@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -16,8 +18,11 @@ import com.joshc.netlock.R
 import com.joshc.netlock.data.EventLog
 import com.joshc.netlock.data.Prefs
 import com.joshc.netlock.data.Schedule
+import com.joshc.netlock.dns.DnsProxyUpstream
+import com.joshc.netlock.dns.DohClient
 import com.joshc.netlock.dns.DomainFilter
 import com.joshc.netlock.dns.Ipv4
+import java.net.InetAddress
 
 /**
  * The DNS filter. Only the resolver's own address is routed into the tunnel, so
@@ -45,6 +50,8 @@ class FilterVpnService : VpnService() {
         private const val CLIENT6 = "fd11:222::1"
         private const val SERVER6 = "fd11:222::2"
         private const val FALLBACK_IP6 = "2606:4700:4700::1113"
+        private const val FALLBACK_IP_ALT = "1.1.1.2"
+        private const val FALLBACK_IP6_ALT = "2606:4700:4700::1112"
 
         fun start(context: Context) {
             val intent = Intent(context, FilterVpnService::class.java).setAction(ACTION_START)
@@ -68,6 +75,7 @@ class FilterVpnService : VpnService() {
             ACTION_PAUSE -> {
                 Prefs.paused = true
                 Prefs.wanted = true
+                Reconnect.cancel(this)
                 EventLog.log("filter", "Filter paused for another VPN")
                 stopFilter()
                 stopSelf()
@@ -77,6 +85,7 @@ class FilterVpnService : VpnService() {
             ACTION_STOP -> {
                 Prefs.wanted = false
                 Prefs.paused = false
+                Reconnect.cancel(this)
                 EventLog.log("filter", "Filter turned off")
                 stopFilter()
                 stopSelf()
@@ -111,9 +120,19 @@ class FilterVpnService : VpnService() {
         }
 
         if (descriptor == null) {
-            // Consent was withdrawn, or another VPN holds the only slot.
-            EventLog.log("filter", "Could not start: consent refused or another VPN holds the slot")
-            Prefs.wanted = false
+            // Consent was withdrawn, or another VPN holds the only slot. If the
+            // filter was already on, keep trying: the other VPN may still have
+            // its hour.
+            val reclaiming = Prefs.wanted || Prefs.revoked
+            if (reclaiming && !Prefs.paused) {
+                Prefs.revoked = true
+                FilterState.setRevoked(true)
+                EventLog.log("filter", "Another VPN holds the slot. Will try again.")
+                Reconnect.scheduleIn(this, Reconnect.RETRY_MS)
+            } else {
+                EventLog.log("filter", "Could not start: consent refused or another VPN holds the slot")
+                Prefs.wanted = false
+            }
             stopFilter()
             stopSelf()
             return
@@ -127,19 +146,65 @@ class FilterVpnService : VpnService() {
             dohHost = DOH_HOST,
             dohAddress = Ipv4.address(FALLBACK_IP),
             dohAddress6 = try {
-                java.net.InetAddress.getByName(FALLBACK_IP6).address
+                InetAddress.getByName(FALLBACK_IP6).address
             } catch (error: Exception) {
                 ByteArray(0)
-            }
+            },
+            adultFilter = { Prefs.adultFilter },
+            safeSearch = { Prefs.safeSearch },
+            upstream = DohClient(
+                endpoint = DnsProxyUpstream.endpoint(),
+                fallbacks = fallbackServers(),
+                protectSocket = { socket -> protect(socket) },
+                protectDatagram = { socket -> protect(socket) }
+            )
         ).also { it.start() }
 
         Schedule.arm(this)
+        Reconnect.cancel(this)
         Prefs.wanted = true
         Prefs.paused = false
         Prefs.revoked = false
         FilterState.setRevoked(false)
         FilterState.setRunning(true)
         EventLog.log("filter", "Filter started")
+    }
+
+    /**
+     * The resolver IPs to try after DoH: Cloudflare's family pair first, then
+     * the DNS servers of the network under the tunnel. Networks that block
+     * DoH and outside DNS still allow their own resolver, so filtering keeps
+     * working there.
+     */
+    private fun fallbackServers(): List<InetAddress> {
+        val servers = mutableListOf<InetAddress>()
+        for (ip in listOf(FALLBACK_IP, FALLBACK_IP_ALT, FALLBACK_IP6, FALLBACK_IP6_ALT)) {
+            try {
+                servers.add(InetAddress.getByName(ip))
+            } catch (error: Exception) {
+                // Skip a family this phone cannot use.
+            }
+        }
+        servers.addAll(underlyingDnsServers())
+        return servers
+    }
+
+    /** DNS servers of the first real network below this VPN. */
+    private fun underlyingDnsServers(): List<InetAddress> {
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return emptyList()
+        val networks = buildList {
+            manager.activeNetwork?.let(::add)
+            addAll(manager.allNetworks ?: emptyArray())
+        }
+        for (network in networks) {
+            val caps = manager.getNetworkCapabilities(network) ?: continue
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+            val properties = manager.getLinkProperties(network) ?: continue
+            val dns = properties.dnsServers.filter { it.address != null && it.address.isNotEmpty() }
+            if (dns.isNotEmpty()) return dns
+        }
+        return emptyList()
     }
 
     private fun stopFilter() {
@@ -157,9 +222,9 @@ class FilterVpnService : VpnService() {
     }
 
     /**
-     * The system calls this when another VPN app takes the one VPN slot. Android
-     * gives an app no way to stop that or to lock the phone, so the honest answer
-     * is a notification and a flag the app shows on the next launch.
+     * The system calls this when another VPN app takes the one VPN slot. With
+     * Allow other VPNs on, let it run for one hour and then try to take the
+     * slot back. When off, try to take it back at once.
      */
     override fun onRevoke() {
         super.onRevoke()
@@ -167,7 +232,17 @@ class FilterVpnService : VpnService() {
         Prefs.revoked = true
         Prefs.wanted = true
         FilterState.setRevoked(true)
-        EventLog.log("takeover", "Another VPN took the connection")
+        if (!Prefs.paused) {
+            if (Prefs.allowOtherVPN) {
+                Reconnect.scheduleIn(this, Reconnect.HOUR_MS)
+                EventLog.log("takeover", "Another VPN took the connection. Netlock reconnects in 1 hour.")
+            } else {
+                Reconnect.scheduleIn(this, Reconnect.QUICK_MS)
+                EventLog.log("takeover", "Another VPN took the connection. Netlock is reconnecting.")
+            }
+        } else {
+            EventLog.log("takeover", "Another VPN took the connection")
+        }
         notifyRevoked()
         stopSelf()
     }
@@ -214,8 +289,14 @@ class FilterVpnService : VpnService() {
 
     private fun notifyRevoked() {
         val notification = notificationBuilder()
-            .setContentTitle("Another VPN took over")
-            .setContentText("DNS filtering has stopped. Open Netlock to take it back.")
+            .setContentTitle(getString(R.string.notify_other_vpn_title))
+            .setContentText(
+                when {
+                    Prefs.paused -> getString(R.string.notify_other_vpn_paused)
+                    Prefs.allowOtherVPN -> getString(R.string.notify_other_vpn_text)
+                    else -> getString(R.string.notify_other_vpn_text_off)
+                }
+            )
             .setOngoing(false)
             .build()
         getSystemService(NotificationManager::class.java).notify(REVOKED_ID, notification)

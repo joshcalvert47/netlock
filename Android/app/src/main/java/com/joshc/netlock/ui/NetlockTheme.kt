@@ -5,43 +5,123 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF166B45),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFCDEBD9),
-    onPrimaryContainer = Color(0xFF0E3F29),
-    secondary = Color(0xFF5B6158),
-    background = Color(0xFFF3F1EA),
-    onBackground = Color(0xFF1B1D19),
-    surface = Color.White,
-    onSurface = Color(0xFF1B1D19),
-    surfaceVariant = Color(0xFFE7E5DC),
-    onSurfaceVariant = Color(0xFF47483F),
-    error = Color(0xFFB3261E)
+/**
+ * The iOS palette, carried over one colour at a time: a deep navy field with a
+ * pale blue shield. Blue carries the healthy state, orange warns and red
+ * reports a gap.
+ */
+@Immutable
+data class Palette(
+    val dark: Boolean,
+    val accent: Color,
+    val accentSoft: Color,
+    val navy: Color,
+    val orange: Color,
+    val red: Color,
+    val ink: Color,
+    val body: Color,
+    val hairline: Color,
+    val track: Color,
+    val surface: Color,
+    val card: Color,
+    val cardLine: Color,
+    val cardEdge: Color,
+    val background: Color,
+    val backgroundTop: Color
 )
 
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFF7FD9A8),
-    onPrimary = Color(0xFF00391F),
-    primaryContainer = Color(0xFF0D4C31),
-    onPrimaryContainer = Color(0xFFCDEBD9),
-    secondary = Color(0xFFBFC7BA),
-    background = Color(0xFF12140F),
-    onBackground = Color(0xFFE4E3DA),
-    surface = Color(0xFF1B1E18),
-    onSurface = Color(0xFFE4E3DA),
-    surfaceVariant = Color(0xFF2A2E26),
-    onSurfaceVariant = Color(0xFFC4C8BC),
-    error = Color(0xFFF2B8B5),
-    onError = Color(0xFF601410)
+private val LightPalette = Palette(
+    dark = false,
+    accent = Color(0xFF2666EB),
+    accentSoft = Color(0xFF99C2FF),
+    navy = Color(0xFF0D173D),
+    orange = Color(0xFFFF9500),
+    red = Color(0xFFFF3B30),
+    ink = Color(0xFF14161C),
+    body = Color(0xFF5A6272),
+    hairline = Color(0x1414161C),
+    track = Color(0x1A14161C),
+    surface = Color(0xFFF1F2F6),
+    card = Color(0xFFFFFFFF),
+    cardLine = Color(0xFFD6E0F5),
+    cardEdge = Color(0xFFCCD9F0),
+    background = Color(0xFFE6F0FF),
+    backgroundTop = Color(0xFFEDF5FF)
 )
+
+private val DarkPalette = Palette(
+    dark = true,
+    accent = Color(0xFF6BA8FF),
+    accentSoft = Color(0xFF99C2FF),
+    navy = Color(0xFF0D173D),
+    orange = Color(0xFFFF9F0A),
+    red = Color(0xFFFF453A),
+    ink = Color(0xFFF2F4FA),
+    body = Color(0xFFA6AFC2),
+    hairline = Color(0x1FFFFFFF),
+    track = Color(0x1AFFFFFF),
+    surface = Color(0xFF1E2433),
+    card = Color(0xFF171F45),
+    cardLine = Color(0x1FFFFFFF),
+    cardEdge = Color(0xFF0D142E),
+    background = Color(0xFF080F2B),
+    backgroundTop = Color(0xFF121F4D)
+)
+
+val LocalPalette = staticCompositionLocalOf { LightPalette }
+
+/** The palette for the current system setting. Only valid inside NetlockTheme. */
+val palette: Palette
+    @Composable get() = LocalPalette.current
 
 @Composable
 fun NetlockTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
-        content = content
-    )
+    val p = if (isSystemInDarkTheme()) DarkPalette else LightPalette
+
+    val colors = if (p.dark) {
+        darkColorScheme(
+            primary = p.accent,
+            onPrimary = Color.White,
+            primaryContainer = p.accent.copy(alpha = 0.22f),
+            onPrimaryContainer = p.ink,
+            secondary = p.body,
+            onSecondary = Color.White,
+            background = p.background,
+            onBackground = p.ink,
+            surface = p.card,
+            onSurface = p.ink,
+            surfaceVariant = p.surface,
+            onSurfaceVariant = p.body,
+            error = p.red,
+            onError = Color.White,
+            outline = p.cardLine
+        )
+    } else {
+        lightColorScheme(
+            primary = p.accent,
+            onPrimary = Color.White,
+            primaryContainer = p.accent.copy(alpha = 0.14f),
+            onPrimaryContainer = p.ink,
+            secondary = p.body,
+            onSecondary = Color.White,
+            background = p.background,
+            onBackground = p.ink,
+            surface = p.card,
+            onSurface = p.ink,
+            surfaceVariant = p.surface,
+            onSurfaceVariant = p.body,
+            error = p.red,
+            onError = Color.White,
+            outline = p.cardLine
+        )
+    }
+
+    CompositionLocalProvider(LocalPalette provides p) {
+        MaterialTheme(colorScheme = colors, content = content)
+    }
 }

@@ -4,9 +4,9 @@ import SwiftUI
 /// controls it instead of leaving the parent to guess.
 enum AppTab: Hashable {
     case protection
-    case screenTime
     case dns
-    case safari
+    case blockers
+    case settings
 }
 
 struct RootView: View {
@@ -16,7 +16,7 @@ struct RootView: View {
     @State private var showOnboarding = false
     @State private var tab: AppTab = .protection
     /// A screen is built the first time it is opened and then kept, so launch
-    /// does one read instead of four and scroll positions survive a tab change.
+    /// does one read instead of three and scroll positions survive a tab change.
     @State private var opened: Set<AppTab> = [.protection]
 
     var body: some View {
@@ -82,17 +82,17 @@ struct RootView: View {
     private var tabs: some View {
         VStack(spacing: 0) {
             ZStack {
-                if opened.contains(.protection) {
-                    page(.protection) { HomeView(openTab: { tab = $0 }) }
-                }
-                if opened.contains(.screenTime) {
-                    page(.screenTime) { ScreenTimeView() }
-                }
                 if opened.contains(.dns) {
                     page(.dns) { DNSView() }
                 }
-                if opened.contains(.safari) {
-                    page(.safari) { SafariView() }
+                if opened.contains(.protection) {
+                    page(.protection) { HomeView(openTab: { tab = $0 }) }
+                }
+                if opened.contains(.blockers) {
+                    page(.blockers) { ScreenTimeView() }
+                }
+                if opened.contains(.settings) {
+                    page(.settings) { SettingsView() }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -123,9 +123,9 @@ struct RootView: View {
     private var tabBar: some View {
         HStack(spacing: 0) {
             tabButton(.protection, "Protection", filled: "shield.lefthalf.filled", outline: "shield")
-            tabButton(.screenTime, "Screen Time", filled: "hourglass", outline: "hourglass")
             tabButton(.dns, "VPN", filled: "lock.shield.fill", outline: "lock.shield")
-            tabButton(.safari, "Safari", filled: "safari", outline: "safari")
+            tabButton(.blockers, "Blockers", filled: "hand.raised.fill", outline: "hand.raised")
+            tabButton(.settings, "Settings", filled: "gearshape.fill", outline: "gearshape")
         }
         .padding(.horizontal, 4)
         .padding(.top, 8)

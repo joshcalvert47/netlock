@@ -24,6 +24,10 @@ final class DNSProxy: @unchecked Sendable {
     private var flow: NEPacketTunnelFlow?
     private var filter = DomainFilter(domains: [])
     private var isRunning = false
+    /// Counts waiting to be written to the App Group. Written in small batches
+    /// so a busy network does not write the defaults on every packet.
+    private var pendingQueries = 0
+    private var pendingBlocked = 0
 
     init(upstream: DNSUpstream, dohHost: String, dohAddress: UInt32) {
         self.upstream = upstream
@@ -41,7 +45,16 @@ final class DNSProxy: @unchecked Sendable {
     func stop() {
         isRunning = false
         flow = nil
+        flushStats()
         upstream.cancel()
+    }
+
+    /// Writes the batched daily counts for the report and the widget.
+    private func flushStats() {
+        guard pendingQueries > 0 || pendingBlocked > 0 else { return }
+        NetlockShared.addTraffic(queries: pendingQueries, blocked: pendingBlocked)
+        pendingQueries = 0
+        pendingBlocked = 0
     }
 
     private func readPackets() {
@@ -93,6 +106,9 @@ final class DNSProxy: @unchecked Sendable {
         }
 
         if filter.blocks(query.name) {
+            pendingQueries += 1
+            pendingBlocked += 1
+            if pendingQueries >= 20 { flushStats() }
             send(
                 DNSMessage.reply(to: query, in: datagram.payload, rcode: DNSMessage.rcodeNXDomain),
                 to: client
@@ -100,6 +116,8 @@ final class DNSProxy: @unchecked Sendable {
             return
         }
 
+        pendingQueries += 1
+        if pendingQueries >= 20 { flushStats() }
         let request = datagram.payload
         Task { [weak self] in
             guard let self else { return }
@@ -111,6 +129,8 @@ final class DNSProxy: @unchecked Sendable {
                 // the address that the name resolved to.
                 if let response,
                    DNSMessage.containsBlockedCNAME(in: response, isBlocked: self.filter.blocks) {
+                    self.pendingBlocked += 1
+                    if self.pendingQueries >= 20 { self.flushStats() }
                     self.send(
                         DNSMessage.reply(
                             to: query,
