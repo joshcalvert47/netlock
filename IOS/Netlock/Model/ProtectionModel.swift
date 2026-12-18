@@ -537,6 +537,10 @@ final class ProtectionModel {
         applyAuthorization(shields.authorizationStatus)
         confirmAccess()
         adultFilterOn = shields.isAdultFilterOn
+        if isAuthorized, !parentBlockedApps.isEmpty {
+            await AppDetector.refreshTokenCache()
+            shields.applyApps(appSelection, bundleIDs: Set(parentBlockedApps))
+        }
         appsShielded = shields.areAppsShielded
         browsersShielded = shields.areBrowsersShielded
         detectedBrowsers = await AppDetector.installed()
@@ -785,6 +789,9 @@ final class ProtectionModel {
             return
         }
         let was = appsShielded
+        if enabled, !parentBlockedApps.isEmpty {
+            await AppDetector.refreshTokenCache()
+        }
         await perform {
             if enabled {
                 guard self.isAuthorized else { throw LayerError.notAuthorized }
@@ -1443,9 +1450,18 @@ final class ProtectionModel {
         // Parent-chosen apps need Screen Time access to make their tokens.
         // When access is off the list is left for a later sync.
         let blockedApps = Self.normaliseBundleIDs(settings.blockedApps)
+        if isAuthorized, !blockedApps.isEmpty || blockedApps != parentBlockedApps {
+            await AppDetector.refreshTokenCache()
+        }
         if blockedApps != parentBlockedApps, isAuthorized {
             parentBlockedApps = blockedApps
             defaults.set(blockedApps, forKey: Key.parentBlockedApps)
+            shields.applyApps(appSelection, bundleIDs: Set(parentBlockedApps))
+            appsShielded = shields.areAppsShielded
+            changed = true
+        } else if isAuthorized, !parentBlockedApps.isEmpty, !shields.areAppsShielded {
+            // The parent list was saved before the app token was known. Apply
+            // it again now that the token cache is filled.
             shields.applyApps(appSelection, bundleIDs: Set(parentBlockedApps))
             appsShielded = shields.areAppsShielded
             changed = true

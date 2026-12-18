@@ -99,6 +99,34 @@ enum AppDetector {
         app.token ?? Application(bundleIdentifier: app.bundleID).token
     }
 
+    /// Tokens the system handed over earlier, keyed by bundle identifier.
+    /// A parent blocks an app by bundle identifier only. On newer iOS a fresh
+    /// `Application(bundleIdentifier:)` can come back without a token, so keep
+    /// the token from the installed-app list and use that first.
+    @MainActor private static var tokenCache: [String: ApplicationToken] = [:]
+
+    /// Fills the token cache from the installed-app list and the browser probes.
+    @MainActor
+    static func refreshTokenCache() async {
+        var map = tokenCache
+        for application in await installedApplications() {
+            guard let bundleID = application.bundleIdentifier,
+                  let token = application.token
+            else { continue }
+            map[bundleID] = token
+        }
+        for app in probedInstalled() {
+            if let token = app.token { map[app.bundleID] = token }
+        }
+        tokenCache = map
+    }
+
+    /// The Screen Time token for a bundle identifier a parent sent.
+    @MainActor
+    static func token(forBundleID bundleID: String) -> ApplicationToken? {
+        tokenCache[bundleID] ?? Application(bundleIdentifier: bundleID).token
+    }
+
     // MARK: - Installed-app list
 
     /// iOS 26.4 and later, with the data-access entitlement and authorization.
@@ -122,6 +150,7 @@ enum AppDetector {
                   !seen.contains(bundleID)
             else { continue }
             seen.insert(bundleID)
+            if let token = application.token { tokenCache[bundleID] = token }
             let rawName = (application.localizedDisplayName ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             apps.append(InstalledAppInfo(id: bundleID, name: rawName.isEmpty ? bundleID : rawName))
@@ -129,6 +158,7 @@ enum AppDetector {
         if apps.isEmpty {
             for app in probedInstalled() where !seen.contains(app.bundleID) {
                 seen.insert(app.bundleID)
+                if let token = app.token { tokenCache[app.bundleID] = token }
                 apps.append(InstalledAppInfo(id: app.bundleID, name: app.name))
             }
         }

@@ -89,7 +89,7 @@ final class ShieldController {
     // MARK: - Tokens
 
     private func tokens(for bundleIDs: Set<String>) -> Set<ApplicationToken> {
-        Set(bundleIDs.compactMap { Application(bundleIdentifier: $0).token })
+        Set(bundleIDs.compactMap { AppDetector.token(forBundleID: $0) })
     }
 
     // MARK: - Lockdown
