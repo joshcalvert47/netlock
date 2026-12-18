@@ -248,7 +248,7 @@ shield-and-lock icon with a parent head badge in the corner.
 Setup:
 
 1. The Worker is public and shared by every family at
-   `https://netlock.jcalv.workers.dev`. Both apps use this fixed address; it
+   `https://netlockapi.funbyte.net`. Both apps use this fixed address; it
    cannot be changed. The deploy steps are in `worker/README.md`.
 2. On the child iPhone: Netlock → Settings → Family link → Link to a Parent.
    Tap **Get Link Code**. The phone shows an 8-character code for 10 minutes.
@@ -268,6 +268,12 @@ What the parent app can see and change for each child:
   pause, the whole-device daily screen time limit (15–720 minutes), keep Phone
   and Messages usable, allow other VPNs for 1 hour, stop Netlock from being
   deleted and block new app installs.
+- Blocked apps: the parent sees the apps installed on the child phone and
+  switches on the ones to block. The child phone shares its app list when it
+  syncs (iOS 26.4 or later, with Screen Time access), gets the bundle ids back
+  and makes the Screen Time tokens itself, because tokens cannot move between
+  devices. Apps chosen by a parent stay locked even if the child turns the
+  child-side app lock off.
 - Blocked sites (up to 50) and allowed sites with an optional end time
   (30 minutes, 1 hour, 1 day, 1 week or always). An allowed site wins over the
   blocklist and the keyword list, in the filter VPN and in the adult filter.
@@ -276,8 +282,10 @@ What the parent app can see and change for each child:
   a setting, enters a wrong PIN, or loses protection. The parent app also uses
   background refresh to check for new events while it is closed.
 
-App-specific locks and per-app time limits are chosen on the child phone only,
-because iOS Screen Time tokens cannot be sent to another device.
+Per-app time limits and the child-side lock list are chosen on the child phone.
+Parents pick blocked apps from the child's installed-app list instead. On iOS
+older than 26.4, or without the app-and-website-usage data access, that list
+only holds the browsers Netlock can detect.
 
 Each family has its own parent token. A parent phone can only see and change
 its own children. A child phone can only read and write its own record with

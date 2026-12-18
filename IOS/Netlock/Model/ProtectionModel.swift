@@ -23,6 +23,7 @@ final class ProtectionModel {
         static let paused = "filterVPNPaused"
         static let screenTimePasscode = "screenTimePasscodeConfirmed"
         static let allowOtherVPN = "allowOtherVPN"
+        static let parentBlockedApps = "parentBlockedAppBundleIDs"
     }
 
     private let shields = ShieldController()
@@ -64,6 +65,9 @@ final class ProtectionModel {
     var blockedBrowserIDs: Set<String>
     var appSelection: FamilyActivitySelection
     var browserSelection: FamilyActivitySelection
+    /// Bundle ids a parent chose to block on this phone. The tokens are made
+    /// here, because Screen Time tokens cannot be sent from another device.
+    var parentBlockedApps: [String] = []
     var blockedDomains: [String]
     /// Sites a parent allowed, each with an optional end time. An allowed site
     /// wins over the blocklist and the keyword list.
@@ -185,6 +189,7 @@ final class ProtectionModel {
             defaults.data(forKey: Key.apps) ?? defaults.data(forKey: "shieldSelection")
         )
         browserSelection = Self.decodeSelection(defaults.data(forKey: Key.browsers))
+        parentBlockedApps = defaults.stringArray(forKey: Key.parentBlockedApps) ?? []
         screenTimePasscodeConfirmed = defaults.bool(forKey: Key.screenTimePasscode)
         tamperLog = (try? JSONDecoder().decode(
             [TamperEvent].self,
@@ -458,7 +463,7 @@ final class ProtectionModel {
     var isDNSBypassed: Bool { vpnConnected }
 
     var lockedAppsCount: Int {
-        appSelection.applicationTokens.count + appSelection.categoryTokens.count
+        appSelection.applicationTokens.count + appSelection.categoryTokens.count + parentBlockedApps.count
     }
     var blockedBrowsersCount: Int {
         browserSelection.applicationTokens.count + browserSelection.categoryTokens.count
@@ -772,8 +777,10 @@ final class ProtectionModel {
     }
 
     func setAppsLocked(_ enabled: Bool) async {
-        guard !enabled || !appSelection.applicationTokens.isEmpty
-                || !appSelection.categoryTokens.isEmpty else {
+        let hasSelection = !appSelection.applicationTokens.isEmpty
+            || !appSelection.categoryTokens.isEmpty
+            || !parentBlockedApps.isEmpty
+        guard !enabled || hasSelection else {
             message = "Choose at least one app first."
             return
         }
@@ -781,9 +788,18 @@ final class ProtectionModel {
         await perform {
             if enabled {
                 guard self.isAuthorized else { throw LayerError.notAuthorized }
-                self.shields.applyApps(self.appSelection)
-            } else {
+                self.shields.applyApps(
+                    self.appSelection,
+                    bundleIDs: Set(self.parentBlockedApps)
+                )
+            } else if self.parentBlockedApps.isEmpty {
                 self.shields.clearApps()
+            } else {
+                // Apps chosen by a parent stay locked.
+                self.shields.applyApps(
+                    FamilyActivitySelection(),
+                    bundleIDs: Set(self.parentBlockedApps)
+                )
             }
         }
         appsShielded = shields.areAppsShielded
@@ -820,8 +836,8 @@ final class ProtectionModel {
     func saveAppSelection(_ selection: FamilyActivitySelection) {
         appSelection = selection
         defaults.set(try? PropertyListEncoder().encode(selection), forKey: Key.apps)
-        if appsShielded {
-            shields.applyApps(selection)
+        if appsShielded || !parentBlockedApps.isEmpty {
+            shields.applyApps(selection, bundleIDs: Set(parentBlockedApps))
             appsShielded = shields.areAppsShielded
         }
     }
@@ -1375,6 +1391,17 @@ final class ProtectionModel {
         return out
     }
 
+    private static func normaliseBundleIDs(_ raw: [String]) -> [String] {
+        var out: [String] = []
+        for item in raw {
+            let id = item.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !id.isEmpty, id.count <= 128, !out.contains(id) else { continue }
+            out.append(id)
+            if out.count >= 100 { break }
+        }
+        return out
+    }
+
     private static func normaliseAllowedSites(_ raw: [AllowedSite]) -> [AllowedSite] {
         var out: [AllowedSite] = []
         for item in raw {
@@ -1411,6 +1438,16 @@ final class ProtectionModel {
                 shields.applyAdultFilter(blocked: blockedDomains, allowed: activeAllowedDomains)
             }
             syncTunnelDomains()
+            changed = true
+        }
+        // Parent-chosen apps need Screen Time access to make their tokens.
+        // When access is off the list is left for a later sync.
+        let blockedApps = Self.normaliseBundleIDs(settings.blockedApps)
+        if blockedApps != parentBlockedApps, isAuthorized {
+            parentBlockedApps = blockedApps
+            defaults.set(blockedApps, forKey: Key.parentBlockedApps)
+            shields.applyApps(appSelection, bundleIDs: Set(parentBlockedApps))
+            appsShielded = shields.areAppsShielded
             changed = true
         }
         let allowed = Self.normaliseAllowedSites(settings.allow)

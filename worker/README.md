@@ -18,7 +18,7 @@ It never stores browsing history.
    deploy again.
 6. Open the Worker → **Settings → Runtime** and set the compatibility date to
    `2026-12-01` (or a later date).
-Both apps use the fixed address `https://netlock.jcalv.workers.dev`. You do
+Both apps use the fixed address `https://netlockapi.funbyte.net`. You do
 not need to paste it anywhere. You do not need `wrangler.toml` for this
 method.
 
@@ -53,7 +53,7 @@ method.
    ```
 
    Wrangler prints the public address. Both apps use the fixed address
-   `https://netlock.jcalv.workers.dev` and it cannot be changed.
+   `https://netlockapi.funbyte.net` and it cannot be changed.
 
 5. Check the API without a phone (uses an in-memory KV store):
 
@@ -96,6 +96,10 @@ Parent routes need `Authorization: Bearer <token>`. Child routes need
 - `POST /status?childId=...&secret=...` — child reports filter state, counts,
   leak check, app version and last seen. Writes are limited to one per 20
   seconds per child.
+- `POST /apps?childId=...&secret=...` — child sends the apps on the phone.
+  Body: `{ apps: [{ id, name }] }`, where `id` is the bundle id. The Worker
+  cleans and dedupes the list (max 300) and includes it as `installedApps` in
+  `/children` and `/child/{childId}`.
 - `POST /event?childId=...&secret=...` — child reports something the parent
   should know about. Body: `{ kind, detail }` (`kind` is `pin`, `setting` or
   `tamper`). The Worker keeps the newest 20 events per child and drops repeats
@@ -111,6 +115,7 @@ Parent routes need `Authorization: Bearer <token>`. Child routes need
   "skinMask": true,
   "sites": ["games.example.com"],
   "allow": [{ "domain": "maths.example.com", "until": 1766000000000 }],
+  "blockedApps": ["com.burbn.instagram"],
   "quietOn": false,
   "quietStart": 1260,
   "quietEnd": 420,
@@ -128,6 +133,8 @@ Parent routes need `Authorization: Bearer <token>`. Child routes need
 - `sites` are blocked in every app by the filter VPN and in Safari (max 50).
 - `allow` entries win over the blocklist and keywords. `until` is milliseconds
   since 1970, or `null` for always (max 50).
+- `blockedApps` are bundle ids of apps the parent chose to block on the child
+  phone (max 100). The child phone makes the Screen Time tokens itself.
 - `quietOn`, `quietStart`, `quietEnd` are bedtime mode, in minutes from
   midnight.
 - `paused` pauses Screen Time restrictions until the parent turns it off.
@@ -168,5 +175,6 @@ Parent routes need `Authorization: Bearer <token>`. Child routes need
 - `child:{childId}:settings` — the settings record above.
 - `child:{childId}:status` — last reported state.
 - `child:{childId}:events` — newest 20 child events for the parent alerts.
+- `child:{childId}:apps` — apps installed on the child phone, as `{ id, name }`.
 - `pair:{code}` — one-time code, 10-minute expiry.
 - `claimfail:{ip}` — wrong-code counter, 1-hour expiry.

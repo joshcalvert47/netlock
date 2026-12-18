@@ -42,8 +42,12 @@ final class ShieldController {
 
     // MARK: - App locks
 
-    func applyApps(_ selection: FamilyActivitySelection) {
-        apps.shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
+    /// `bundleIDs` carries the apps a parent phone chose to block. Their tokens
+    /// are made here on the child phone, because Screen Time tokens cannot be
+    /// sent from another device.
+    func applyApps(_ selection: FamilyActivitySelection, bundleIDs: Set<String> = []) {
+        let tokens = selection.applicationTokens.union(tokens(for: bundleIDs))
+        apps.shield.applications = tokens.isEmpty ? nil : tokens
         apps.shield.applicationCategories = selection.categoryTokens.isEmpty
             ? nil
             : .specific(selection.categoryTokens)

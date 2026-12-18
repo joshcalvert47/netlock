@@ -16,7 +16,7 @@ struct ChildAlert: Identifiable, Equatable {
 @Observable
 final class ParentModel {
     /// The public family server. It is the same for every family.
-    static let serverURL = "https://netlock.jcalv.workers.dev"
+    static let serverURL = "https://netlockapi.funbyte.net"
 
     private enum Key {
         static let token = "parentToken"

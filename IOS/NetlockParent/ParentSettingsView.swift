@@ -39,7 +39,7 @@ struct ParentSettingsView: View {
 
                     Divider()
 
-                    Text("netlock.jcalv.workers.dev")
+                    Text("netlockapi.funbyte.net")
                         .font(.system(size: 13, weight: .semibold, design: .monospaced))
                         .foregroundStyle(Theme.body)
                         .textSelection(.enabled)

@@ -33,6 +33,13 @@ struct DetectedApp: Identifiable, Hashable {
     var url: URL? { scheme.flatMap { URL(string: "\($0)://") } }
 }
 
+/// An app on the child phone, as shared with the parent phone. The parent sends
+/// the bundle ids back; the child phone turns them into Screen Time tokens.
+struct InstalledAppInfo: Codable, Equatable, Hashable, Identifiable {
+    let id: String
+    let name: String
+}
+
 /// iOS has no "list installed apps" API, with one exception added in iOS 26.4:
 /// `FamilyActivityData.installedApplications` returns the apps on the device
 /// when the app holds the app-and-website-usage entitlement. Netlock uses it
@@ -101,6 +108,31 @@ enum AppDetector {
         guard #available(iOS 26.4, *) else { return [] }
         guard AuthorizationCenter.shared.authorizationStatus == .approvedWithDataAccess else { return [] }
         return (try? await FamilyActivityData.shared.installedApplications) ?? []
+    }
+
+    /// Every app on this iPhone, sorted by name, for the parent app's block
+    /// list. Without the installed-app list (older iOS or no data access) only
+    /// the browsers Netlock can probe are returned.
+    @MainActor
+    static func installedForParent() async -> [InstalledAppInfo] {
+        var apps: [InstalledAppInfo] = []
+        var seen: Set<String> = [NetlockShared.appBundleID]
+        for application in await installedApplications() {
+            guard let bundleID = application.bundleIdentifier,
+                  !seen.contains(bundleID)
+            else { continue }
+            seen.insert(bundleID)
+            let rawName = (application.localizedDisplayName ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            apps.append(InstalledAppInfo(id: bundleID, name: rawName.isEmpty ? bundleID : rawName))
+        }
+        if apps.isEmpty {
+            for app in probedInstalled() where !seen.contains(app.bundleID) {
+                seen.insert(app.bundleID)
+                apps.append(InstalledAppInfo(id: app.bundleID, name: app.name))
+            }
+        }
+        return apps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     private static func entry(for application: Application) -> DetectedApp? {

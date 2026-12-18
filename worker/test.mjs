@@ -120,6 +120,7 @@ const save = await call("POST", `/child/${childA.childId}/settings`, {
     skinMask: false,
     sites: ["games.example.com", "https://Games.example.com/", "bad"],
     allow: [{ domain: "maths.example.com", until: Date.now() + 3600_000 }],
+    blockedApps: ["com.burbn.instagram", "com.zhiliaoapp.musically", "com.burbn.instagram", "bad id!", ""],
     quietOn: true,
     quietStart: 20 * 60,
     quietEnd: 6 * 60,
@@ -129,9 +130,15 @@ const save = await call("POST", `/child/${childA.childId}/settings`, {
 check("settings saved with new version", save.status === 200 && save.data.settings.version === 2);
 check("sites are normalised and deduped", JSON.stringify(save.data.settings.sites) === JSON.stringify(["games.example.com"]));
 check("allow entry is kept", save.data.settings.allow.length === 1 && save.data.settings.allow[0].domain === "maths.example.com");
+check(
+  "blocked apps are cleaned and deduped",
+  JSON.stringify(save.data.settings.blockedApps) ===
+    JSON.stringify(["com.burbn.instagram", "com.zhiliaoapp.musically"])
+);
 
 const syncA2 = await call("GET", `/sync?childId=${childA.childId}&secret=${childA.secret}`);
 check("child sees new settings", syncA2.data.settings.version === 2 && syncA2.data.settings.skinMask === false && syncA2.data.settings.quietOn === true);
+check("child sees blocked apps", syncA2.data.settings.blockedApps.includes("com.burbn.instagram"));
 
 // 5. Child status write does not touch settings.
 const status = await call("POST", `/status?childId=${childA.childId}&secret=${childA.secret}`, {
@@ -141,6 +148,33 @@ check("status accepted", status.status === 200 && status.data.ok === true);
 
 const childRead = await call("GET", `/child/${childA.childId}`, { token });
 check("status and settings both survive", childRead.data.child.status.queries === 120 && childRead.data.child.settings.version === 2);
+
+const appsPost = await call("POST", `/apps?childId=${childA.childId}&secret=${childA.secret}`, {
+  body: {
+    apps: [
+      { id: "com.burbn.instagram", name: "Instagram" },
+      { id: "com.burbn.instagram", name: "Instagram again" },
+      { id: "com.example.game", name: "" },
+      { id: "bad id!", name: "Bad" },
+    ],
+  },
+});
+check("child app list accepted", appsPost.status === 200 && appsPost.data.ok === true);
+const appsRead = await call("GET", `/child/${childA.childId}`, { token });
+check(
+  "parent sees cleaned installed apps",
+  appsRead.data.child.installedApps.length === 2 &&
+    appsRead.data.child.installedApps[0].name === "Instagram" &&
+    appsRead.data.child.installedApps[1].id === "com.example.game" &&
+    appsRead.data.child.installedApps[1].name === "com.example.game"
+);
+const appsList = await call("GET", "/children", { token });
+const listedApps = appsList.data.children.find((c) => c.childId === childA.childId);
+check("children list carries installed apps", listedApps && listedApps.installedApps.length === 2);
+const appsBadAuth = await call("POST", `/apps?childId=${childA.childId}&secret=wrong`, {
+  body: { apps: [] },
+});
+check("app list needs the child secret", appsBadAuth.status === 401);
 
 const throttled = await call("POST", `/status?childId=${childA.childId}&secret=${childA.secret}`, {
   body: { running: false, queries: 999 },

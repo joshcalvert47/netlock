@@ -48,6 +48,7 @@ struct FamilySettings: Codable, Equatable {
     var skinMask: Bool
     var sites: [String]
     var allow: [AllowedSite]
+    var blockedApps: [String]
     var quietOn: Bool
     var quietStart: Int
     var quietEnd: Int
@@ -59,6 +60,64 @@ struct FamilySettings: Codable, Equatable {
     var denyInstalls: Bool
     var version: Int
     var updatedAt: Double?
+
+    init(
+        adultFilter: Bool,
+        skinMask: Bool,
+        sites: [String],
+        allow: [AllowedSite],
+        blockedApps: [String],
+        quietOn: Bool,
+        quietStart: Int,
+        quietEnd: Int,
+        paused: Bool,
+        dailyLimit: Int,
+        keepEssentials: Bool,
+        allowOtherVPN: Bool,
+        denyRemoval: Bool,
+        denyInstalls: Bool,
+        version: Int,
+        updatedAt: Double?
+    ) {
+        self.adultFilter = adultFilter
+        self.skinMask = skinMask
+        self.sites = sites
+        self.allow = allow
+        self.blockedApps = blockedApps
+        self.quietOn = quietOn
+        self.quietStart = quietStart
+        self.quietEnd = quietEnd
+        self.paused = paused
+        self.dailyLimit = dailyLimit
+        self.keepEssentials = keepEssentials
+        self.allowOtherVPN = allowOtherVPN
+        self.denyRemoval = denyRemoval
+        self.denyInstalls = denyInstalls
+        self.version = version
+        self.updatedAt = updatedAt
+    }
+
+    /// Older server records may miss the newer fields, so decode with the same
+    /// defaults the server uses.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        adultFilter = try c.decodeIfPresent(Bool.self, forKey: .adultFilter) ?? true
+        skinMask = try c.decodeIfPresent(Bool.self, forKey: .skinMask) ?? true
+        sites = try c.decodeIfPresent([String].self, forKey: .sites) ?? []
+        allow = try c.decodeIfPresent([AllowedSite].self, forKey: .allow) ?? []
+        blockedApps = try c.decodeIfPresent([String].self, forKey: .blockedApps) ?? []
+        quietOn = try c.decodeIfPresent(Bool.self, forKey: .quietOn) ?? false
+        quietStart = try c.decodeIfPresent(Int.self, forKey: .quietStart) ?? 21 * 60
+        quietEnd = try c.decodeIfPresent(Int.self, forKey: .quietEnd) ?? 7 * 60
+        paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
+        dailyLimit = try c.decodeIfPresent(Int.self, forKey: .dailyLimit) ?? 0
+        keepEssentials = try c.decodeIfPresent(Bool.self, forKey: .keepEssentials) ?? true
+        allowOtherVPN = try c.decodeIfPresent(Bool.self, forKey: .allowOtherVPN) ?? false
+        denyRemoval = try c.decodeIfPresent(Bool.self, forKey: .denyRemoval) ?? true
+        denyInstalls = try c.decodeIfPresent(Bool.self, forKey: .denyInstalls) ?? true
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt)
+    }
 }
 
 private struct FamilyPairStart: Codable {
@@ -112,7 +171,7 @@ final class FamilyLinkController {
     static let shared = FamilyLinkController()
 
     /// The public family server. It is the same for every family.
-    static let serverURL = "https://netlock.jcalv.workers.dev"
+    static let serverURL = "https://netlockapi.funbyte.net"
 
     private enum Key {
         static let childId = "familyChildId"
@@ -122,6 +181,7 @@ final class FamilyLinkController {
         static let appliedVersion = "familyAppliedVersion"
         static let code = "familyLinkCode"
         static let codeExpiresAt = "familyLinkCodeExpiresAt"
+        static let sentApps = "familySentInstalledApps"
     }
 
     private let defaults = UserDefaults.standard
@@ -209,6 +269,7 @@ final class FamilyLinkController {
             skinMask: model.skinFilterOn,
             sites: model.blockedDomains,
             allow: model.allowedSites,
+            blockedApps: model.parentBlockedApps,
             quietOn: model.bedtimeOn,
             quietStart: model.bedtimeStart,
             quietEnd: model.bedtimeEnd,
@@ -301,6 +362,7 @@ final class FamilyLinkController {
                 appliedVersion = response.settings.version
                 defaults.set(appliedVersion, forKey: Key.appliedVersion)
                 await postStatus(model: model, force: true)
+                await postApps()
                 return true
             }
         } catch let error as FamilyAPIError where error.status == 401 || error.status == 404 {
@@ -354,6 +416,7 @@ final class FamilyLinkController {
             let summary = changeSummary(settings, model: model)
             let needsApply = parentChanged
                 || (settings.adultFilter != model.adultFilterOn && model.isAuthorized)
+                || Set(settings.blockedApps) != Set(model.parentBlockedApps)
                 || settings.skinMask != model.skinFilterOn
                 || settings.quietOn != model.bedtimeOn
                 || settings.quietStart != model.bedtimeStart
@@ -377,6 +440,7 @@ final class FamilyLinkController {
                 }
             }
             await postStatus(model: model, force: force)
+            await postApps()
         } catch let error as FamilyAPIError where error.status == 401 || error.status == 404 {
             clearCredentials()
             lastError = "A parent unlinked this phone."
@@ -403,6 +467,9 @@ final class FamilyLinkController {
         }
         if settings.allow.count != model.allowedSites.count {
             parts.append("Allowed sites changed")
+        }
+        if Set(settings.blockedApps) != Set(model.parentBlockedApps) {
+            parts.append("Blocked apps changed")
         }
         if settings.quietOn != model.bedtimeOn
             || settings.quietStart != model.bedtimeStart
@@ -452,6 +519,25 @@ final class FamilyLinkController {
             guard let self else { return }
             let body: [String: Any] = ["kind": kind, "detail": detail]
             _ = try? await self.send("POST", "/event", query: self.childQuery, body: body)
+        }
+    }
+
+    /// Sends the list of apps on this phone so the parent can pick which ones
+    /// to block. Only sent again when the list changes.
+    private func postApps() async {
+        guard linked, hasCredentials else { return }
+        let apps = await AppDetector.installedForParent()
+        guard !apps.isEmpty else { return }
+        let encoded = (try? JSONEncoder().encode(apps)) ?? Data()
+        if defaults.data(forKey: Key.sentApps) == encoded { return }
+        let body: [String: Any] = [
+            "apps": apps.map { ["id": $0.id, "name": $0.name] as [String: Any] }
+        ]
+        do {
+            _ = try await send("POST", "/apps", query: childQuery, body: body)
+            defaults.set(encoded, forKey: Key.sentApps)
+        } catch {
+            // Best effort: the next sync tries again.
         }
     }
 
@@ -519,6 +605,7 @@ final class FamilyLinkController {
         defaults.removeObject(forKey: Key.appliedVersion)
         defaults.removeObject(forKey: Key.code)
         defaults.removeObject(forKey: Key.codeExpiresAt)
+        defaults.removeObject(forKey: Key.sentApps)
     }
 
     private func persistCredentials() {

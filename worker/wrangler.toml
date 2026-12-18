@@ -2,7 +2,13 @@ name = "netlock"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
-# Both apps use the fixed address https://netlock.jcalv.workers.dev.
+# The fixed public address both apps use. Delete this block if the custom
+domain is not on this Cloudflare account.
+routes = [
+  { pattern = "netlockapi.funbyte.net", custom_domain = true },
+]
+
+# Both apps use the fixed address https://netlockapi.funbyte.net.
 
 [[kv_namespaces]]
 binding = "NETLOCK"

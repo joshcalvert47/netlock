@@ -13,6 +13,8 @@ const CLAIM_LIMIT = 5;
 const CLAIM_WINDOW_SECONDS = 3600;
 const MAX_SITES = 50;
 const MAX_ALLOW = 50;
+const MAX_BLOCKED_APPS = 100;
+const MAX_INSTALLED_APPS = 300;
 const MAX_NAME = 60;
 const MAX_EVENTS = 20;
 const EVENT_DEDUPE_MS = 60 * 1000;
@@ -102,6 +104,7 @@ function defaultSettings() {
     skinMask: true,
     sites: [],
     allow: [],
+    blockedApps: [],
     quietOn: false,
     quietStart: 21 * 60,
     quietEnd: 7 * 60,
@@ -131,6 +134,13 @@ function sanitiseSettings(body, previous) {
     ? [...new Set(body.sites.map(normaliseDomain).filter(Boolean))].slice(0, MAX_SITES)
     : base.sites;
   const allow = Array.isArray(body.allow) ? sanitiseAllow(body.allow) : base.allow;
+  const blockedApps = Array.isArray(body.blockedApps)
+    ? [...new Set(
+        body.blockedApps
+          .map((id) => String(id ?? "").trim())
+          .filter((id) => id && id.length <= 128 && /^[A-Za-z0-9._-]+$/.test(id))
+      )].slice(0, MAX_BLOCKED_APPS)
+    : (Array.isArray(base.blockedApps) ? base.blockedApps : []);
   const minute = (value, fallback) => {
     if (value === undefined || value === null) return fallback;
     const n = Number(value);
@@ -149,6 +159,7 @@ function sanitiseSettings(body, previous) {
     skinMask: bool(body.skinMask, base.skinMask),
     sites,
     allow,
+    blockedApps,
     quietOn: bool(body.quietOn, base.quietOn),
     quietStart: minute(body.quietStart, base.quietStart),
     quietEnd: minute(body.quietEnd, base.quietEnd),
@@ -176,6 +187,23 @@ function sanitiseEvent(body) {
     detail,
     at: Date.now(),
   };
+}
+
+/// The apps a child phone reported as installed. Only the bundle id and the
+/// display name are kept, so the parent can pick which ones to block.
+function sanitiseInstalledApps(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const entry of raw) {
+    const id = String(entry && entry.id != null ? entry.id : "").trim().slice(0, 128);
+    if (!id || seen.has(id) || !/^[A-Za-z0-9._-]+$/.test(id)) continue;
+    seen.add(id);
+    const name = cleanName(entry && entry.name, id).slice(0, 60);
+    out.push({ id, name });
+    if (out.length >= MAX_INSTALLED_APPS) break;
+  }
+  return out;
 }
 
 function sanitiseStatus(body) {
@@ -208,6 +236,7 @@ const keyMeta = (childId) => `child:${childId}:meta`;
 const keySettings = (childId) => `child:${childId}:settings`;
 const keyStatus = (childId) => `child:${childId}:status`;
 const keyEvents = (childId) => `child:${childId}:events`;
+const keyApps = (childId) => `child:${childId}:apps`;
 const keyPair = (code) => `pair:${code}`;
 
 // MARK: - Auth
@@ -250,11 +279,12 @@ async function listChildren(env, familyId) {
 
   const records = await Promise.all(
     ids.map(async (childId) => {
-      const [meta, settings, status, events] = await Promise.all([
+      const [meta, settings, status, events, apps] = await Promise.all([
         env.NETLOCK.get(keyMeta(childId), "json"),
         env.NETLOCK.get(keySettings(childId), "json"),
         env.NETLOCK.get(keyStatus(childId), "json"),
         env.NETLOCK.get(keyEvents(childId), "json"),
+        env.NETLOCK.get(keyApps(childId), "json"),
       ]);
       if (!meta) return null;
       return {
@@ -266,6 +296,7 @@ async function listChildren(env, familyId) {
         settings: fullSettings(settings),
         status: status || {},
         events: Array.isArray(events) ? events : [],
+        installedApps: Array.isArray(apps && apps.apps) ? apps.apps : [],
       };
     })
   );
@@ -279,11 +310,12 @@ async function isMember(env, familyId, childId) {
 
 async function loadChild(env, familyId, childId) {
   if (!(await isMember(env, familyId, childId))) return null;
-  const [meta, settings, status, events] = await Promise.all([
+  const [meta, settings, status, events, apps] = await Promise.all([
     env.NETLOCK.get(keyMeta(childId), "json"),
     env.NETLOCK.get(keySettings(childId), "json"),
     env.NETLOCK.get(keyStatus(childId), "json"),
     env.NETLOCK.get(keyEvents(childId), "json"),
+    env.NETLOCK.get(keyApps(childId), "json"),
   ]);
   if (!meta) return null;
   return {
@@ -295,6 +327,7 @@ async function loadChild(env, familyId, childId) {
     settings: fullSettings(settings),
     status: status || {},
     events: Array.isArray(events) ? events : [],
+    installedApps: Array.isArray(apps && apps.apps) ? apps.apps : [],
   };
 }
 
@@ -304,6 +337,7 @@ async function deleteChild(env, childId) {
     env.NETLOCK.delete(keySettings(childId)),
     env.NETLOCK.delete(keyStatus(childId)),
     env.NETLOCK.delete(keyEvents(childId)),
+    env.NETLOCK.delete(keyApps(childId)),
   ]);
 }
 
@@ -557,6 +591,22 @@ export default {
       const body = await readJson(request);
       await env.NETLOCK.put(keyStatus(childId), JSON.stringify(sanitiseStatus(body)));
       return json({ ok: true });
+    }
+
+    // Child phone reports the apps installed on it, so the parent can choose
+    // which ones to block. The parent never sends Screen Time tokens: it sends
+    // bundle ids back, and the child phone makes the tokens itself.
+    if (path === "/apps" && method === "POST") {
+      const auth = await childAuth(env, url);
+      if (!auth) return json({ error: "This link is not valid any more." }, 401);
+      const body = await readJson(request);
+      const apps = sanitiseInstalledApps(body.apps);
+      const existing = await env.NETLOCK.get(keyApps(auth.childId), "json");
+      const same = existing && JSON.stringify(existing.apps || []) === JSON.stringify(apps);
+      if (!same) {
+        await env.NETLOCK.put(keyApps(auth.childId), JSON.stringify({ apps, at: Date.now() }));
+      }
+      return json({ ok: true, count: apps.length });
     }
 
     // Child phone reports something the parent should know about: a change

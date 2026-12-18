@@ -22,6 +22,7 @@ struct ChildSettings: Codable, Equatable {
     var skinMask: Bool
     var sites: [String]
     var allow: [AllowedSite]
+    var blockedApps: [String]
     var quietOn: Bool
     var quietStart: Int
     var quietEnd: Int
@@ -39,6 +40,7 @@ struct ChildSettings: Codable, Equatable {
         skinMask: true,
         sites: [],
         allow: [],
+        blockedApps: [],
         quietOn: false,
         quietStart: 21 * 60,
         quietEnd: 7 * 60,
@@ -57,6 +59,7 @@ struct ChildSettings: Codable, Equatable {
         skinMask: Bool,
         sites: [String],
         allow: [AllowedSite],
+        blockedApps: [String],
         quietOn: Bool,
         quietStart: Int,
         quietEnd: Int,
@@ -73,6 +76,7 @@ struct ChildSettings: Codable, Equatable {
         self.skinMask = skinMask
         self.sites = sites
         self.allow = allow
+        self.blockedApps = blockedApps
         self.quietOn = quietOn
         self.quietStart = quietStart
         self.quietEnd = quietEnd
@@ -94,6 +98,7 @@ struct ChildSettings: Codable, Equatable {
         skinMask = try c.decodeIfPresent(Bool.self, forKey: .skinMask) ?? true
         sites = try c.decodeIfPresent([String].self, forKey: .sites) ?? []
         allow = try c.decodeIfPresent([AllowedSite].self, forKey: .allow) ?? []
+        blockedApps = try c.decodeIfPresent([String].self, forKey: .blockedApps) ?? []
         quietOn = try c.decodeIfPresent(Bool.self, forKey: .quietOn) ?? false
         quietStart = try c.decodeIfPresent(Int.self, forKey: .quietStart) ?? 21 * 60
         quietEnd = try c.decodeIfPresent(Int.self, forKey: .quietEnd) ?? 7 * 60
@@ -106,6 +111,12 @@ struct ChildSettings: Codable, Equatable {
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
         updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt)
     }
+}
+
+/// One app installed on the child phone, as reported by the child phone.
+struct InstalledApp: Codable, Equatable, Hashable, Identifiable {
+    let id: String
+    let name: String
 }
 
 /// One thing the child phone reported to the parent: a change done on the child
@@ -196,10 +207,13 @@ struct ChildRecord: Codable, Identifiable, Equatable {
     var settings: ChildSettings
     var status: ChildStatus
     var events: [ChildEvent]?
+    var installedApps: [InstalledApp]?
 
     var id: String { childId }
 
     var eventList: [ChildEvent] { events ?? [] }
+
+    var installedAppList: [InstalledApp] { installedApps ?? [] }
 
     var deviceText: String {
         let platformName: String

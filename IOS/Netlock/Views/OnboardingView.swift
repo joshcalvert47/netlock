@@ -14,12 +14,12 @@ struct OnboardingView: View {
     var startAtFirstIncomplete = false
 
     private enum Step: Int, CaseIterable, Identifiable {
-        case welcome, safari, screenTime, adult, dns, apps, pin, done
+        case welcome, safari, screenTime, adult, dns, apps, link, pin, done
 
         var id: Int { rawValue }
 
         /// The hands-on steps, in order. Welcome and the summary are not counted.
-        static let tasks: [Step] = [.safari, .screenTime, .adult, .dns, .apps, .pin]
+        static let tasks: [Step] = [.safari, .screenTime, .adult, .dns, .apps, .link, .pin]
 
         var isTask: Bool { Self.tasks.contains(self) }
 
@@ -36,6 +36,7 @@ struct OnboardingView: View {
             case .adult: "hand.raised.fill"
             case .dns: "network"
             case .apps: "lock.fill"
+            case .link: "person.2.fill"
             case .pin: "person.badge.key.fill"
             case .done: "checkmark.shield.fill"
             }
@@ -50,6 +51,7 @@ struct OnboardingView: View {
             case .adult: "Filter adult websites"
             case .dns: "Turn on the filter VPN"
             case .apps: "Lock apps (optional)"
+            case .link: "Link to a parent (optional)"
             case .pin: "Set a parent PIN"
             case .done: "You're all set"
             }
@@ -69,6 +71,8 @@ struct OnboardingView: View {
                 "Netlock runs the VPN connection itself and filters DNS inside it, so every app is covered. You can allow another VPN to run for up to 1 hour in the VPN tab; then Netlock reconnects."
             case .apps:
                 "Selected apps can't be opened while protection is on. This step is optional."
+            case .link:
+                "A linked parent phone can change filters, sites and app locks from their own phone. The filter keeps working when this phone is offline. This step is optional."
             case .pin:
                 "The PIN is required before protection can be turned off inside Netlock. A Screen Time passcode stops Settings being changed — set one here, or on the family organizer's iPhone."
             case .done:
@@ -85,6 +89,7 @@ struct OnboardingView: View {
             case .adult: "Let's keep adult sites out of reach."
             case .dns: "Netlock becomes the VPN, so nothing slips past the filter."
             case .apps: "Anything you'd rather lock away? Pick it here."
+            case .link: "Want a parent phone to manage this iPhone? Link it here."
             case .pin: "Almost done: a PIN only a parent knows."
             case .done: "All set. This iPhone is safer now."
             }
@@ -99,6 +104,7 @@ struct OnboardingView: View {
     @State private var step: Step = .welcome
     @State private var picker: PickerKind?
     @State private var showPINSetup = false
+    @State private var showFamilyLink = false
     @State private var pinRequest: PINRequest?
     @State private var didAutoEnableAdult = false
     /// Drives the direction of the step transition.
@@ -179,6 +185,9 @@ struct OnboardingView: View {
             PINSetupView(title: "Set Parent PIN") {
                 Task { await model.refresh() }
             }
+        }
+        .sheet(isPresented: $showFamilyLink) {
+            FamilyLinkSheet()
         }
         .pinGate($pinRequest)
         .task(id: step) {
@@ -439,6 +448,7 @@ struct OnboardingView: View {
         case .adult: adultContent
         case .dns: dnsContent
         case .apps: appsContent
+        case .link: linkContent
         case .pin: pinContent
         case .done: doneContent
         }
@@ -621,6 +631,30 @@ struct OnboardingView: View {
         }
     }
 
+    private var linkContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            card {
+                statusLine(
+                    "Parent phone",
+                    value: model.family.linked ? (model.family.parentName ?? "Linked") : "Not linked",
+                    isOn: model.family.linked ? true : nil
+                )
+            }
+
+            if model.family.linked {
+                Label("Linked and synced with a parent", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 4)
+            } else {
+                primaryButton("Link to a Parent", systemImage: "person.2.fill") {
+                    showFamilyLink = true
+                }
+                note("Tap Link to a Parent to get an 8-character code, then type that code in Netlock Parent. Skip this step if you do not want a parent phone to manage this iPhone.")
+            }
+        }
+    }
+
     private var pinContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             card {
@@ -690,7 +724,7 @@ struct OnboardingView: View {
             .animation(.smooth(duration: 0.3), value: primaryTitle)
 
             if step == .welcome {
-                Text("Every step has to be finished — protection only works with all of them on.")
+                Text("Required steps have to be finished — protection only works with all of them on.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -721,6 +755,7 @@ struct OnboardingView: View {
         case .adult: "Turn on adult filtering"
         case .dns: "Turn on the filter VPN"
         case .apps: "Continue"
+        case .link: "Continue"
         case .pin: model.pinSet ? "Set a Screen Time passcode" : "Set a parent PIN"
         case .done: "Finish every step to continue"
         case .welcome: "Continue"
@@ -743,6 +778,9 @@ struct OnboardingView: View {
             return model.dnsInstalled && model.dnsEnabled
         case .apps:
             // Optional: the parent may skip locking any apps.
+            return true
+        case .link:
+            // Optional: the parent may skip linking a parent phone.
             return true
         case .pin:
             return model.pinSet && model.screenTimePasscodeConfirmed
