@@ -166,6 +166,59 @@ check("child without parent token cannot write settings", childWrite.status === 
 const wrongSecret = await call("GET", `/sync?childId=${childA.childId}&secret=wrong`);
 check("wrong child secret is refused", wrongSecret.status === 401);
 
+// 7b. Parent-controlled extras and child change events.
+const childExtras = await startChild("Extra settings child");
+const extrasClaim = await call("POST", "/pair/claim", { body: { code: childExtras.code }, token: otherToken, ip: "3.3.3.3" });
+check("extra child joins family", extrasClaim.status === 200);
+const extrasDefault = await call("GET", `/sync?childId=${childExtras.childId}&secret=${childExtras.secret}`);
+check(
+  "new settings fields have defaults",
+  extrasDefault.data.settings.dailyLimit === 0 &&
+    extrasDefault.data.settings.keepEssentials === true &&
+    extrasDefault.data.settings.allowOtherVPN === false &&
+    extrasDefault.data.settings.denyRemoval === true &&
+    extrasDefault.data.settings.denyInstalls === true
+);
+const extrasSave = await call("POST", `/child/${childExtras.childId}/settings`, {
+  token: otherToken,
+  body: { dailyLimit: 5, keepEssentials: false, allowOtherVPN: true, denyRemoval: false, denyInstalls: false },
+});
+check(
+  "new settings fields are saved and clamped",
+  extrasSave.data.settings.dailyLimit === 15 &&
+    extrasSave.data.settings.keepEssentials === false &&
+    extrasSave.data.settings.allowOtherVPN === true &&
+    extrasSave.data.settings.denyRemoval === false &&
+    extrasSave.data.settings.denyInstalls === false
+);
+
+const eventPost = await call("POST", `/event?childId=${childExtras.childId}&secret=${childExtras.secret}`, {
+  body: { kind: "pin", detail: "Someone entered a wrong PIN." },
+});
+check("child event accepted", eventPost.status === 200 && eventPost.data.ok === true && !!eventPost.data.event);
+const eventDup = await call("POST", `/event?childId=${childExtras.childId}&secret=${childExtras.secret}`, {
+  body: { kind: "pin", detail: "Someone entered a wrong PIN." },
+});
+check("same event is deduped within a minute", eventDup.data.deduped === true);
+await call("POST", `/event?childId=${childExtras.childId}&secret=${childExtras.secret}`, {
+  body: { kind: "setting", detail: "Adult filter was turned off on the child phone." },
+});
+const eventRead = await call("GET", `/child/${childExtras.childId}`, { token: otherToken });
+check(
+  "parent sees child events newest first",
+  eventRead.data.child.events.length === 2 &&
+    eventRead.data.child.events[0].detail === "Adult filter was turned off on the child phone."
+);
+const eventList = await call("GET", "/children", { token: otherToken });
+const listedExtra = eventList.data.children.find((c) => c.childId === childExtras.childId);
+check("children list carries events", listedExtra && listedExtra.events.length === 2);
+const eventOther = await call("GET", `/child/${childA.childId}`, { token: otherToken });
+check("other family cannot read child events", eventOther.status === 404);
+const eventAuth = await call("POST", `/event?childId=${childExtras.childId}&secret=wrong`, {
+  body: { kind: "pin", detail: "x" },
+});
+check("event needs the child secret", eventAuth.status === 401);
+
 // 8. Rename.
 const rename = await call("POST", `/child/${childB.childId}/name`, { token, body: { name: "Leo's iPad" } });
 check("rename works", rename.status === 200 && rename.data.name === "Leo's iPad");

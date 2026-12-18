@@ -241,7 +241,9 @@ plain keyword patterns so they stay inside Safari's regex subset (no `{n,m}`, no
 
 **NetlockParent** is a separate iPhone app for the parent. It has no VPN, no
 Screen Time and no extensions. It talks to a small Cloudflare Worker (`worker/`)
-that keeps one family per parent phone and up to 10 children.
+that keeps one family per parent phone and up to 10 children. It uses the same
+card, tab bar and colour design as the child app, and its app icon is the same
+shield-and-lock icon with a parent head badge in the corner.
 
 Setup:
 
@@ -252,19 +254,30 @@ Setup:
    Tap **Get Link Code**. The phone shows an 8-character code for 10 minutes.
 3. On the parent iPhone: Netlock Parent → **+** → type the code → **Add Child**.
    Repeat for each child; every code adds to the same family.
-4. The child phone shows **Linked to <parent name>** and syncs every 20 seconds
-   while the app is open, and on each background refresh.
+4. The child phone shows **Linked to <parent name>**. It checks for changes
+automatically every few seconds while the app is open, and on each background
+refresh. When a parent change is applied, the child phone shows a **Synced with
+parent** notification and a matching line in the family link sheet.
 
 What the parent app can see and change for each child:
 
 - State: filter on or off, paused, Screen Time access off, PIN set, blocked and
   lookup counts today, leak check, app version, last seen.
-- Adult content filter, Safari skin filter, pause Screen Time restrictions.
-- Quiet hours (bedtime mode) with start and end times.
+- Adult content filter and Safari skin filter.
+- Quiet hours (bedtime mode) with start and end times, plus the restriction
+  pause, the whole-device daily screen time limit (15–720 minutes), keep Phone
+  and Messages usable, allow other VPNs for 1 hour, stop Netlock from being
+  deleted and block new app installs.
 - Blocked sites (up to 50) and allowed sites with an optional end time
   (30 minutes, 1 hour, 1 day, 1 week or always). An allowed site wins over the
   blocklist and the keyword list, in the filter VPN and in the adult filter.
 - Rename the child, or unlink it.
+- A list of child activity, and a local notification when a child phone changes
+  a setting, enters a wrong PIN, or loses protection. The parent app also uses
+  background refresh to check for new events while it is closed.
+
+App-specific locks and per-app time limits are chosen on the child phone only,
+because iOS Screen Time tokens cannot be sent to another device.
 
 Each family has its own parent token. A parent phone can only see and change
 its own children. A child phone can only read and write its own record with
@@ -272,9 +285,10 @@ its own `childId` and `secret`.
 
 The child can unlink from the same Settings section (PIN-gated when a PIN is
 set). The filter keeps working with the last settings when the server is
-unreachable. The Worker stores link data, settings and the small status record
-only; it never stores browsing history. Push notifications and site requests
-are not part of this version.
+unreachable. The Worker stores link data, settings, the small status record and
+the newest 20 child events only; it never stores browsing history. Remote push
+notifications (APNs) and site requests are not part of this version; the apps
+use local notifications and background refresh instead.
 
 ## Parent PIN
 

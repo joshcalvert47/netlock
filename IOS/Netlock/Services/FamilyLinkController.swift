@@ -52,6 +52,11 @@ struct FamilySettings: Codable, Equatable {
     var quietStart: Int
     var quietEnd: Int
     var paused: Bool
+    var dailyLimit: Int
+    var keepEssentials: Bool
+    var allowOtherVPN: Bool
+    var denyRemoval: Bool
+    var denyInstalls: Bool
     var version: Int
     var updatedAt: Double?
 }
@@ -131,6 +136,8 @@ final class FamilyLinkController {
     private(set) var linkCode: String?
     private(set) var codeExpiresAt: Date?
     private(set) var lastSyncAt: Date?
+    /// Short line shown in the family link sheet after a parent change lands.
+    private(set) var lastSyncMessage: String?
     private(set) var lastError: String?
     private(set) var isSyncing = false
     private(set) var isPairing = false
@@ -206,6 +213,11 @@ final class FamilyLinkController {
             quietStart: model.bedtimeStart,
             quietEnd: model.bedtimeEnd,
             paused: model.restrictionsPaused,
+            dailyLimit: model.dailyLimitMinutes,
+            keepEssentials: model.keepEssentialsOn,
+            allowOtherVPN: model.allowOtherVPN,
+            denyRemoval: model.appRemovalBlocked,
+            denyInstalls: model.appInstallsBlocked,
             version: 0,
             updatedAt: nil
         )
@@ -284,6 +296,7 @@ final class FamilyLinkController {
                 defaults.removeObject(forKey: Key.codeExpiresAt)
                 lastError = nil
                 lastSyncAt = .now
+                lastSyncMessage = "Linked and synced with parent"
                 await apply(response.settings, to: model)
                 appliedVersion = response.settings.version
                 defaults.set(appliedVersion, forKey: Key.appliedVersion)
@@ -313,7 +326,7 @@ final class FamilyLinkController {
             }
             return
         }
-        if !force, let lastTickAt, Date().timeIntervalSince(lastTickAt) < 15 {
+        if !force, let lastTickAt, Date().timeIntervalSince(lastTickAt) < 10 {
             return
         }
         lastTickAt = .now
@@ -337,17 +350,31 @@ final class FamilyLinkController {
             // could not be applied earlier (for example the adult filter while
             // Screen Time access was off).
             let settings = response.settings
-            let needsApply = settings.version != appliedVersion
+            let parentChanged = settings.version != appliedVersion
+            let summary = changeSummary(settings, model: model)
+            let needsApply = parentChanged
                 || (settings.adultFilter != model.adultFilterOn && model.isAuthorized)
                 || settings.skinMask != model.skinFilterOn
                 || settings.quietOn != model.bedtimeOn
                 || settings.quietStart != model.bedtimeStart
                 || settings.quietEnd != model.bedtimeEnd
                 || settings.paused != model.restrictionsPaused
+                || settings.dailyLimit != model.dailyLimitMinutes
+                || settings.keepEssentials != model.keepEssentialsOn
+                || settings.allowOtherVPN != model.allowOtherVPN
+                || settings.denyRemoval != model.appRemovalBlocked
+                || settings.denyInstalls != model.appInstallsBlocked
             if needsApply {
                 await apply(settings, to: model)
                 appliedVersion = settings.version
                 defaults.set(appliedVersion, forKey: Key.appliedVersion)
+                if parentChanged {
+                    let body = summary.isEmpty
+                        ? "The settings from \(parentName ?? "your parent") are now on this phone."
+                        : "\(summary) from \(parentName ?? "your parent")."
+                    lastSyncMessage = "Synced with parent"
+                    Notifier.post(title: "Synced with parent", body: body)
+                }
             }
             await postStatus(model: model, force: force)
         } catch let error as FamilyAPIError where error.status == 401 || error.status == 404 {
@@ -360,6 +387,72 @@ final class FamilyLinkController {
 
     private func apply(_ settings: FamilySettings, to model: ProtectionModel) async {
         await model.applyFamilySettings(settings)
+    }
+
+    /// A short list of what the parent changed, for the sync notification.
+    private func changeSummary(_ settings: FamilySettings, model: ProtectionModel) -> String {
+        var parts: [String] = []
+        if settings.adultFilter != model.adultFilterOn {
+            parts.append(settings.adultFilter ? "Adult filter on" : "Adult filter off")
+        }
+        if settings.skinMask != model.skinFilterOn {
+            parts.append(settings.skinMask ? "Skin filter on" : "Skin filter off")
+        }
+        if Self.normaliseSites(settings.sites) != model.blockedDomains {
+            parts.append("Blocked sites changed")
+        }
+        if settings.allow.count != model.allowedSites.count {
+            parts.append("Allowed sites changed")
+        }
+        if settings.quietOn != model.bedtimeOn
+            || settings.quietStart != model.bedtimeStart
+            || settings.quietEnd != model.bedtimeEnd {
+            parts.append(settings.quietOn ? "Quiet hours set" : "Quiet hours off")
+        }
+        if settings.paused != model.restrictionsPaused {
+            parts.append(settings.paused ? "Restrictions paused" : "Restrictions resumed")
+        }
+        if settings.dailyLimit != model.dailyLimitMinutes {
+            parts.append(settings.dailyLimit > 0 ? "Daily limit changed" : "Daily limit off")
+        }
+        if settings.keepEssentials != model.keepEssentialsOn {
+            parts.append(settings.keepEssentials ? "Phone and Messages kept on" : "Phone and Messages restricted")
+        }
+        if settings.allowOtherVPN != model.allowOtherVPN {
+            parts.append(settings.allowOtherVPN ? "Other VPNs allowed" : "Other VPNs blocked")
+        }
+        if settings.denyRemoval != model.appRemovalBlocked {
+            parts.append(settings.denyRemoval ? "Netlock deletion blocked" : "Netlock deletion allowed")
+        }
+        if settings.denyInstalls != model.appInstallsBlocked {
+            parts.append(settings.denyInstalls ? "New installs blocked" : "New installs allowed")
+        }
+        return parts.prefix(2).joined(separator: ", ")
+    }
+
+    private static func normaliseSites(_ raw: [String]) -> [String] {
+        var out: [String] = []
+        for item in raw {
+            let name = item.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !name.isEmpty, !out.contains(name) else { continue }
+            out.append(name)
+            if out.count >= 50 { break }
+        }
+        return out
+    }
+
+    // MARK: - Events for the parent
+
+    /// Tells the parent phone that something changed on this phone, or that
+    /// someone tried to change protection. Best effort: a failed report never
+    /// disturbs the filter. The Worker drops repeats within one minute.
+    func report(kind: String, detail: String) {
+        guard linked, hasCredentials else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            let body: [String: Any] = ["kind": kind, "detail": detail]
+            _ = try? await self.send("POST", "/event", query: self.childQuery, body: body)
+        }
     }
 
     private func postStatus(model: ProtectionModel, force: Bool = false) async {
@@ -416,6 +509,7 @@ final class FamilyLinkController {
         codeExpiresAt = nil
         appliedVersion = 0
         lastSyncAt = nil
+        lastSyncMessage = nil
         lastStatusAt = nil
         lastTickAt = nil
         defaults.removeObject(forKey: Key.childId)

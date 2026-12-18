@@ -127,6 +127,16 @@ final class ProtectionModel {
     }
 
     var message: String?
+    /// True while settings from the parent phone are being applied, so those
+    /// changes are not reported back to the parent as child changes.
+    @ObservationIgnored private var isApplyingParentSettings = false
+
+    /// Tells a linked parent phone that a setting changed on this phone. The
+    /// parent phone shows a notification and keeps a short list of events.
+    private func reportChildChange(_ detail: String) {
+        guard !isApplyingParentSettings else { return }
+        family.report(kind: "setting", detail: detail)
+    }
 
     /// Re-reads the Screen Time status when Family Controls answers
     /// `.notDetermined` while it reconnects at launch.
@@ -266,24 +276,40 @@ final class ProtectionModel {
     }
 
     func setBedtime(on: Bool) {
+        let changed = bedtimeOn != on
         bedtimeOn = on
         saveRestrictions()
+        if changed {
+            reportChildChange(on ? "Quiet hours were turned on on the child phone." : "Quiet hours were turned off on the child phone.")
+        }
     }
 
     func setBedtimeWindow(start: Int, end: Int) {
-        bedtimeStart = min(max(start, 0), 1439)
-        bedtimeEnd = min(max(end, 0), 1439)
+        let nextStart = min(max(start, 0), 1439)
+        let nextEnd = min(max(end, 0), 1439)
+        let changed = nextStart != bedtimeStart || nextEnd != bedtimeEnd
+        bedtimeStart = nextStart
+        bedtimeEnd = nextEnd
         saveRestrictions()
+        if changed {
+            reportChildChange("Quiet hours were changed on the child phone.")
+        }
     }
 
     /// Pass nil to turn the whole-device daily limit off.
     func setDailyLimit(minutes: Int?) {
+        let next: Int
         if let minutes {
-            dailyLimitMinutes = min(max(minutes, 15), 12 * 60)
+            next = min(max(minutes, 15), 12 * 60)
         } else {
-            dailyLimitMinutes = 0
+            next = 0
         }
+        let changed = next != dailyLimitMinutes
+        dailyLimitMinutes = next
         saveRestrictions()
+        if changed {
+            reportChildChange(next > 0 ? "The daily time limit was changed on the child phone." : "The daily time limit was turned off on the child phone.")
+        }
     }
 
     private func saveRestrictions() {
@@ -312,6 +338,9 @@ final class ProtectionModel {
                 : "Restrictions paused for \(Int(duration! / 60)) min"
         )
         ScreenTimeLimits.apply()
+        reportChildChange(duration == nil
+            ? "Restrictions were paused until resumed on the child phone."
+            : "Restrictions were paused for \(Int(duration! / 60)) min on the child phone.")
     }
 
     func resumeRestrictions() {
@@ -319,6 +348,7 @@ final class ProtectionModel {
         restrictionsPausedUntil = nil
         NetlockShared.log("limits", "Restrictions resumed")
         ScreenTimeLimits.apply()
+        reportChildChange("Restrictions were resumed on the child phone.")
     }
 
     // MARK: - Derived state
@@ -726,6 +756,7 @@ final class ProtectionModel {
     }
 
     func setAdultFilter(_ enabled: Bool) async {
+        let was = adultFilterOn
         await perform {
             if enabled {
                 guard self.isAuthorized else { throw LayerError.notAuthorized }
@@ -735,6 +766,9 @@ final class ProtectionModel {
             }
         }
         adultFilterOn = shields.isAdultFilterOn
+        if adultFilterOn != was {
+            reportChildChange(enabled ? "The adult filter was turned on on the child phone." : "The adult filter was turned off on the child phone.")
+        }
     }
 
     func setAppsLocked(_ enabled: Bool) async {
@@ -743,6 +777,7 @@ final class ProtectionModel {
             message = "Choose at least one app first."
             return
         }
+        let was = appsShielded
         await perform {
             if enabled {
                 guard self.isAuthorized else { throw LayerError.notAuthorized }
@@ -752,6 +787,9 @@ final class ProtectionModel {
             }
         }
         appsShielded = shields.areAppsShielded
+        if appsShielded != was {
+            reportChildChange(enabled ? "Locked apps were changed on the child phone." : "Locked apps were unlocked on the child phone.")
+        }
     }
 
     func setBrowsersLocked(_ enabled: Bool) async {
@@ -761,6 +799,7 @@ final class ProtectionModel {
             message = "Choose the browsers to block first."
             return
         }
+        let was = browsersShielded
         await perform {
             if enabled {
                 guard self.isAuthorized else { throw LayerError.notAuthorized }
@@ -773,6 +812,9 @@ final class ProtectionModel {
             }
         }
         browsersShielded = shields.areBrowsersShielded
+        if browsersShielded != was {
+            reportChildChange(enabled ? "Blocked browsers were changed on the child phone." : "Blocked browsers were unlocked on the child phone.")
+        }
     }
 
     func saveAppSelection(_ selection: FamilyActivitySelection) {
@@ -794,12 +836,16 @@ final class ProtectionModel {
     }
 
     func setAppRemovalBlocked(_ blocked: Bool) async {
+        let was = appRemovalBlocked
         await perform {
             guard self.isAuthorized else { throw LayerError.notAuthorized }
             self.shields.setAppRemovalBlocked(blocked)
         }
         defaults.set(blocked, forKey: Key.denyRemoval)
         appRemovalBlocked = shields.isAppRemovalBlocked
+        if appRemovalBlocked != was {
+            reportChildChange(blocked ? "Netlock deletion protection was turned on on the child phone." : "Netlock deletion protection was turned off on the child phone.")
+        }
     }
 
     /// Netlock protects itself the moment it has Screen Time access, without
@@ -824,12 +870,16 @@ final class ProtectionModel {
     }
 
     func setAppInstallsBlocked(_ blocked: Bool) async {
+        let was = appInstallsBlocked
         await perform {
             guard self.isAuthorized else { throw LayerError.notAuthorized }
             self.shields.setAppInstallsBlocked(blocked)
         }
         defaults.set(blocked, forKey: Key.denyInstalls)
         appInstallsBlocked = shields.isAppInstallsBlocked
+        if appInstallsBlocked != was {
+            reportChildChange(blocked ? "New app installs were blocked on the child phone." : "New app installs were allowed on the child phone.")
+        }
     }
 
     private func enforceAppInstallsBlocked() {
@@ -911,6 +961,7 @@ final class ProtectionModel {
     /// of the way. The dead-man switch comes off at the same time: a pause is a
     /// PIN decision, not a bypass. Turning filtering back on needs no PIN.
     func pauseFilter() async {
+        reportChildChange("The filter VPN was paused on the child phone.")
         isWorking = true
         // Set before the stop: the extension reads this in `stopTunnel`, and the
         // stop can land before this method resumes.
@@ -939,6 +990,7 @@ final class ProtectionModel {
     /// Puts the filter back and clears the pause. The parent PIN is not needed:
     /// turning protection on never is.
     func resumeFilter() async {
+        reportChildChange("The filter VPN was resumed on the child phone.")
         await installDNS()
     }
 
@@ -1013,9 +1065,13 @@ final class ProtectionModel {
     /// Off by default. Turning it off drops any running hour and reconnects
     /// the filter at once.
     func setAllowOtherVPN(_ on: Bool) {
+        let changed = allowOtherVPN != on
         allowOtherVPN = on
         defaults.set(on, forKey: Key.allowOtherVPN)
         NetlockShared.setAllowOtherVPN(on)
+        if changed {
+            reportChildChange(on ? "Other VPNs were allowed on the child phone." : "Other VPNs were blocked on the child phone.")
+        }
         guard !on else { return }
         NetlockShared.clearOtherVPNWindow()
         otherVPNUntil = nil
@@ -1130,12 +1186,14 @@ final class ProtectionModel {
         userKeywords.append(word)
         NetlockShared.userKeywords = userKeywords
         keywordsChanged()
+        reportChildChange("A blocked word was added on the child phone.")
     }
 
     func removeKeyword(_ word: String) {
         userKeywords.removeAll { $0 == word }
         NetlockShared.userKeywords = userKeywords
         keywordsChanged()
+        reportChildChange("A blocked word was removed on the child phone.")
     }
 
     /// A new keyword has to reach three places: the tunnel's own filter, the
@@ -1154,8 +1212,12 @@ final class ProtectionModel {
     // MARK: - Safari
 
     func setSkinFilter(_ enabled: Bool) {
+        let changed = skinFilterOn != enabled
         skinFilterOn = enabled
         NetlockShared.setSkinFilterOn(enabled)
+        if changed {
+            reportChildChange(enabled ? "The skin filter was turned on on the child phone." : "The skin filter was turned off on the child phone.")
+        }
     }
 
     func reloadSafari() async {
@@ -1190,6 +1252,7 @@ final class ProtectionModel {
             shields.applyAdultFilter(blocked: blockedDomains, allowed: activeAllowedDomains)
         }
         syncTunnelDomains()
+        reportChildChange("A blocked site was added on the child phone.")
     }
 
     func removeBlockedDomain(_ domain: String) {
@@ -1199,6 +1262,7 @@ final class ProtectionModel {
             shields.applyAdultFilter(blocked: blockedDomains, allowed: activeAllowedDomains)
         }
         syncTunnelDomains()
+        reportChildChange("A blocked site was removed on the child phone.")
     }
 
     func removeBlockedDomains(at offsets: IndexSet) {
@@ -1210,6 +1274,7 @@ final class ProtectionModel {
             shields.applyAdultFilter(blocked: blockedDomains, allowed: activeAllowedDomains)
         }
         syncTunnelDomains()
+        reportChildChange("Blocked sites were removed on the child phone.")
     }
 
     /// Extra sites live in the tunnel's configuration too, so they are refused
@@ -1325,6 +1390,8 @@ final class ProtectionModel {
     /// the child, not from the parent.
     func applyFamilySettings(_ settings: FamilySettings) async {
         var changed = false
+        isApplyingParentSettings = true
+        defer { isApplyingParentSettings = false }
 
         // Turning the adult filter on needs Screen Time access. If access is
         // off, leave it for a later sync instead of raising an alert each time.
@@ -1380,6 +1447,30 @@ final class ProtectionModel {
             }
             changed = true
         }
+        if settings.dailyLimit != dailyLimitMinutes {
+            setDailyLimit(minutes: settings.dailyLimit > 0 ? settings.dailyLimit : nil)
+            changed = true
+        }
+        if settings.keepEssentials != keepEssentialsOn {
+            setKeepEssentials(settings.keepEssentials)
+            changed = true
+        }
+        if settings.allowOtherVPN != allowOtherVPN {
+            setAllowOtherVPN(settings.allowOtherVPN)
+            changed = true
+        }
+        // The two deletion/install locks need Screen Time access. Leave them
+        // for a later sync when access is off.
+        if isAuthorized {
+            if settings.denyRemoval != appRemovalBlocked {
+                await setAppRemovalBlocked(settings.denyRemoval)
+                changed = true
+            }
+            if settings.denyInstalls != appInstallsBlocked {
+                await setAppInstallsBlocked(settings.denyInstalls)
+                changed = true
+            }
+        }
         if changed {
             NetlockShared.log("parent", "Settings changed by a parent.")
             sharedEvents = NetlockShared.events()
@@ -1425,6 +1516,7 @@ final class ProtectionModel {
             tamperLog.removeLast(tamperLog.count - 20)
         }
         defaults.set(try? JSONEncoder().encode(tamperLog), forKey: Key.tamperLog)
+        family.report(kind: "tamper", detail: detail)
     }
 
     /// The app's own log plus whatever the extensions wrote through the App

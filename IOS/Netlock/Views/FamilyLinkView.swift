@@ -39,7 +39,7 @@ struct FamilyLinkSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Text("The parent phone can change the adult filter, the skin filter, blocked and allowed sites, quiet hours and the restriction pause. It cannot see browsing history. The filter keeps working when the phone is offline.")
+                Text("The parent phone can change the adult filter, the skin filter, blocked and allowed sites, quiet hours, the daily limit, the restriction pause and the app locks. Changes apply on this phone automatically and a notification says when it has synced with the parent. It cannot see browsing history. The filter keeps working when the phone is offline.")
                     .font(.footnote)
                     .foregroundStyle(Theme.body)
                     .fixedSize(horizontal: false, vertical: true)
@@ -145,6 +145,11 @@ struct FamilyLinkSheet: View {
                         Text("Waiting for the first sync")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Theme.body)
+                    }
+                    if let message = family.lastSyncMessage {
+                        Label(message, systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.accent)
                     }
                 }
             }

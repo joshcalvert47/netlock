@@ -52,22 +52,22 @@ struct ChildDetailView: View {
     var body: some View {
         Group {
             if let child {
-                form(child)
+                content(child)
             } else {
-                ContentUnavailableView(
-                    "Child not found",
-                    systemImage: "iphone.slash",
-                    description: Text("This child is no longer linked to this parent phone.")
-                )
-            }
-        }
-        .navigationTitle(child?.name ?? "Child")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if isSaving {
-                    ProgressView()
-                        .controlSize(.small)
+                DetailScaffold(
+                    symbol: "iphone.slash",
+                    title: "Child",
+                    subtitle: "Not linked",
+                    onRefresh: nil
+                ) {
+                    Card {
+                        NoticeCard(
+                            symbol: "iphone.slash",
+                            tint: Theme.orange,
+                            title: "Child not found",
+                            message: "This child is no longer linked to this parent phone."
+                        )
+                    }
                 }
             }
         }
@@ -78,6 +78,10 @@ struct ChildDetailView: View {
                 didLoad = true
             }
             await model.refresh()
+            model.markViewed(childId: childId)
+        }
+        .onChange(of: child?.eventList) { _, _ in
+            model.markViewed(childId: childId)
         }
         .onChange(of: child?.settings) { _, newValue in
             guard pendingSaves == 0, let newValue, newValue != draft else { return }
@@ -90,23 +94,34 @@ struct ChildDetailView: View {
         }
     }
 
-    // MARK: - Form
+    // MARK: - Content
 
     @ViewBuilder
-    private func form(_ child: ChildRecord) -> some View {
-        Form {
+    private func content(_ child: ChildRecord) -> some View {
+        DetailScaffold(
+            symbol: "iphone",
+            title: child.name,
+            subtitle: child.status.stateText,
+            tint: statusTint(child.status),
+            isRefreshing: model.isRefreshing || isSaving,
+            onRefresh: { Task { await model.refresh() } }
+        ) {
             statusSection(child)
             protectionSection
             quietHoursSection
+            dailyLimitSection
+            deviceProtectionSection
             blockedSitesSection
             allowedSitesSection
-            deviceSection(child)
+            activitySection(child)
+            thisChildSection(child)
 
             if let message = model.message {
-                Section {
+                Card {
                     Text(message)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.red)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -129,141 +144,455 @@ struct ChildDetailView: View {
         }
     }
 
+    private func statusTint(_ status: ChildStatus) -> Color {
+        if status.revoked == true { return Theme.red }
+        if status.paused == true { return Theme.orange }
+        return status.isHealthy ? Theme.accent : Color.secondary
+    }
+
+    // MARK: - Sections
+
     private func statusSection(_ child: ChildRecord) -> some View {
         let status = child.status
-        let tint: Color = status.revoked == true
-            ? .red
-            : (status.paused == true ? .orange : (status.isHealthy ? .green : .secondary))
-        return Section("Status") {
-            LabeledContent("State") {
-                Text(status.stateText)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(tint)
+        let tint = statusTint(status)
+        return CardGroup(title: "Status") {
+            HStack(alignment: .center) {
+                StatusBadge(text: status.stateText, tint: tint)
+                Spacer(minLength: 0)
+                Text(status.lastSeenText)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.body)
             }
-            LabeledContent("Last seen", value: status.lastSeenText)
-            LabeledContent("Blocked today", value: "\(status.blocked ?? 0)")
-            LabeledContent("Lookups today", value: "\(status.queries ?? 0)")
-            LabeledContent("Leak check", value: status.canaryText)
-            LabeledContent("Parent PIN", value: status.pinSet == true ? "Set" : "Not set")
+
+            Divider()
+
+            StatusRow(
+                symbol: "hand.raised.fill",
+                title: "Blocked today",
+                value: "\(status.blocked ?? 0)",
+                isOn: nil
+            )
+
+            Divider()
+
+            StatusRow(
+                symbol: "magnifyingglass",
+                title: "Lookups today",
+                value: "\(status.queries ?? 0)",
+                isOn: nil
+            )
+
+            Divider()
+
+            StatusRow(
+                symbol: "checkmark.seal",
+                title: "Leak check",
+                value: status.canaryText,
+                isOn: status.canary == "filtered" ? true : (status.canary == "leaking" ? false : nil)
+            )
+
+            Divider()
+
+            StatusRow(
+                symbol: "person.badge.key",
+                title: "Parent PIN",
+                value: status.pinSet == true ? "Set" : "Not set",
+                isOn: status.pinSet == true ? true : false
+            )
+
             if let version = status.appVersion, !version.isEmpty {
-                LabeledContent("App version", value: version)
+                Divider()
+
+                StatusRow(
+                    symbol: "info.circle",
+                    title: "App version",
+                    value: version,
+                    isOn: nil
+                )
             }
-            if let linkedAt = child.linkedAt {
-                LabeledContent("Linked", value: dateText(linkedAt))
+
+            if let linkedAt = child.linkedAt, linkedAt > 0 {
+                Divider()
+
+                StatusRow(
+                    symbol: "link",
+                    title: "Linked",
+                    value: dateText(linkedAt),
+                    isOn: nil
+                )
             }
         }
     }
 
     private var protectionSection: some View {
-        Section {
-            Toggle("Adult content filter", isOn: Binding(
-                get: { draft.adultFilter },
-                set: { value in set { $0.adultFilter = value } }
-            ))
-            Toggle("Safari skin filter", isOn: Binding(
-                get: { draft.skinMask },
-                set: { value in set { $0.skinMask = value } }
-            ))
-            Toggle("Pause Screen Time restrictions", isOn: Binding(
-                get: { draft.paused },
-                set: { value in set { $0.paused = value } }
-            ))
-        } header: {
-            Text("Protection")
-        } footer: {
-            Text("The adult filter and the skin filter apply on the child phone. Pausing restrictions lifts app limits, bedtime and the schedule until you turn this off again.")
+        CardGroup(
+            title: "Filters",
+            footer: "The adult filter and the skin filter apply on the child phone. The parent decision here replaces the child PIN gate."
+        ) {
+            CardToggle(
+                symbol: "hand.raised.fill",
+                title: "Adult content filter",
+                isOn: Binding(
+                    get: { draft.adultFilter },
+                    set: { value in set { $0.adultFilter = value } }
+                )
+            )
+
+            Divider()
+
+            CardToggle(
+                symbol: "eye.slash.fill",
+                title: "Safari skin filter",
+                isOn: Binding(
+                    get: { draft.skinMask },
+                    set: { value in set { $0.skinMask = value } }
+                )
+            )
         }
     }
 
     private var quietHoursSection: some View {
-        Section {
-            Toggle("Quiet hours", isOn: Binding(
-                get: { draft.quietOn },
-                set: { value in set { $0.quietOn = value } }
-            ))
+        CardGroup(
+            title: "Quiet hours",
+            footer: "During quiet hours every app except Netlock, Phone, FaceTime and Messages is shielded on the child phone."
+        ) {
+            CardToggle(
+                symbol: "moon.stars.fill",
+                title: "Quiet hours",
+                isOn: Binding(
+                    get: { draft.quietOn },
+                    set: { value in set { $0.quietOn = value } }
+                )
+            )
+
             if draft.quietOn {
-                DatePicker("Starts", selection: minuteBinding(\.quietStart), displayedComponents: .hourAndMinute)
-                DatePicker("Ends", selection: minuteBinding(\.quietEnd), displayedComponents: .hourAndMinute)
+                Divider()
+
+                DatePicker(
+                    "Starts",
+                    selection: minuteBinding(\.quietStart),
+                    displayedComponents: .hourAndMinute
+                )
+                .font(.system(size: 15, weight: .semibold))
+
+                Divider()
+
+                DatePicker(
+                    "Ends",
+                    selection: minuteBinding(\.quietEnd),
+                    displayedComponents: .hourAndMinute
+                )
+                .font(.system(size: 15, weight: .semibold))
             }
-        } header: {
-            Text("Quiet hours")
-        } footer: {
-            Text("During quiet hours every app except Netlock, Phone, FaceTime and Messages is shielded on the child phone.")
+        }
+    }
+
+    private var dailyLimitSection: some View {
+        CardGroup(
+            title: "Screen time limit & pause",
+            footer: "The daily limit stops all apps after the chosen minutes. Pausing lifts app limits, quiet hours and the schedule until you turn it off."
+        ) {
+            CardToggle(
+                symbol: "hourglass",
+                title: "Daily screen time limit",
+                isOn: Binding(
+                    get: { draft.dailyLimit > 0 },
+                    set: { value in
+                        set { $0.dailyLimit = value ? 120 : 0 }
+                    }
+                )
+            )
+
+            if draft.dailyLimit > 0 {
+                Divider()
+
+                HStack(spacing: 12) {
+                    SymbolTile(symbol: "hourglass", tint: .secondary)
+                    Text("Minutes a day")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                    Spacer(minLength: 8)
+                    Button {
+                        set { $0.dailyLimit = min(max($0.dailyLimit - 15, 15), 12 * 60) }
+                    } label: {
+                        Image(systemName: "minus.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Fewer minutes")
+
+                    Text("\(draft.dailyLimit)")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+                        .monospacedDigit()
+                        .frame(minWidth: 36)
+
+                    Button {
+                        set { $0.dailyLimit = min(max($0.dailyLimit + 15, 15), 12 * 60) }
+                    } label: {
+                        Image(systemName: "plus.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("More minutes")
+                }
+            }
+
+            Divider()
+
+            CardToggle(
+                symbol: "pause.circle.fill",
+                tint: draft.paused ? Theme.orange : Theme.accent,
+                title: "Pause restrictions",
+                subtitle: "Lifts app limits and quiet hours until turned off",
+                isOn: Binding(
+                    get: { draft.paused },
+                    set: { value in set { $0.paused = value } }
+                )
+            )
+        }
+    }
+
+    private var deviceProtectionSection: some View {
+        CardGroup(
+            title: "Phone locks",
+            footer: "These locks work with Screen Time. Changes apply when the child phone next syncs."
+        ) {
+            CardToggle(
+                symbol: "phone.arrow.up.right",
+                title: "Keep Phone and Messages usable",
+                subtitle: "During quiet hours and lockdown",
+                isOn: Binding(
+                    get: { draft.keepEssentials },
+                    set: { value in set { $0.keepEssentials = value } }
+                )
+            )
+
+            Divider()
+
+            CardToggle(
+                symbol: "arrow.triangle.branch",
+                title: "Allow other VPNs",
+                subtitle: "Lets another VPN run for 1 hour",
+                isOn: Binding(
+                    get: { draft.allowOtherVPN },
+                    set: { value in set { $0.allowOtherVPN = value } }
+                )
+            )
+
+            Divider()
+
+            CardToggle(
+                symbol: "trash.slash",
+                title: "Prevent Netlock from being deleted",
+                isOn: Binding(
+                    get: { draft.denyRemoval },
+                    set: { value in set { $0.denyRemoval = value } }
+                )
+            )
+
+            Divider()
+
+            CardToggle(
+                symbol: "arrow.down.app",
+                title: "Block new app installs",
+                isOn: Binding(
+                    get: { draft.denyInstalls },
+                    set: { value in set { $0.denyInstalls = value } }
+                )
+            )
         }
     }
 
     private var blockedSitesSection: some View {
-        Section {
+        CardGroup(
+            title: "Blocked sites",
+            footer: "Up to 50 sites. These are blocked in every app by the filter VPN and in Safari."
+        ) {
             ForEach(draft.sites, id: \.self) { site in
-                Text(site)
-            }
-            .onDelete { offsets in
-                set { $0.sites.remove(atOffsets: offsets) }
+                HStack(spacing: 12) {
+                    SymbolTile(symbol: "globe", tint: .secondary)
+                    Text(site)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Button {
+                        set { $0.sites.removeAll { $0 == site } }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.body)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(site)")
+                }
+                .padding(.vertical, 2)
+
+                Divider()
             }
 
-            HStack {
-                TextField("example.com", text: $newSite)
+            HStack(spacing: 12) {
+                SymbolTile(symbol: "plus", tint: .secondary)
+                TextField("Add a site, like example.com", text: $newSite)
+                    .font(.system(size: 15, weight: .semibold))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
-                Button("Add") { addSite() }
+                    .submitLabel(.done)
+                    .onSubmit(addSite)
+                Button("Add", action: addSite)
+                    .buttonStyle(.borderless)
+                    .fontWeight(.semibold)
                     .disabled(newSite.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-        } header: {
-            Text("Blocked sites")
-        } footer: {
-            Text("Up to 50 sites. These are blocked in every app by the filter VPN and in Safari. Swipe a site to remove it.")
         }
     }
 
     private var allowedSitesSection: some View {
-        Section {
+        CardGroup(
+            title: "Allowed sites",
+            footer: "An allowed site wins over the blocklist and the keyword list on the child phone. A timed site stops working when its time runs out."
+        ) {
             ForEach(draft.allow) { site in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(site.domain)
-                    Text(site.expiryText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    SymbolTile(symbol: "checkmark.shield", tint: Theme.accent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(site.domain)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.ink)
+                            .lineLimit(1)
+                        Text(site.expiryText)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.body)
+                    }
+                    Spacer(minLength: 8)
+                    Button {
+                        set { $0.allow.removeAll { $0.domain == site.domain } }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.body)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(site.domain)")
                 }
-            }
-            .onDelete { offsets in
-                set { $0.allow.remove(atOffsets: offsets) }
+                .padding(.vertical, 2)
+
+                Divider()
             }
 
-            TextField("example.com", text: $newAllow)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
+            HStack(spacing: 12) {
+                SymbolTile(symbol: "plus", tint: .secondary)
+                TextField("Add a site, like example.com", text: $newAllow)
+                    .font(.system(size: 15, weight: .semibold))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .submitLabel(.done)
+                    .onSubmit(addAllow)
+            }
+
+            Divider()
+
             Picker("Allow for", selection: $allowDuration) {
                 ForEach(AllowDuration.allCases) { duration in
                     Text(duration.label).tag(duration)
                 }
             }
-            Button("Allow Site") { addAllow() }
-                .disabled(newAllow.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        } header: {
-            Text("Allowed sites")
-        } footer: {
-            Text("An allowed site wins over the blocklist and the keyword list on the child phone. A timed site stops working when its time runs out.")
+            .font(.system(size: 15, weight: .semibold))
+
+            Button {
+                addAllow()
+            } label: {
+                Text("Allow Site")
+            }
+            .buttonStyle(GlassButtonStyle(prominent: false))
+            .disabled(newAllow.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
 
-    private func deviceSection(_ child: ChildRecord) -> some View {
-        Section {
-            TextField("Name", text: $nameDraft)
-                .textInputAutocapitalization(.words)
-            Button("Save Name") {
-                Task { _ = await model.rename(childId: childId, name: nameDraft) }
+    private func activitySection(_ child: ChildRecord) -> some View {
+        let events = Array(child.eventList.prefix(10))
+        return CardGroup(
+            title: "Child activity",
+            footer: "Newest first. A notification is sent when a new event arrives."
+        ) {
+            if events.isEmpty {
+                Text("No activity reported by this child phone yet.")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.body)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ForEach(events) { event in
+                    HStack(alignment: .top, spacing: 12) {
+                        SymbolTile(symbol: event.symbol, tint: eventTint(event))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(event.detail)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(event.timeText)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Theme.body)
+                        }
+                        Spacer(minLength: 8)
+                    }
+                    .padding(.vertical, 2)
+
+                    if event.id != events.last?.id {
+                        Divider()
+                    }
+                }
             }
+        }
+    }
+
+    private func eventTint(_ event: ChildEvent) -> Color {
+        switch event.kind {
+        case "tamper": return Theme.red
+        case "pin": return Theme.orange
+        default: return Theme.accent
+        }
+    }
+
+    private func thisChildSection(_ child: ChildRecord) -> some View {
+        CardGroup(
+            title: "This child",
+            footer: "Unlinking removes the child from this parent phone and stops sync. The child phone keeps filtering."
+        ) {
+            CardField(
+                symbol: "pencil",
+                placeholder: "Name",
+                text: $nameDraft,
+                capitalization: .words
+            )
+
+            Button {
+                Task { _ = await model.rename(childId: childId, name: nameDraft) }
+            } label: {
+                Text("Save Name")
+            }
+            .buttonStyle(GlassButtonStyle(prominent: false))
             .disabled(nameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || nameDraft == child.name)
 
-            Button("Unlink This Child", role: .destructive) {
+            Divider()
+
+            Button(role: .destructive) {
                 showUnlink = true
+            } label: {
+                CardRow(
+                    symbol: "iphone.slash",
+                    tint: Theme.red,
+                    title: "Unlink This Child",
+                    valueTint: Theme.red,
+                    showsChevron: false
+                )
             }
-        } header: {
-            Text("This child")
-        } footer: {
-            Text("Unlinking removes the child from this parent phone and stops sync. The child phone keeps filtering.")
+            .buttonStyle(PressableStyle())
+            .tint(Theme.red)
         }
     }
 

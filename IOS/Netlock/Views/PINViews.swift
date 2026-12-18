@@ -94,6 +94,10 @@ struct PINPromptView: View {
             }
         } else {
             digits = ""
+            FamilyLinkController.shared.report(
+                kind: "pin",
+                detail: "Someone entered a wrong PIN on the child phone."
+            )
             if PINStore.shared.isLockedOut {
                 Task { await showLockout() }
             } else {
@@ -304,8 +308,16 @@ struct PINSetupView: View {
             if PINStore.shared.verify(entered) {
                 advance(to: .create)
             } else if PINStore.shared.isLockedOut {
+                FamilyLinkController.shared.report(
+                    kind: "pin",
+                    detail: "Someone entered a wrong PIN on the child phone."
+                )
                 Task { await showLockout() }
             } else {
+                FamilyLinkController.shared.report(
+                    kind: "pin",
+                    detail: "Someone entered a wrong PIN on the child phone."
+                )
                 fail("Incorrect PIN.")
             }
 

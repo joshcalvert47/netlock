@@ -26,6 +26,11 @@ struct ChildSettings: Codable, Equatable {
     var quietStart: Int
     var quietEnd: Int
     var paused: Bool
+    var dailyLimit: Int
+    var keepEssentials: Bool
+    var allowOtherVPN: Bool
+    var denyRemoval: Bool
+    var denyInstalls: Bool
     var version: Int
     var updatedAt: Double?
 
@@ -38,9 +43,106 @@ struct ChildSettings: Codable, Equatable {
         quietStart: 21 * 60,
         quietEnd: 7 * 60,
         paused: false,
+        dailyLimit: 0,
+        keepEssentials: true,
+        allowOtherVPN: false,
+        denyRemoval: true,
+        denyInstalls: true,
         version: 1,
         updatedAt: nil
     )
+
+    init(
+        adultFilter: Bool,
+        skinMask: Bool,
+        sites: [String],
+        allow: [AllowedSite],
+        quietOn: Bool,
+        quietStart: Int,
+        quietEnd: Int,
+        paused: Bool,
+        dailyLimit: Int,
+        keepEssentials: Bool,
+        allowOtherVPN: Bool,
+        denyRemoval: Bool,
+        denyInstalls: Bool,
+        version: Int,
+        updatedAt: Double?
+    ) {
+        self.adultFilter = adultFilter
+        self.skinMask = skinMask
+        self.sites = sites
+        self.allow = allow
+        self.quietOn = quietOn
+        self.quietStart = quietStart
+        self.quietEnd = quietEnd
+        self.paused = paused
+        self.dailyLimit = dailyLimit
+        self.keepEssentials = keepEssentials
+        self.allowOtherVPN = allowOtherVPN
+        self.denyRemoval = denyRemoval
+        self.denyInstalls = denyInstalls
+        self.version = version
+        self.updatedAt = updatedAt
+    }
+
+    /// Older server records may miss the newer fields, so decode with the same
+    /// defaults the server uses.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        adultFilter = try c.decodeIfPresent(Bool.self, forKey: .adultFilter) ?? true
+        skinMask = try c.decodeIfPresent(Bool.self, forKey: .skinMask) ?? true
+        sites = try c.decodeIfPresent([String].self, forKey: .sites) ?? []
+        allow = try c.decodeIfPresent([AllowedSite].self, forKey: .allow) ?? []
+        quietOn = try c.decodeIfPresent(Bool.self, forKey: .quietOn) ?? false
+        quietStart = try c.decodeIfPresent(Int.self, forKey: .quietStart) ?? 21 * 60
+        quietEnd = try c.decodeIfPresent(Int.self, forKey: .quietEnd) ?? 7 * 60
+        paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
+        dailyLimit = try c.decodeIfPresent(Int.self, forKey: .dailyLimit) ?? 0
+        keepEssentials = try c.decodeIfPresent(Bool.self, forKey: .keepEssentials) ?? true
+        allowOtherVPN = try c.decodeIfPresent(Bool.self, forKey: .allowOtherVPN) ?? false
+        denyRemoval = try c.decodeIfPresent(Bool.self, forKey: .denyRemoval) ?? true
+        denyInstalls = try c.decodeIfPresent(Bool.self, forKey: .denyInstalls) ?? true
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt)
+    }
+}
+
+/// One thing the child phone reported to the parent: a change done on the child
+/// phone, a wrong PIN, or protection trouble.
+struct ChildEvent: Codable, Equatable, Identifiable {
+    let id: String
+    let kind: String
+    let detail: String
+    let at: Double
+
+    var date: Date { Date(timeIntervalSince1970: at / 1000) }
+
+    var title: String {
+        switch kind {
+        case "pin": return "Wrong PIN entered"
+        case "setting": return "Setting changed on the child phone"
+        case "tamper": return "Protection trouble"
+        default: return "Child phone activity"
+        }
+    }
+
+    var symbol: String {
+        switch kind {
+        case "pin": return "key.slash"
+        case "setting": return "slider.horizontal.3"
+        case "tamper": return "exclamationmark.triangle.fill"
+        default: return "bell.fill"
+        }
+    }
+
+    var timeText: String {
+        let seconds = Date().timeIntervalSince(date)
+        if seconds < 60 { return "Just now" }
+        if seconds < 3600 { return "\(Int(seconds / 60)) min ago" }
+        if seconds < 86_400 { return "\(Int(seconds / 3600)) h ago" }
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
 }
 
 /// What the child phone last reported about itself.
@@ -93,8 +195,11 @@ struct ChildRecord: Codable, Identifiable, Equatable {
     var linkedAt: Double?
     var settings: ChildSettings
     var status: ChildStatus
+    var events: [ChildEvent]?
 
     var id: String { childId }
+
+    var eventList: [ChildEvent] { events ?? [] }
 
     var deviceText: String {
         let platformName: String

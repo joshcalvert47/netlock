@@ -1,0 +1,530 @@
+import SwiftUI
+
+// MARK: - Motion
+
+struct PressableStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.snappy(duration: 0.18), value: configuration.isPressed)
+    }
+}
+
+// MARK: - Rows
+
+struct SymbolTile: View {
+    let symbol: String
+    var tint: Color = Theme.accent
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 14, weight: .bold))
+            .foregroundStyle(tint)
+            .frame(width: 32, height: 32)
+            .background(
+                tint.opacity(0.14),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+            .accessibilityHidden(true)
+    }
+}
+
+/// A read-only row that reports what the child phone says.
+struct StatusRow: View {
+    let symbol: String
+    var tint: Color = Theme.accent
+    let title: String
+    let value: String
+    var isOn: Bool? = nil
+
+    private var valueColor: Color {
+        switch isOn {
+        case true: Theme.accent
+        case false: Theme.red
+        case nil: Theme.body
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            SymbolTile(symbol: symbol, tint: tint)
+            Text(title)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.ink)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(valueColor)
+                .multilineTextAlignment(.trailing)
+                .contentTransition(.opacity)
+                .animation(.snappy, value: isOn)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct NoticeCard: View {
+    let symbol: String
+    var tint: Color = .orange
+    let title: String
+    let message: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            SymbolTile(symbol: symbol, tint: tint)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                Text(message)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.body)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct StatusBadge: View {
+    let text: String
+    var tint: Color = Theme.accent
+
+    var body: some View {
+        Text(text.uppercased())
+            .font(.system(size: 12, weight: .semibold))
+            .tracking(0.6)
+            .foregroundStyle(tint)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(tint.opacity(0.14), in: Capsule())
+    }
+}
+
+struct SectionTitle: View {
+    let title: String
+    var detail: String?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(Theme.ink)
+            Spacer(minLength: 8)
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.body)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Theme.track, in: Capsule())
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+}
+
+struct CircleIconButton: View {
+    let symbol: String
+    var isBusy = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if isBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(Theme.accent)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.accent)
+                }
+            }
+            .frame(width: 44, height: 44)
+            .glassControl(cornerRadius: 22)
+        }
+        .buttonStyle(PressableStyle())
+        .tint(Theme.accent)
+    }
+}
+
+// MARK: - Cards
+
+struct Card<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            content
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sectionCard()
+    }
+}
+
+struct CardGroup<Content: View>: View {
+    let title: String
+    var footer: String?
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 4)
+
+            Card {
+                content
+            }
+
+            if let footer {
+                Text(footer)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+}
+
+struct CardRow: View {
+    let symbol: String
+    var tint: Color = Theme.accent
+    let title: String
+    var value: String?
+    var valueTint: Color = Theme.body
+    var showsChevron = true
+
+    var body: some View {
+        HStack(spacing: 12) {
+            SymbolTile(symbol: symbol, tint: tint)
+            Text(title)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.ink)
+            Spacer(minLength: 8)
+            if let value {
+                Text(value)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(valueTint)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+            }
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.body.opacity(0.6))
+                    .accessibilityHidden(true)
+            }
+        }
+        .contentShape(Rectangle())
+        .animation(.snappy, value: value)
+    }
+}
+
+struct CardToggle: View {
+    let symbol: String
+    var tint: Color = Theme.accent
+    let title: String
+    var subtitle: String?
+    @Binding var isOn: Bool
+    var isEnabled = true
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            HStack(spacing: 12) {
+                SymbolTile(symbol: symbol, tint: tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.body)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+        .tint(Theme.accent)
+        .disabled(!isEnabled)
+        .sensoryFeedback(.selection, trigger: isOn)
+    }
+}
+
+/// A text field row in the same shape as the rest of the cards.
+struct CardField: View {
+    let symbol: String
+    var tint: Color = Theme.accent
+    let placeholder: String
+    @Binding var text: String
+    var capitalization: TextInputAutocapitalization = .never
+    var keyboardType: UIKeyboardType = .URL
+
+    var body: some View {
+        HStack(spacing: 12) {
+            SymbolTile(symbol: symbol, tint: tint)
+            TextField(placeholder, text: $text)
+                .font(.system(size: 16, weight: .semibold))
+                .textInputAutocapitalization(capitalization)
+                .autocorrectionDisabled()
+                .keyboardType(keyboardType)
+        }
+    }
+}
+
+// MARK: - Scafolds
+
+/// The pinned top bar shared by every parent tab.
+struct TopBar: View {
+    let symbol: String
+    let title: String
+    var subtitle: String?
+    var tint: Color = Theme.accent
+    var isRefreshing = false
+    var onRefresh: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .fill(tint.opacity(0.16))
+                Image(systemName: symbol)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .symbolEffect(.bounce, value: title)
+            }
+            .frame(width: 46, height: 46)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .contentTransition(.opacity)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.body)
+                        .lineLimit(1)
+                        .contentTransition(.opacity)
+                }
+            }
+            .animation(.snappy, value: subtitle)
+
+            Spacer(minLength: 8)
+
+            if let onRefresh {
+                CircleIconButton(symbol: "arrow.clockwise", isBusy: isRefreshing, action: onRefresh)
+                    .disabled(isRefreshing)
+                    .accessibilityLabel("Reload children")
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+struct ScreenScaffold<Content: View>: View {
+    let symbol: String
+    let title: String
+    var subtitle: String
+    var tint: Color = Theme.accent
+    var spacing: CGFloat = 20
+    var isRefreshing = false
+    var onRefresh: (() -> Void)?
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TopBar(
+                symbol: symbol,
+                title: title,
+                subtitle: subtitle,
+                tint: tint,
+                isRefreshing: isRefreshing,
+                onRefresh: onRefresh
+            )
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: spacing) {
+                    content
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+                .padding(.bottom, 32)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .themeBackdrop()
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+/// A pushed screen with a back button in the same bar as the tabs.
+struct DetailScaffold<Content: View>: View {
+    let symbol: String
+    let title: String
+    var subtitle: String
+    var tint: Color = Theme.accent
+    var isRefreshing = false
+    var onRefresh: (() -> Void)?
+    @Environment(\.dismiss) private var dismiss
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 44, height: 44)
+                        .glassControl(cornerRadius: 22)
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel("Back")
+
+                ZStack {
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .fill(tint.opacity(0.16))
+                    Image(systemName: symbol)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(tint)
+                }
+                .frame(width: 46, height: 46)
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    Text(subtitle)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.body)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 8)
+
+                if let onRefresh {
+                    CircleIconButton(symbol: "arrow.clockwise", isBusy: isRefreshing, action: onRefresh)
+                        .disabled(isRefreshing)
+                        .accessibilityLabel("Reload child")
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    content
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+                .padding(.bottom, 32)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .themeBackdrop()
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+// MARK: - Parent tab bar
+
+enum ParentTab: Hashable {
+    case children
+    case alerts
+    case settings
+}
+
+struct ParentTabBar: View {
+    @Binding var tab: ParentTab
+    var hasAlerts = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            tabButton(.children, "Children", filled: "person.2.fill", outline: "person.2", badge: false)
+            tabButton(.alerts, "Alerts", filled: "bell.fill", outline: "bell", badge: hasAlerts)
+            tabButton(.settings, "Settings", filled: "gearshape.fill", outline: "gearshape", badge: false)
+        }
+        .padding(.horizontal, 4)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity)
+        .background {
+            Theme.card
+                .overlay(alignment: .top) {
+                    Rectangle()
+                        .fill(Theme.cardLine)
+                        .frame(height: 1)
+                }
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .sensoryFeedback(.selection, trigger: tab)
+    }
+
+    private func tabButton(
+        _ item: ParentTab,
+        _ title: String,
+        filled: String,
+        outline: String,
+        badge: Bool
+    ) -> some View {
+        let isSelected = tab == item
+
+        return Button {
+            guard tab != item else { return }
+            tab = item
+        } label: {
+            VStack(spacing: 3) {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: isSelected ? filled : outline)
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(height: 20)
+                    if badge {
+                        Circle()
+                            .fill(Theme.red)
+                            .frame(width: 8, height: 8)
+                            .offset(x: 5, y: -2)
+                    }
+                }
+                Text(title)
+                    .font(.system(size: 10, weight: .bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(isSelected ? Theme.accent : Theme.body)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .animation(.snappy(duration: 0.2), value: isSelected)
+    }
+}

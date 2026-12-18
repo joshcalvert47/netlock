@@ -83,6 +83,13 @@
 			);
 			target = D60000000000000000000001 /* NetlockSkin */;
 		};
+		E70000000000000000000004 /* Exceptions for "NetlockParent" folder in "NetlockParent" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = E70000000000000000000001 /* NetlockParent */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -141,6 +148,9 @@
 		};
 		E70000000000000000000003 /* NetlockParent */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				E70000000000000000000004 /* Exceptions for "NetlockParent" folder in "NetlockParent" target */,
+			);
 			path = NetlockParent;
 			sourceTree = "<group>";
 		};
@@ -931,11 +941,14 @@
 		E7000000000000000000000A /* Debug configuration for PBXNativeTarget "NetlockParent" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 12;
 				DEVELOPMENT_TEAM = FN6JAJTUFC;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NetlockParent/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Netlock Parent";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
@@ -964,11 +977,14 @@
 		E7000000000000000000000B /* Release configuration for PBXNativeTarget "NetlockParent" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 12;
 				DEVELOPMENT_TEAM = FN6JAJTUFC;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NetlockParent/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Netlock Parent";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";

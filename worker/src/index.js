@@ -14,6 +14,8 @@ const CLAIM_WINDOW_SECONDS = 3600;
 const MAX_SITES = 50;
 const MAX_ALLOW = 50;
 const MAX_NAME = 60;
+const MAX_EVENTS = 20;
+const EVENT_DEDUPE_MS = 60 * 1000;
 
 const CORS_HEADERS = {
   "access-control-allow-origin": "*",
@@ -104,9 +106,20 @@ function defaultSettings() {
     quietStart: 21 * 60,
     quietEnd: 7 * 60,
     paused: false,
+    dailyLimit: 0,
+    keepEssentials: true,
+    allowOtherVPN: false,
+    denyRemoval: true,
+    denyInstalls: true,
     version: 1,
     updatedAt: Date.now(),
   };
+}
+
+/// Older settings records may not hold the newer fields. Fill them in so the
+/// apps always read the full record.
+function fullSettings(stored) {
+  return { ...defaultSettings(), ...(stored || {}) };
 }
 
 /// Builds a full settings record from a request body. Any field that is not
@@ -125,6 +138,12 @@ function sanitiseSettings(body, previous) {
     return Math.min(Math.max(Math.round(n), 0), 1439);
   };
   const bool = (value, fallback) => (typeof value === "boolean" ? value : fallback);
+  const dailyLimit = (() => {
+    if (body.dailyLimit === undefined || body.dailyLimit === null) return base.dailyLimit ?? 0;
+    const n = Number(body.dailyLimit);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return Math.min(Math.max(Math.round(n), 15), 12 * 60);
+  })();
   return {
     adultFilter: bool(body.adultFilter, base.adultFilter),
     skinMask: bool(body.skinMask, base.skinMask),
@@ -134,8 +153,28 @@ function sanitiseSettings(body, previous) {
     quietStart: minute(body.quietStart, base.quietStart),
     quietEnd: minute(body.quietEnd, base.quietEnd),
     paused: bool(body.paused, base.paused),
+    dailyLimit,
+    keepEssentials: bool(body.keepEssentials, base.keepEssentials ?? true),
+    allowOtherVPN: bool(body.allowOtherVPN, base.allowOtherVPN ?? false),
+    denyRemoval: bool(body.denyRemoval, base.denyRemoval ?? true),
+    denyInstalls: bool(body.denyInstalls, base.denyInstalls ?? true),
     version: Number(previous?.version || 0) + 1,
     updatedAt: Date.now(),
+  };
+}
+
+function sanitiseEvent(body) {
+  const kind = String(body.kind ?? "other").toLowerCase().replace(/[^a-z]/g, "").slice(0, 16) || "other";
+  const detail = String(body.detail ?? "")
+    .replace(/[\u0000-\u001f]/g, " ")
+    .trim()
+    .slice(0, 140);
+  if (!detail) return null;
+  return {
+    id: randomToken().slice(0, 16),
+    kind,
+    detail,
+    at: Date.now(),
   };
 }
 
@@ -168,6 +207,7 @@ const keyMember = (familyId, childId) => `family:${familyId}:child:${childId}`;
 const keyMeta = (childId) => `child:${childId}:meta`;
 const keySettings = (childId) => `child:${childId}:settings`;
 const keyStatus = (childId) => `child:${childId}:status`;
+const keyEvents = (childId) => `child:${childId}:events`;
 const keyPair = (code) => `pair:${code}`;
 
 // MARK: - Auth
@@ -210,10 +250,11 @@ async function listChildren(env, familyId) {
 
   const records = await Promise.all(
     ids.map(async (childId) => {
-      const [meta, settings, status] = await Promise.all([
+      const [meta, settings, status, events] = await Promise.all([
         env.NETLOCK.get(keyMeta(childId), "json"),
         env.NETLOCK.get(keySettings(childId), "json"),
         env.NETLOCK.get(keyStatus(childId), "json"),
+        env.NETLOCK.get(keyEvents(childId), "json"),
       ]);
       if (!meta) return null;
       return {
@@ -222,8 +263,9 @@ async function listChildren(env, familyId) {
         platform: meta.platform || "unknown",
         model: meta.model || "",
         linkedAt: meta.linkedAt || 0,
-        settings: settings || defaultSettings(),
+        settings: fullSettings(settings),
         status: status || {},
+        events: Array.isArray(events) ? events : [],
       };
     })
   );
@@ -237,10 +279,11 @@ async function isMember(env, familyId, childId) {
 
 async function loadChild(env, familyId, childId) {
   if (!(await isMember(env, familyId, childId))) return null;
-  const [meta, settings, status] = await Promise.all([
+  const [meta, settings, status, events] = await Promise.all([
     env.NETLOCK.get(keyMeta(childId), "json"),
     env.NETLOCK.get(keySettings(childId), "json"),
     env.NETLOCK.get(keyStatus(childId), "json"),
+    env.NETLOCK.get(keyEvents(childId), "json"),
   ]);
   if (!meta) return null;
   return {
@@ -249,8 +292,9 @@ async function loadChild(env, familyId, childId) {
     platform: meta.platform || "unknown",
     model: meta.model || "",
     linkedAt: meta.linkedAt || 0,
-    settings: settings || defaultSettings(),
+    settings: fullSettings(settings),
     status: status || {},
+    events: Array.isArray(events) ? events : [],
   };
 }
 
@@ -259,6 +303,7 @@ async function deleteChild(env, childId) {
     env.NETLOCK.delete(keyMeta(childId)),
     env.NETLOCK.delete(keySettings(childId)),
     env.NETLOCK.delete(keyStatus(childId)),
+    env.NETLOCK.delete(keyEvents(childId)),
   ]);
 }
 
@@ -455,7 +500,7 @@ export default {
       if (action === "settings") {
         const existing = await env.NETLOCK.get(keySettings(childId), "json");
         if (method === "GET") {
-          return json({ settings: existing || defaultSettings() });
+          return json({ settings: fullSettings(existing) });
         }
         if (method === "POST") {
           const body = await readJson(request);
@@ -481,7 +526,7 @@ export default {
       const { childId, meta } = auth;
       const familyId = meta.familyId;
       const linked = !!familyId && (await isMember(env, familyId, childId));
-      const settings = (await env.NETLOCK.get(keySettings(childId), "json")) || defaultSettings();
+      const settings = fullSettings(await env.NETLOCK.get(keySettings(childId), "json"));
       let parentName = null;
       if (linked) {
         const family = await env.NETLOCK.get(keyFamily(familyId), "json");
@@ -512,6 +557,27 @@ export default {
       const body = await readJson(request);
       await env.NETLOCK.put(keyStatus(childId), JSON.stringify(sanitiseStatus(body)));
       return json({ ok: true });
+    }
+
+    // Child phone reports something the parent should know about: a change
+    // done on the child phone, a wrong PIN, or protection trouble.
+    if (path === "/event" && method === "POST") {
+      const auth = await childAuth(env, url);
+      if (!auth) return json({ error: "This link is not valid any more." }, 401);
+      const { childId, meta } = auth;
+      if (!meta.familyId) return json({ error: "This child is not linked." }, 404);
+      const body = await readJson(request);
+      const event = sanitiseEvent(body);
+      if (!event) return json({ error: "Enter an event detail." }, 400);
+      const existing = await env.NETLOCK.get(keyEvents(childId), "json");
+      const events = Array.isArray(existing) ? existing : [];
+      const latest = events[0];
+      if (latest && latest.kind === event.kind && latest.detail === event.detail && event.at - latest.at < EVENT_DEDUPE_MS) {
+        return json({ ok: true, deduped: true });
+      }
+      const next = [event, ...events].slice(0, MAX_EVENTS);
+      await env.NETLOCK.put(keyEvents(childId), JSON.stringify(next));
+      return json({ ok: true, event });
     }
 
     // Child phone ends the link itself.

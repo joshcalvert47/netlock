@@ -2,6 +2,13 @@ import Foundation
 import Observation
 import UIKit
 
+/// One alert row: an event with the child it came from.
+struct ChildAlert: Identifiable, Equatable {
+    let id: String
+    let child: ChildRecord
+    let event: ChildEvent
+}
+
 /// State for the parent app: the parent token and the list of linked
 /// children. Everything shown comes from the server; the app keeps only the
 /// token on the phone.
@@ -13,6 +20,8 @@ final class ParentModel {
 
     private enum Key {
         static let token = "parentToken"
+        static func seen(_ childId: String) -> String { "seenEvents.\(childId)" }
+        static func viewed(_ childId: String) -> String { "viewedEvents.\(childId)" }
     }
 
     private let defaults = UserDefaults.standard
@@ -27,6 +36,7 @@ final class ParentModel {
 
     init() {
         token = defaults.string(forKey: Key.token)
+        ParentNotifier.requestAuthorization()
     }
 
     // MARK: - Derived state
@@ -85,6 +95,9 @@ final class ParentModel {
             } else if let child = response.child {
                 children.append(child)
             }
+            for child in children {
+                seedSeenIfNeeded(child)
+            }
             message = nil
             return true
         } catch {
@@ -101,10 +114,82 @@ final class ParentModel {
         isRefreshing = true
         defer { isRefreshing = false }
         do {
-            children = try await api.children(token: token)
+            let fetched = try await api.children(token: token)
+            handleChildEvents(fetched)
+            children = fetched
         } catch {
             handle(error)
         }
+    }
+
+    // MARK: - Child alerts
+
+    /// Every child event, newest first, for the alerts tab.
+    var alerts: [ChildAlert] {
+        children
+            .flatMap { child in
+                child.eventList.map { event in
+                    ChildAlert(id: event.id, child: child, event: event)
+                }
+            }
+            .sorted { $0.event.at > $1.event.at }
+    }
+
+    /// True when a child has an event this phone has not shown before.
+    func hasUnseenEvents(_ child: ChildRecord) -> Bool {
+        let viewed = Set(defaults.stringArray(forKey: Key.viewed(child.childId)) ?? [])
+        return child.eventList.contains { !viewed.contains($0.id) }
+    }
+
+    /// Marks every event on every child as viewed, so the alerts badge clears.
+    func markAllViewed() {
+        for child in children {
+            markViewed(childId: child.childId)
+        }
+    }
+
+    func markViewed(childId: String) {
+        guard let child = child(childId) else { return }
+        store(child.eventList.map(\.id), key: Key.viewed(childId))
+    }
+
+    /// First time this phone sees a child: record the events already there
+    /// without raising a stack of old notifications.
+    private func seedSeenIfNeeded(_ child: ChildRecord) {
+        let key = Key.seen(child.childId)
+        guard defaults.stringArray(forKey: key) == nil else { return }
+        let ids = child.eventList.map(\.id)
+        store(ids, key: key)
+        store(ids, key: Key.viewed(child.childId))
+    }
+
+    /// Raises one local notification for each event this phone has not seen.
+    private func handleChildEvents(_ list: [ChildRecord]) {
+        for child in list {
+            let key = Key.seen(child.childId)
+            guard let stored = defaults.stringArray(forKey: key) else {
+                seedSeenIfNeeded(child)
+                continue
+            }
+            let seen = Set(stored)
+            let fresh = child.eventList.filter { !seen.contains($0.id) }.sorted { $0.at < $1.at }
+            guard !fresh.isEmpty else { continue }
+            var updated = stored
+            for event in fresh {
+                ParentNotifier.post(
+                    title: "\(child.name): \(event.title)",
+                    body: event.detail
+                )
+                updated.append(event.id)
+            }
+            store(updated, key: key)
+        }
+    }
+
+    private func store(_ ids: [String], key: String) {
+        // Keep only the newest 60 ids so the list never grows forever.
+        let trimmed = Array(ids.suffix(60))
+        defaults.set(trimmed, forKey: key)
     }
 
     /// Sends the full settings record for one child and stores the version the

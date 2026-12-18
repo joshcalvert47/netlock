@@ -96,6 +96,11 @@ Parent routes need `Authorization: Bearer <token>`. Child routes need
 - `POST /status?childId=...&secret=...` — child reports filter state, counts,
   leak check, app version and last seen. Writes are limited to one per 20
   seconds per child.
+- `POST /event?childId=...&secret=...` — child reports something the parent
+  should know about. Body: `{ kind, detail }` (`kind` is `pin`, `setting` or
+  `tamper`). The Worker keeps the newest 20 events per child and drops repeats
+  of the same event within one minute. The parent reads them through `/children`
+  and `/child/{childId}`.
 - `POST /unlink?childId=...&secret=...` — child ends the link itself.
 
 ## Settings record
@@ -110,6 +115,11 @@ Parent routes need `Authorization: Bearer <token>`. Child routes need
   "quietStart": 1260,
   "quietEnd": 420,
   "paused": false,
+  "dailyLimit": 0,
+  "keepEssentials": true,
+  "allowOtherVPN": false,
+  "denyRemoval": true,
+  "denyInstalls": true,
   "version": 3,
   "updatedAt": 1766000000000
 }
@@ -121,6 +131,13 @@ Parent routes need `Authorization: Bearer <token>`. Child routes need
 - `quietOn`, `quietStart`, `quietEnd` are bedtime mode, in minutes from
   midnight.
 - `paused` pauses Screen Time restrictions until the parent turns it off.
+- `dailyLimit` is the whole-device daily screen time limit in minutes. `0` is
+  off. When on, it is clamped to 15–720 minutes.
+- `keepEssentials` keeps Phone, FaceTime and Messages usable during quiet hours
+  and lockdown.
+- `allowOtherVPN` lets another VPN run for 1 hour before Netlock reconnects.
+- `denyRemoval` stops Netlock from being deleted. `denyInstalls` stops new app
+  installs.
 
 ## Limits and safety
 
@@ -150,5 +167,6 @@ Parent routes need `Authorization: Bearer <token>`. Child routes need
 - `child:{childId}:meta` — child name, platform, model, secret, family id.
 - `child:{childId}:settings` — the settings record above.
 - `child:{childId}:status` — last reported state.
+- `child:{childId}:events` — newest 20 child events for the parent alerts.
 - `pair:{code}` — one-time code, 10-minute expiry.
 - `claimfail:{ip}` — wrong-code counter, 1-hour expiry.
