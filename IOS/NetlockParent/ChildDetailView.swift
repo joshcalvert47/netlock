@@ -110,7 +110,7 @@ struct ChildDetailView: View {
             protectionSection
             quietHoursSection
             dailyLimitSection
-            blockedAppsSection(child)
+            blockedAppsSection
             deviceProtectionSection
             blockedSitesSection
             allowedSitesSection
@@ -407,41 +407,47 @@ struct ChildDetailView: View {
         }
     }
 
-    private func blockedAppsSection(_ child: ChildRecord) -> some View {
-        let apps = child.installedAppList
-        let selected = Set(draft.blockedApps)
+    private var blockedAppsSection: some View {
+        let count = draft.blockedApps.count
         return CardGroup(
             title: "Blocked apps",
-            footer: "Chosen apps are locked on the child phone by Screen Time until you turn them off here. The child phone shares its app list when it syncs (iOS 26.4 or later, with Screen Time access)."
+            footer: "Chosen apps are locked on the child phone by Screen Time until you turn them off here. Blocking an app turns on Block apps on both phones. The child phone shares its app list when it syncs (iOS 26.4 or later, with Screen Time access)."
         ) {
-            if apps.isEmpty {
-                Text("The child phone has not sent its app list yet. It sends the list when it next syncs with the parent app.")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.body)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                ForEach(apps) { app in
-                    CardToggle(
-                        symbol: "app.fill",
-                        tint: selected.contains(app.id) ? Theme.red : .secondary,
-                        title: app.name,
-                        isOn: Binding(
-                            get: { draft.blockedApps.contains(app.id) },
-                            set: { value in
-                                set { settings in
-                                    settings.blockedApps.removeAll { $0 == app.id }
-                                    if value {
-                                        settings.blockedApps.append(app.id)
-                                    }
-                                }
+            CardToggle(
+                symbol: "lock.fill",
+                title: "Block apps",
+                subtitle: count == 0
+                    ? "Choose an app below first"
+                    : "On for \(count) app\(count == 1 ? "" : "s")",
+                isOn: Binding(
+                    get: { !draft.blockedApps.isEmpty },
+                    set: { value in
+                        if value {
+                            if draft.blockedApps.isEmpty {
+                                model.message = "Choose an app to block first."
                             }
-                        )
-                    )
-                    if app.id != apps.last?.id {
-                        Divider()
+                        } else {
+                            set { $0.blockedApps = [] }
+                        }
                     }
-                }
+                )
+            )
+
+            Divider()
+
+            NavigationLink {
+                BlockedAppsView(childId: childId, draft: $draft, onSet: { set($0) })
+            } label: {
+                CardRow(
+                    symbol: "app.badge.fill",
+                    tint: count == 0 ? .secondary : Theme.red,
+                    title: "Choose apps to block",
+                    value: count == 0 ? "None" : "\(count) blocked",
+                    valueTint: count == 0 ? Theme.body : Theme.red
+                )
             }
+            .buttonStyle(PressableStyle())
+            .tint(.primary)
         }
     }
 
@@ -640,6 +646,10 @@ struct ChildDetailView: View {
     private func set(_ change: (inout ChildSettings) -> Void) {
         var updated = draft
         change(&updated)
+        set(updated)
+    }
+
+    private func set(_ updated: ChildSettings) {
         guard updated != draft else { return }
         draft = updated
         pendingSaves += 1

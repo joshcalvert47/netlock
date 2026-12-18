@@ -358,7 +358,7 @@ struct ScreenScaffold<Content: View>: View {
             )
 
             ScrollView {
-                VStack(alignment: .leading, spacing: spacing) {
+                LazyVStack(alignment: .leading, spacing: spacing) {
                     content
                 }
                 .padding(.horizontal, 20)
@@ -437,7 +437,7 @@ struct DetailScaffold<Content: View>: View {
             .frame(maxWidth: .infinity)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: 20) {
                     content
                 }
                 .padding(.horizontal, 20)
