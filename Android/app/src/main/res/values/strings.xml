@@ -190,12 +190,14 @@
     <string name="apps_sub_managed">%1$d of 2 controls on</string>
     <string name="apps_sub_off">Turn on the App lock service below to lock apps.</string>
     <string name="section_access">Access</string>
-    <string name="section_apps">Apps</string>
-    <string name="apps_footer">Locked apps open on the home screen instead. With Device Owner, Android suspends them.</string>
+    <string name="section_apps">Lock apps</string>
+    <string name="apps_footer">Blocks the chosen apps all day.</string>
+    <string name="blockers_controls_on">%1$d app controls on</string>
+    <string name="blockers_controls_none">No app controls on</string>
     <string name="toggle_lock_apps">Lock selected apps</string>
     <string name="toggle_lock_sub">Selected apps cannot be opened</string>
     <string name="section_this_app">This app</string>
-    <string name="this_app_footer">Uninstall blocking and the always-on filter need Device Owner. With Device Admin, uninstall asks for the PIN first.</string>
+    <string name="this_app_footer">Device Admin lets you lock the phone from here.</string>
     <string name="apps_selected_count">%1$d selected</string>
     <string name="apps_none_selected">None selected</string>
 
@@ -221,8 +223,8 @@
     <string name="action_clear_log">Clear log</string>
 
     <!-- Browser tab -->
-    <string name="browser_sub_on">Filtering adult sites, blocked sites and keywords in every browser.</string>
-    <string name="browser_sub_off">The filter VPN is off, so browser content is not filtered.</string>
+    <string name="browser_sub_on">Filtering adult sites and keywords in every browser.</string>
+    <string name="browser_sub_off">Filter VPN is off. Nothing is blocked.</string>
     <string name="browser_keywords_detail">%1$d, always on</string>
     <string name="sites_footer">On top of the bundled list. Up to 50 sites.</string>
     <string name="keywords_footer">On by default and cannot be turned off. A site with one of these words in its name is blocked. Add up to 50 words.</string>
@@ -345,8 +347,8 @@
     <string name="weekly_blocked_week">Blocked this week</string>
 
     <!-- App limits and schedules -->
-    <string name="limits_section_title">App limits and schedules</string>
-    <string name="limits_footer">Limits need Usage access so Netlock can see how long an app was open today. Both need the App lock service.</string>
+    <string name="limits_section_title">Daily app limits</string>
+    <string name="limits_footer">Apps stop after their daily time and reset at midnight.</string>
     <string name="limits_need_service">Turn on the App lock service to enforce limits and the schedule.</string>
     <string name="limits_usage_access">Usage access</string>
     <string name="limits_usage_needed">Turn on Usage access to use daily app limits.</string>
@@ -354,9 +356,16 @@
     <string name="limits_apps_row">Daily app limits</string>
     <string name="limits_apps_none">None set</string>
     <string name="limits_apps_count">%1$d set</string>
+    <string name="limits_rule_after">Blocked after %1$s a day</string>
+    <string name="limits_more">+%1$d more</string>
+    <string name="duration_minutes">%1$d min</string>
+    <string name="duration_hours">%1$d h</string>
+    <string name="duration_hours_minutes">%1$d h %2$d min</string>
     <string name="limits_picker_title">App limits</string>
     <string name="limits_picker_footer">Tap an app to limit it. Use − and + to change the minutes. Each app blocks for the rest of the day after its limit.</string>
     <string name="limits_minutes">%1$d min a day</string>
+    <string name="schedule_section_title">Schedule</string>
+    <string name="schedule_footer">Blocks chosen apps at set times.</string>
     <string name="schedule_toggle">Block apps on a schedule</string>
     <string name="schedule_toggle_sub">Every day from %1$s to %2$s</string>
     <string name="app_schedule_start">Starts %1$s</string>
@@ -409,4 +418,12 @@
     <string name="onb_perms_sub">A few switches sit in Android settings. Netlock opens each screen for you.</string>
     <string name="onb_encourage_perms">Two minutes here and every layer can do its job.</string>
     <string name="onb_perms_note">Filter VPN: checks every lookup. App lock service: blocks chosen apps and limits. Usage access: measures app time for limits. Device Admin: protects Netlock from uninstall.</string>
+    <string name="skin_mask_title">Skin masking</string>
+    <string name="skin_mask_sub_on">Covers skin in images with grey</string>
+    <string name="skin_mask_sub_off">Off: images are not changed</string>
+    <string name="skin_cert_install">Install skin mask certificate</string>
+    <string name="skin_cert_note">Needed once so the filter can read secure images. Videos stay unchanged.</string>
+    <string name="skin_cert_steps">Certificate saved to Downloads as Netlock-skin-ca.crt. In Settings open Encryption &amp; credentials > Install a certificate > CA certificate > CA certificate, then choose that file. Set a screen lock first if Android asks for one.</string>
+    <string name="pin_skin_off_title">Enter your parent PIN to turn off skin masking.</string>
+    <string name="skin_cert_open_settings">Open Android settings</string>
 </resources>

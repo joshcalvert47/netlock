@@ -25,6 +25,7 @@ terminal with Gradle installed, run `gradle wrapper` once in `Android/`, then
 | Extra blocked sites (50) | Works |
 | DoH to Cloudflare for Families | Works, plain-DNS retry |
 | Public DoH/DoT endpoints blocked by name | Works |
+| App store pass-through (Google Play, Apple App Store hosts) | Always allowed, so the filter never blocks app installs |
 | CNAME-cloaking check | Works |
 | Leak check (canary) | Works |
 | Pause for a tailnet | Works (Stop, then start the other VPN) |

@@ -190,12 +190,14 @@
     <string name="apps_sub_managed">%1$d von 2 Steuerungen an</string>
     <string name="apps_sub_off">Aktiviere unten den App-Sperrdienst, um Apps zu sperren.</string>
     <string name="section_access">Zugriff</string>
-    <string name="section_apps">Apps</string>
-    <string name="apps_footer">Gesperrte Apps landen stattdessen auf dem Startbildschirm. Als Device Owner setzt Android sie aus.</string>
+    <string name="section_apps">Apps sperren</string>
+    <string name="apps_footer">Sperrt die ausgewählten Apps den ganzen Tag.</string>
+    <string name="blockers_controls_on">%1$d App-Steuerungen an</string>
+    <string name="blockers_controls_none">Keine App-Steuerung an</string>
     <string name="toggle_lock_apps">Ausgewählte Apps sperren</string>
     <string name="toggle_lock_sub">Ausgewählte Apps lassen sich nicht öffnen</string>
     <string name="section_this_app">Diese App</string>
-    <string name="this_app_footer">Deinstallationssperre und Immer-an-Filter brauchen Device Owner. Mit Device Admin fragt Deinstallieren zuerst nach der PIN.</string>
+    <string name="this_app_footer">Mit dem Geräte-Admin kannst du das Telefon hier sperren.</string>
     <string name="apps_selected_count">%1$d ausgewählt</string>
     <string name="apps_none_selected">Nichts ausgewählt</string>
 
@@ -221,8 +223,8 @@
     <string name="action_clear_log">Protokoll leeren</string>
 
     <!-- Browser tab -->
-    <string name="browser_sub_on">Erwachsenenseiten, gesperrte Seiten und Schlüsselwörter werden in jedem Browser gefiltert.</string>
-    <string name="browser_sub_off">Das Filter-VPN ist aus. Browserinhalte werden nicht gefiltert.</string>
+    <string name="browser_sub_on">Erwachsenenseiten und Schlüsselwörter werden in jedem Browser gefiltert.</string>
+    <string name="browser_sub_off">Das Filter-VPN ist aus. Nichts wird gesperrt.</string>
     <string name="browser_keywords_detail">%1$d, immer an</string>
     <string name="sites_footer">Zusätzlich zur mitgelieferten Liste. Bis zu 50 Seiten.</string>
     <string name="keywords_footer">Standardmäßig an und nicht abschaltbar. Eine Seite mit einem dieser Wörter im Namen ist gesperrt. Bis zu 50 Wörter.</string>
@@ -345,8 +347,8 @@
     <string name="weekly_blocked_week">Diese Woche blockiert</string>
 
     <!-- App limits and schedules -->
-    <string name="limits_section_title">App-Limits und Zeitpläne</string>
-    <string name="limits_footer">Limits brauchen Nutzungszugriff, damit Netlock sieht, wie lange eine App heute offen war. Beides braucht den App-Sperrdienst.</string>
+    <string name="limits_section_title">Tägliche App-Limits</string>
+    <string name="limits_footer">Apps stoppen nach ihrer täglichen Zeit und starten um Mitternacht neu.</string>
     <string name="limits_need_service">Aktiviere den App-Sperrdienst, um Limits und den Zeitplan durchzusetzen.</string>
     <string name="limits_usage_access">Nutzungszugriff</string>
     <string name="limits_usage_needed">Aktiviere den Nutzungszugriff, um tägliche App-Limits zu nutzen.</string>
@@ -354,9 +356,16 @@
     <string name="limits_apps_row">Tägliche App-Limits</string>
     <string name="limits_apps_none">Keine gesetzt</string>
     <string name="limits_apps_count">%1$d gesetzt</string>
+    <string name="limits_rule_after">Nach %1$s pro Tag gesperrt</string>
+    <string name="limits_more">+%1$d weitere</string>
+    <string name="duration_minutes">%1$d Min.</string>
+    <string name="duration_hours">%1$d Std.</string>
+    <string name="duration_hours_minutes">%1$d Std. %2$d Min.</string>
     <string name="limits_picker_title">App-Limits</string>
     <string name="limits_picker_footer">Tippe eine App an, um sie zu begrenzen. Mit − und + änderst du die Minuten. Nach dem Limit wird die App für den Rest des Tages gesperrt.</string>
     <string name="limits_minutes">%1$d Min. pro Tag</string>
+    <string name="schedule_section_title">Zeitplan</string>
+    <string name="schedule_footer">Sperrt ausgewählte Apps zu festen Zeiten.</string>
     <string name="schedule_toggle">Apps laut Zeitplan sperren</string>
     <string name="schedule_toggle_sub">Jeden Tag von %1$s bis %2$s</string>
     <string name="app_schedule_start">Beginnt %1$s</string>
@@ -409,4 +418,12 @@
     <string name="onb_perms_sub">Einige Schalter liegen in den Android-Einstellungen. Netlock öffnet dir jeden Bildschirm.</string>
     <string name="onb_encourage_perms">Zwei Minuten hier und jede Ebene kann ihre Aufgabe tun.</string>
     <string name="onb_perms_note">Filter-VPN: prüft jede Anfrage. App-Sperrdienst: sperrt gewählte Apps und Limits. Nutzungszugriff: misst die App-Zeit für Limits. Device Admin: schützt Netlock vor dem Deinstallieren.</string>
+    <string name="skin_mask_title">Hautmaskierung</string>
+    <string name="skin_mask_sub_on">Bedeckt Haut in Bildern mit Grau</string>
+    <string name="skin_mask_sub_off">Aus: Bilder werden nicht verändert</string>
+    <string name="skin_cert_install">Zertifikat für die Hautmaskierung installieren</string>
+    <string name="skin_cert_note">Einmal nötig, damit der Filter sichere Bilder lesen kann. Videos bleiben unverändert.</string>
+    <string name="skin_cert_steps">Das Zertifikat wurde unter Downloads als Netlock-skin-ca.crt gespeichert. Öffne in den Einstellungen Verschlüsselung &amp; Anmeldedaten > Zertifikat installieren > CA-Zertifikat > CA-Zertifikat und wähle die Datei. Richte zuerst eine Displaysperre ein, falls Android danach fragt.</string>
+    <string name="pin_skin_off_title">Gib deine Eltern-PIN ein, um die Hautmaskierung auszuschalten.</string>
+    <string name="skin_cert_open_settings">Android-Einstellungen öffnen</string>
 </resources>

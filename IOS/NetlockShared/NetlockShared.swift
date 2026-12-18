@@ -24,6 +24,8 @@ enum NetlockShared {
         static let essentialsOn = "netlock.essentialsOn"
         static let paused = "netlock.paused"
         static let keywords = "netlock.keywords"
+        static let allowedSites = "netlock.allowedSites"
+        static let skinFilterOn = "netlock.skinFilterOn"
         static let otherVPNUntil = "netlock.otherVPNUntil"
         static let allowOtherVPN = "netlock.allowOtherVPN"
         static let dailyStats = "netlock.dailyStats"
@@ -293,6 +295,18 @@ enum NetlockShared {
         defaults.set(Date(), forKey: Key.widgetUpdatedAt)
     }
 
+    // MARK: - Safari skin filter
+
+    /// On by default. The Safari web extension reads this from the App Group
+    /// and covers images with a skin-toned area.
+    static var skinFilterOn: Bool {
+        defaults.object(forKey: Key.skinFilterOn) as? Bool ?? true
+    }
+
+    static func setSkinFilterOn(_ on: Bool) {
+        defaults.set(on, forKey: Key.skinFilterOn)
+    }
+
     // MARK: - Other VPN
 
     /// Off unless a parent turns it on. When off, Netlock takes the VPN slot
@@ -506,6 +520,33 @@ enum NetlockShared {
             if name.contains(word) { return true }
         }
         return false
+    }
+
+    // MARK: - Allowed sites
+
+    /// A site a parent allowed, with an optional end time. `until` nil means
+    /// always. Stored as plain values so the tunnel extension reads the same
+    /// list without a decoder model.
+    struct AllowedSiteData: Equatable {
+        let domain: String
+        let until: Date?
+    }
+
+    static var allowedSites: [AllowedSiteData] {
+        let raw = defaults.array(forKey: Key.allowedSites) as? [[String: Any]] ?? []
+        return raw.compactMap { entry in
+            guard let domain = entry["domain"] as? String, !domain.isEmpty else { return nil }
+            return AllowedSiteData(domain: domain, until: entry["until"] as? Date)
+        }
+    }
+
+    static func setAllowedSites(_ sites: [AllowedSiteData]) {
+        let raw: [[String: Any]] = sites.map { site in
+            var entry: [String: Any] = ["domain": site.domain]
+            if let until = site.until { entry["until"] = until }
+            return entry
+        }
+        defaults.set(raw, forKey: Key.allowedSites)
     }
 
     // MARK: - Safari keyword rules

@@ -28,6 +28,9 @@ final class DNSProxy: @unchecked Sendable {
     /// so a busy network does not write the defaults on every packet.
     private var pendingQueries = 0
     private var pendingBlocked = 0
+    /// The day the pending counts belong to, so a flush after midnight still
+    /// stores them on the day they happened.
+    private var pendingDay = Date()
 
     init(upstream: DNSUpstream, dohHost: String, dohAddress: UInt32) {
         self.upstream = upstream
@@ -49,12 +52,28 @@ final class DNSProxy: @unchecked Sendable {
         upstream.cancel()
     }
 
+    /// Adds counts to the pending batch. Flushes first when the day changes, so
+    /// each day keeps its own numbers.
+    private func add(queries: Int = 0, blocked: Int = 0) {
+        let now = Date()
+        if NetlockShared.dayKey(for: pendingDay) != NetlockShared.dayKey(for: now) {
+            flushStats()
+        }
+        pendingQueries += queries
+        pendingBlocked += blocked
+    }
+
     /// Writes the batched daily counts for the report and the widget.
     private func flushStats() {
         guard pendingQueries > 0 || pendingBlocked > 0 else { return }
-        NetlockShared.addTraffic(queries: pendingQueries, blocked: pendingBlocked)
+        NetlockShared.addTraffic(
+            queries: pendingQueries,
+            blocked: pendingBlocked,
+            on: pendingDay
+        )
         pendingQueries = 0
         pendingBlocked = 0
+        pendingDay = Date()
     }
 
     private func readPackets() {
@@ -106,8 +125,7 @@ final class DNSProxy: @unchecked Sendable {
         }
 
         if filter.blocks(query.name) {
-            pendingQueries += 1
-            pendingBlocked += 1
+            add(queries: 1, blocked: 1)
             if pendingQueries >= 20 { flushStats() }
             send(
                 DNSMessage.reply(to: query, in: datagram.payload, rcode: DNSMessage.rcodeNXDomain),
@@ -116,7 +134,7 @@ final class DNSProxy: @unchecked Sendable {
             return
         }
 
-        pendingQueries += 1
+        add(queries: 1)
         if pendingQueries >= 20 { flushStats() }
         let request = datagram.payload
         Task { [weak self] in
@@ -129,7 +147,7 @@ final class DNSProxy: @unchecked Sendable {
                 // the address that the name resolved to.
                 if let response,
                    DNSMessage.containsBlockedCNAME(in: response, isBlocked: self.filter.blocks) {
-                    self.pendingBlocked += 1
+                    self.add(blocked: 1)
                     if self.pendingQueries >= 20 { self.flushStats() }
                     self.send(
                         DNSMessage.reply(

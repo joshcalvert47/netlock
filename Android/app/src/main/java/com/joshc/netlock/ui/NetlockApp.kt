@@ -71,6 +71,7 @@ fun NetlockApp(
     val state by model.state.collectAsStateWithLifecycle()
 
     NetlockTheme {
+        Box(Modifier.fillMaxSize()) {
         var tab by remember { mutableStateOf(AppTab.PROTECTION) }
         var showOnboarding by remember { mutableStateOf(false) }
         var onboardingIncomplete by remember { mutableStateOf(false) }
@@ -107,11 +108,12 @@ fun NetlockApp(
                             onDisableAppLock = model::requestDisableAppLock,
                             onAppsLock = model::requestAppsLock,
                             onToggleApp = model::toggleLockedApp,
-                            onUninstall = model::requestUninstallBlocked,
                             onAlwaysOn = model::setAlwaysOn,
                             onLockNow = model::lockNow,
                             onAdultFilter = model::setAdultFilter,
                             onSafeSearch = model::setSafeSearch,
+                            onSkinMask = model::setSkinMask,
+                            onInstallSkinCert = model::openSkinCertInstall,
                             onOpenUsageAccess = model::openUsageAccess,
                             onSetAppLimit = model::setAppLimit,
                             onSetScheduleEnabled = model::setAppScheduleEnabled,
@@ -194,6 +196,24 @@ fun NetlockApp(
             )
         }
 
+        if (state.skinCertPrompt) {
+            AlertDialog(
+                onDismissRequest = model::dismissSkinCertInstall,
+                confirmButton = {
+                    TextButton(onClick = model::confirmSkinCertInstall) {
+                        Text(stringResource(R.string.skin_cert_open_settings))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = model::dismissSkinCertInstall) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                },
+                title = { Text(stringResource(R.string.skin_cert_install)) },
+                text = { Text(stringResource(R.string.skin_cert_steps)) }
+            )
+        }
+
         state.pinDialog?.let { dialog ->
             PinDialogScreen(
                 dialog = dialog,
@@ -207,6 +227,7 @@ fun NetlockApp(
 
         state.recoverySecret?.let { secret ->
             RecoveryDialog(secret = secret, onClose = model::hideRecovery)
+        }
         }
     }
 }

@@ -12,8 +12,8 @@ android {
         applicationId = "com.joshc.netlock"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.6"
+        versionCode = 3
+        versionName = "1.7"
     }
 
     buildTypes {
@@ -41,6 +41,7 @@ android {
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
     }
 }
 
@@ -54,6 +55,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.79")
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.79")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

@@ -1,0 +1,489 @@
+import Foundation
+import Observation
+import UIKit
+
+/// A site a parent allowed, with an optional end time. `until` nil means
+/// always. The JSON form uses milliseconds since 1970, the same as the Worker.
+struct AllowedSite: Codable, Equatable, Identifiable {
+    var domain: String
+    var until: Date?
+
+    var id: String { domain + "|" + String(until?.timeIntervalSince1970 ?? 0) }
+
+    enum CodingKeys: String, CodingKey {
+        case domain
+        case until
+    }
+
+    init(domain: String, until: Date?) {
+        self.domain = domain
+        self.until = until
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        domain = try container.decode(String.self, forKey: .domain)
+        if let ms = try container.decodeIfPresent(Double.self, forKey: .until) {
+            until = Date(timeIntervalSince1970: ms / 1000)
+        } else {
+            until = nil
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(domain, forKey: .domain)
+        if let until {
+            try container.encode(until.timeIntervalSince1970 * 1000, forKey: .until)
+        } else {
+            try container.encodeNil(forKey: .until)
+        }
+    }
+}
+
+/// The settings a parent phone can change. The same shape as the Worker's
+/// `child:{id}:settings` record.
+struct FamilySettings: Codable, Equatable {
+    var adultFilter: Bool
+    var skinMask: Bool
+    var sites: [String]
+    var allow: [AllowedSite]
+    var quietOn: Bool
+    var quietStart: Int
+    var quietEnd: Int
+    var paused: Bool
+    var version: Int
+    var updatedAt: Double?
+}
+
+private struct FamilyPairStart: Codable {
+    let childId: String
+    let secret: String
+    let code: String
+    let expiresIn: Int
+}
+
+private struct FamilySyncResponse: Codable {
+    let linked: Bool
+    let name: String?
+    let parentName: String?
+    let linkedAt: Double?
+    let settings: FamilySettings
+    let settingsVersion: Int
+    let serverTime: Double?
+}
+
+private struct FamilyStatusPayload: Codable {
+    let running: Bool
+    let paused: Bool
+    let revoked: Bool
+    let pinSet: Bool
+    let queries: Int
+    let blocked: Int
+    let canary: String
+    let appVersion: String
+}
+
+private struct FamilyErrorBody: Codable {
+    let error: String?
+}
+
+struct FamilyAPIError: LocalizedError {
+    let status: Int
+    let message: String
+    var errorDescription: String? { message }
+}
+
+/// Links this child phone to a parent phone through the family Worker.
+///
+/// The child phone keeps `childId` and `secret` on the device and never sends
+/// them to the parent. The parent only types the 8-character code. Settings
+/// flow one way (parent to child); status flows the other way (child to
+/// parent). Nothing here stops the filter: when the server is unreachable the
+/// phone keeps filtering with its last settings.
+@MainActor
+@Observable
+final class FamilyLinkController {
+    static let shared = FamilyLinkController()
+
+    /// The public family server. It is the same for every family.
+    static let serverURL = "https://netlock.jcalv.workers.dev"
+
+    private enum Key {
+        static let childId = "familyChildId"
+        static let secret = "familySecret"
+        static let linked = "familyLinked"
+        static let parentName = "familyParentName"
+        static let appliedVersion = "familyAppliedVersion"
+        static let code = "familyLinkCode"
+        static let codeExpiresAt = "familyLinkCodeExpiresAt"
+    }
+
+    private let defaults = UserDefaults.standard
+
+    /// The fixed public family server address.
+    var workerURL: String { Self.serverURL }
+    private(set) var childId: String?
+    private(set) var secret: String?
+    private(set) var linked = false
+    private(set) var parentName: String?
+    /// The 8-character code while waiting for a parent to claim this phone.
+    private(set) var linkCode: String?
+    private(set) var codeExpiresAt: Date?
+    private(set) var lastSyncAt: Date?
+    private(set) var lastError: String?
+    private(set) var isSyncing = false
+    private(set) var isPairing = false
+
+    private var appliedVersion = 0
+    private var lastTickAt: Date?
+    private var lastStatusAt: Date?
+    private var pollTask: Task<Void, Never>?
+
+    private init() {
+        childId = defaults.string(forKey: Key.childId)
+        secret = defaults.string(forKey: Key.secret)
+        linked = defaults.bool(forKey: Key.linked)
+        parentName = defaults.string(forKey: Key.parentName)
+        appliedVersion = defaults.integer(forKey: Key.appliedVersion)
+        linkCode = defaults.string(forKey: Key.code)
+        if let stamp = defaults.object(forKey: Key.codeExpiresAt) as? Date {
+            codeExpiresAt = stamp
+        }
+        if let expiry = codeExpiresAt, expiry <= .now, !linked {
+            clearCredentials()
+        }
+    }
+
+    // MARK: - Derived state
+
+    var hasServer: Bool {
+        URL(string: workerURL)?.host != nil
+    }
+
+    var hasCredentials: Bool {
+        childId != nil && secret != nil
+    }
+
+    /// True while this phone has a link record on the server (linked or
+    /// waiting for the parent to enter the code).
+    var isConfigured: Bool {
+        hasServer && hasCredentials
+    }
+
+    var codeSecondsLeft: Int {
+        guard let codeExpiresAt else { return 0 }
+        return max(0, Int(codeExpiresAt.timeIntervalSinceNow.rounded(.up)))
+    }
+
+    var codeCountdown: String {
+        let seconds = codeSecondsLeft
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    // MARK: - Pairing
+
+    /// Asks the server for a code and starts polling until a parent claims it.
+    func beginPairing(model: ProtectionModel) async {
+        guard hasServer else {
+            lastError = "The family server address is not valid."
+            return
+        }
+        guard !isPairing else { return }
+        isPairing = true
+        lastError = nil
+        defer { isPairing = false }
+
+        let deviceName = UIDevice.current.name
+        // Send the settings this phone has now, so the parent sees the real
+        // state on the first link instead of blank defaults.
+        let current = FamilySettings(
+            adultFilter: model.adultFilterOn,
+            skinMask: model.skinFilterOn,
+            sites: model.blockedDomains,
+            allow: model.allowedSites,
+            quietOn: model.bedtimeOn,
+            quietStart: model.bedtimeStart,
+            quietEnd: model.bedtimeEnd,
+            paused: model.restrictionsPaused,
+            version: 0,
+            updatedAt: nil
+        )
+        var body: [String: Any] = [
+            "name": deviceName.isEmpty ? "My iPhone" : deviceName,
+            "platform": "ios",
+            "model": UIDevice.current.model,
+        ]
+        if let encoded = try? JSONEncoder().encode(current),
+           let object = try? JSONSerialization.jsonObject(with: encoded) as? [String: Any] {
+            body["settings"] = object
+        }
+        do {
+            let data = try await send("POST", "/pair/start", body: body)
+            let start = try JSONDecoder().decode(FamilyPairStart.self, from: data)
+            childId = start.childId
+            secret = start.secret
+            linked = false
+            parentName = nil
+            appliedVersion = 0
+            linkCode = start.code
+            codeExpiresAt = Date().addingTimeInterval(TimeInterval(start.expiresIn))
+            persistCredentials()
+            defaults.set(start.code, forKey: Key.code)
+            defaults.set(codeExpiresAt, forKey: Key.codeExpiresAt)
+            startPolling(model: model)
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    /// Stops waiting for a parent and removes the unused link record.
+    func cancelPairing() {
+        pollTask?.cancel()
+        pollTask = nil
+        if !linked {
+            clearCredentials()
+        }
+        linkCode = nil
+        codeExpiresAt = nil
+        defaults.removeObject(forKey: Key.code)
+        defaults.removeObject(forKey: Key.codeExpiresAt)
+    }
+
+    private func startPolling(model: ProtectionModel) {
+        pollTask?.cancel()
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, !Task.isCancelled else { return }
+                if await self.pollOnce(model: model) { return }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
+    /// One poll while waiting for a parent to claim the code. Returns true when
+    /// polling should stop.
+    private func pollOnce(model: ProtectionModel) async -> Bool {
+        guard hasCredentials else { return true }
+        if let expiry = codeExpiresAt, expiry <= .now {
+            lastError = "The code expired. Tap Link to a Parent to get a new one."
+            cancelPairing()
+            return true
+        }
+        do {
+            let data = try await send("GET", "/sync", query: childQuery)
+            let response = try JSONDecoder().decode(FamilySyncResponse.self, from: data)
+            if response.linked {
+                linked = true
+                parentName = response.parentName
+                defaults.set(true, forKey: Key.linked)
+                defaults.set(parentName, forKey: Key.parentName)
+                linkCode = nil
+                codeExpiresAt = nil
+                defaults.removeObject(forKey: Key.code)
+                defaults.removeObject(forKey: Key.codeExpiresAt)
+                lastError = nil
+                lastSyncAt = .now
+                await apply(response.settings, to: model)
+                appliedVersion = response.settings.version
+                defaults.set(appliedVersion, forKey: Key.appliedVersion)
+                await postStatus(model: model, force: true)
+                return true
+            }
+        } catch let error as FamilyAPIError where error.status == 401 || error.status == 404 {
+            lastError = "The link is no longer valid. Tap Link to a Parent to try again."
+            cancelPairing()
+            return true
+        } catch {
+            // Network trouble while waiting: keep polling until the code expires.
+            lastError = error.localizedDescription
+        }
+        return false
+    }
+
+    // MARK: - Sync
+
+    /// Pulls settings and pushes status. Called from the app refresh and the
+    /// 20-second heartbeat. Throttled so it never hammers the server.
+    func tick(model: ProtectionModel, force: Bool = false) async {
+        guard isConfigured else { return }
+        if !linked {
+            if linkCode != nil, pollTask == nil {
+                startPolling(model: model)
+            }
+            return
+        }
+        if !force, let lastTickAt, Date().timeIntervalSince(lastTickAt) < 15 {
+            return
+        }
+        lastTickAt = .now
+        isSyncing = true
+        defer { isSyncing = false }
+
+        do {
+            let data = try await send("GET", "/sync", query: childQuery)
+            let response = try JSONDecoder().decode(FamilySyncResponse.self, from: data)
+            guard response.linked else {
+                // The parent removed this phone from the family.
+                clearCredentials()
+                lastError = "A parent unlinked this phone."
+                return
+            }
+            parentName = response.parentName
+            defaults.set(parentName, forKey: Key.parentName)
+            lastSyncAt = .now
+            lastError = nil
+            // Apply when the parent changed something, and also when a change
+            // could not be applied earlier (for example the adult filter while
+            // Screen Time access was off).
+            let settings = response.settings
+            let needsApply = settings.version != appliedVersion
+                || (settings.adultFilter != model.adultFilterOn && model.isAuthorized)
+                || settings.skinMask != model.skinFilterOn
+                || settings.quietOn != model.bedtimeOn
+                || settings.quietStart != model.bedtimeStart
+                || settings.quietEnd != model.bedtimeEnd
+                || settings.paused != model.restrictionsPaused
+            if needsApply {
+                await apply(settings, to: model)
+                appliedVersion = settings.version
+                defaults.set(appliedVersion, forKey: Key.appliedVersion)
+            }
+            await postStatus(model: model, force: force)
+        } catch let error as FamilyAPIError where error.status == 401 || error.status == 404 {
+            clearCredentials()
+            lastError = "A parent unlinked this phone."
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    private func apply(_ settings: FamilySettings, to model: ProtectionModel) async {
+        await model.applyFamilySettings(settings)
+    }
+
+    private func postStatus(model: ProtectionModel, force: Bool = false) async {
+        guard hasCredentials else { return }
+        if !force, let lastStatusAt, Date().timeIntervalSince(lastStatusAt) < 30 {
+            return
+        }
+        lastStatusAt = .now
+        let canary: String
+        switch model.canaryResult {
+        case .filtered: canary = "filtered"
+        case .leaking: canary = "leaking"
+        default: canary = "unknown"
+        }
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        let payload = FamilyStatusPayload(
+            running: model.dnsEnabled,
+            paused: model.filterPaused || model.restrictionsPaused,
+            revoked: model.isScreenTimeRevoked || !model.isAuthorized,
+            pinSet: model.pinSet,
+            queries: model.weekly.last?.queries ?? 0,
+            blocked: NetlockShared.blockedToday,
+            canary: canary,
+            appVersion: version
+        )
+        do {
+            let body = try JSONEncoder().encode(payload)
+            _ = try await send("POST", "/status", query: childQuery, rawBody: body)
+        } catch {
+            // A failed status report must never disturb the filter.
+        }
+    }
+
+    // MARK: - Unlink
+
+    /// Ends the link from this phone. The filter keeps working with the
+    /// settings already applied.
+    func unlink() async {
+        if isConfigured {
+            _ = try? await send("POST", "/unlink", query: childQuery)
+        }
+        clearCredentials()
+        lastError = nil
+    }
+
+    private func clearCredentials() {
+        pollTask?.cancel()
+        pollTask = nil
+        childId = nil
+        secret = nil
+        linked = false
+        parentName = nil
+        linkCode = nil
+        codeExpiresAt = nil
+        appliedVersion = 0
+        lastSyncAt = nil
+        lastStatusAt = nil
+        lastTickAt = nil
+        defaults.removeObject(forKey: Key.childId)
+        defaults.removeObject(forKey: Key.secret)
+        defaults.removeObject(forKey: Key.linked)
+        defaults.removeObject(forKey: Key.parentName)
+        defaults.removeObject(forKey: Key.appliedVersion)
+        defaults.removeObject(forKey: Key.code)
+        defaults.removeObject(forKey: Key.codeExpiresAt)
+    }
+
+    private func persistCredentials() {
+        defaults.set(childId, forKey: Key.childId)
+        defaults.set(secret, forKey: Key.secret)
+        defaults.set(linked, forKey: Key.linked)
+        defaults.set(appliedVersion, forKey: Key.appliedVersion)
+    }
+
+    // MARK: - Networking
+
+    private var childQuery: [URLQueryItem] {
+        [
+            URLQueryItem(name: "childId", value: childId ?? ""),
+            URLQueryItem(name: "secret", value: secret ?? ""),
+        ]
+    }
+
+    private func send(
+        _ method: String,
+        _ path: String,
+        query: [URLQueryItem] = [],
+        body: [String: Any]? = nil,
+        rawBody: Data? = nil
+    ) async throws -> Data {
+        guard let base = URL(string: workerURL), var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
+            throw FamilyAPIError(status: 0, message: "The family server URL is not valid.")
+        }
+        components.path = (components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path) + path
+        if !query.isEmpty { components.queryItems = query }
+        guard let url = components.url else {
+            throw FamilyAPIError(status: 0, message: "The family server URL is not valid.")
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = 20
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let rawBody {
+            request.httpBody = rawBody
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        } else if let body {
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw FamilyAPIError(status: 0, message: "Could not reach the family server. Check the connection.")
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let message = (try? JSONDecoder().decode(FamilyErrorBody.self, from: data))?.error
+                ?? "The family server answered with an error (\(status))."
+            throw FamilyAPIError(status: status, message: message)
+        }
+        return data
+    }
+}

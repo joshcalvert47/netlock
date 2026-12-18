@@ -30,14 +30,16 @@ class DomainFilter internal constructor(
         var name = host.lowercase().removeSuffix(".")
         if (name.isEmpty()) return false
 
-        // The allowed name still wins, so the tunnel's own resolver stays
-        // reachable even if a keyword matches part of its name.
-        if (!allowed.contains(name) && Keywords.blocked(name, keywords)) return true
+        // The allowed name still wins, so the tunnel's own resolver and the
+        // app store install hosts stay reachable even if a keyword matches
+        // part of their name.
+        if (isAllowed(name)) return false
+        if (Keywords.blocked(name, keywords)) return true
 
         while (true) {
             // An allowed name wins over a blocked parent: the tunnel's own
             // resolver shares a domain with a public DoH endpoint on the list.
-            if (allowed.contains(name)) return false
+            if (isAllowed(name)) return false
             if (bypass.contains(name)) return true
             if (extra.contains(name)) return true
             if (adult && base.contains(name)) return true
@@ -49,7 +51,38 @@ class DomainFilter internal constructor(
         }
     }
 
+    /** True when the name or any parent domain is on the allow list. */
+    private fun isAllowed(host: String): Boolean {
+        var name = host
+        while (true) {
+            if (allowed.contains(name)) return true
+            val dot = name.indexOf('.')
+            if (dot < 0) return false
+            name = name.substring(dot + 1)
+            if (name.isEmpty()) return false
+        }
+    }
+
     companion object {
+        /**
+         * App store hosts always pass, so the filter never blocks app
+         * downloads. Google Play on Android and the Apple App Store hosts are
+         * both listed; the parent's install block is the only control that
+         * should stop installs.
+         */
+        val installDomains: Set<String> = setOf(
+            "play.google.com",
+            "play.googleapis.com",
+            "android.clients.google.com",
+            "dl.google.com",
+            "apps.apple.com",
+            "itunes.apple.com",
+            "mzstatic.com",
+            "appstore.apple.com",
+            "storekit.apple.com",
+            "aaplimg.com"
+        )
+
         /**
          * Public encrypted-DNS endpoints, blocked by name. Android protects no
          * DNS the way a tunnel does, so this is what stops an app from switching
@@ -108,7 +141,7 @@ class DomainFilter internal constructor(
             }
             return DomainFilter(
                 base = base,
-                allowed = allowed.map { it.lowercase() }.toSet(),
+                allowed = allowed.map { it.lowercase() }.toSet() + installDomains,
                 bypass = bypass
             )
         }

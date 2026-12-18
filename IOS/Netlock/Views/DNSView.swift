@@ -14,10 +14,7 @@ struct DNSView: View {
                 tint: .accentColor
             ) {
                 if !model.isAuthorized {
-                    CardGroup(
-                        title: "Access",
-                        footer: "Screen Time access is what lets Netlock lock apps, filter browsers and lock the phone when the tunnel drops."
-                    ) {
+                    CardGroup(title: "Access") {
                         Button {
                             Task { await model.authorize(as: .individual) }
                         } label: {
@@ -28,18 +25,13 @@ struct DNSView: View {
                     }
                 }
 
-                CardGroup(
-                    title: "Filter VPN",
-                    footer: "Netlock runs this iPhone's VPN connection, so every app's lookups go through the filter — not just Safari's. iOS allows one VPN at a time. With Allow other VPNs on, another VPN can run for up to 1 hour; then Netlock reconnects."
-                ) {
+                CardGroup(title: "Filter VPN") {
                     CardToggle(
                         symbol: "lock.shield.fill",
                         title: "Filter every app",
                         subtitle: model.filterPaused
-                            ? "Paused: another VPN can run now"
-                            : (model.dnsInstalled
-                                ? "On-demand: iOS keeps it on"
-                                : "Adds Netlock to Settings → VPN"),
+                            ? "Paused"
+                            : (model.dnsInstalled ? nil : "Not set up"),
                         isOn: filterBinding
                     )
 
@@ -69,18 +61,13 @@ struct DNSView: View {
                 }
 
                                 if model.vpnConnected || model.otherVPNAllowed {
-                    CardGroup(
-                        title: "Other VPN",
-                        footer: model.allowOtherVPN
-                            ? "Netlock reconnects its filter automatically after 1 hour."
-                            : "Netlock reconnects its filter automatically."
-                    ) {
+                    CardGroup(title: "Other VPN") {
                         NoticeCard(
                             symbol: "exclamationmark.triangle.fill",
                             title: "Another VPN is on",
                             message: model.allowOtherVPN
-                                ? "It can run for up to 1 hour. Until then, lookups leave through it and do not reach the filter."
-                                : "Lookups leave through it and do not reach the filter until Netlock reconnects."
+                                ? "It can run for 1 hour. Traffic skips the filter until then."
+                                : "Traffic skips the filter until Netlock reconnects."
                         )
 
                         Divider()
@@ -102,19 +89,22 @@ struct DNSView: View {
                     }
                 }
 
-                CardGroup(
-                    title: "Tailscale and other VPNs",
-                    footer: "Turn on Allow other VPNs to let another VPN run for 1 hour; then Netlock reconnects. When it is off, Netlock reconnects at once. To stop filtering until you turn it back on, pause the filter here; the parent PIN is needed to pause, and turning filtering back on needs no PIN."
-                ) {
+                CardGroup(title: "Tailscale and other VPNs") {
                     CardToggle(
                         symbol: "arrow.triangle.branch",
                         title: "Allow other VPNs",
-                        subtitle: model.allowOtherVPN
-                            ? "On: another VPN can run for 1 hour"
-                            : "Off: Netlock reconnects right away",
                         isOn: Binding(
                             get: { model.allowOtherVPN },
-                            set: { model.setAllowOtherVPN($0) }
+                            set: { value in
+                                let apply = { model.setAllowOtherVPN(value) }
+                                if model.pinSet {
+                                    pinRequest = PINRequest(
+                                        title: "Enter your parent PIN to change Allow other VPNs."
+                                    ) { apply() }
+                                } else {
+                                    apply()
+                                }
+                            }
                         )
                     )
 
@@ -159,10 +149,7 @@ struct DNSView: View {
                 }
 
                 if !model.events.isEmpty {
-                    CardGroup(
-                        title: "Tamper log",
-                        footer: "Includes events the VPN extension recorded while Netlock was closed. Kept on this iPhone only; nothing is sent anywhere."
-                    ) {
+                    CardGroup(title: "Tamper log") {
                         ForEach(Array(model.events.prefix(5))) { event in
                             HStack(spacing: 12) {
                                 SymbolTile(symbol: "exclamationmark.triangle", tint: .orange)
@@ -187,10 +174,7 @@ struct DNSView: View {
                 }
 
                 if model.dnsInstalled {
-                    CardGroup(
-                        title: "This VPN",
-                        footer: "Removing it stops filtering for every app until it is turned on again."
-                    ) {
+                    CardGroup(title: "This VPN") {
                         Button(role: .destructive) {
                             removeVPN()
                         } label: {
@@ -216,23 +200,21 @@ struct DNSView: View {
 
     private var headerSubtitle: String {
         if model.filterPaused {
-            return "Paused so another VPN can run. Nothing is filtered."
+            return "Paused"
         }
         if model.vpnConnected || model.otherVPNAllowed {
-            return model.otherVPNAllowed
-                ? "Another VPN is on. Netlock reconnects after 1 hour."
-                : "Another VPN is on. Netlock is reconnecting."
+            return "Another VPN is on"
         }
         if model.dnsEnabled {
-            return "Connected — every app's lookups go through the filter."
+            return "Connected"
         }
         if model.tunnelConnecting {
             return "Connecting…"
         }
         if model.dnsInstalled {
-            return "Set up, but not connected."
+            return "Not connected"
         }
-        return "Not set up yet."
+        return "Not set up yet"
     }
 
     private var tunnelValue: String {

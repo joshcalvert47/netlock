@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.ProxyInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -34,6 +35,7 @@ class FilterVpnService : VpnService() {
         const val ACTION_START = "com.joshc.netlock.START"
         const val ACTION_PAUSE = "com.joshc.netlock.PAUSE"
         const val ACTION_STOP = "com.joshc.netlock.STOP"
+        const val ACTION_RESTART = "com.joshc.netlock.RESTART"
 
         const val DOH_HOST = "family.cloudflare-dns.com"
 
@@ -65,10 +67,15 @@ class FilterVpnService : VpnService() {
         fun stop(context: Context) {
             context.startService(Intent(context, FilterVpnService::class.java).setAction(ACTION_STOP))
         }
+
+        fun restart(context: Context) {
+            context.startService(Intent(context, FilterVpnService::class.java).setAction(ACTION_RESTART))
+        }
     }
 
     private var tun: ParcelFileDescriptor? = null
     private var proxy: DnsProxy? = null
+    private var skinProxy: SkinMaskProxy? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -92,6 +99,13 @@ class FilterVpnService : VpnService() {
                 return START_NOT_STICKY
             }
 
+            ACTION_RESTART -> {
+                Prefs.paused = false
+                stopFilter()
+                startFilter()
+                return START_STICKY
+            }
+
             else -> {
                 Prefs.paused = false
                 startFilter()
@@ -104,17 +118,36 @@ class FilterVpnService : VpnService() {
         if (tun != null) return
         startForegroundNow()
 
+        val maskProxy = if (Prefs.skinMask && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                SkinMaskProxy(applicationContext) { socket -> protect(socket) }.also { it.start() }
+            } catch (error: Exception) {
+                EventLog.log("skin", "Skin mask proxy could not start")
+                null
+            }
+        } else {
+            null
+        }
+        skinProxy = maskProxy
+
         val descriptor = try {
-            Builder()
+            val builder = Builder()
                 .setSession("Netlock")
                 .setMtu(1400)
                 .addAddress(CLIENT, 32)
                 .addDnsServer(SERVER)
-                .addRoute(SERVER, 32)
                 .addAddress(CLIENT6, 128)
                 .addDnsServer(SERVER6)
-                .addRoute(SERVER6, 128)
-                .establish()
+            if (maskProxy != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                // Browser traffic uses the local proxy so images can be masked.
+                builder.addRoute("0.0.0.0", 0)
+                builder.addRoute("::", 0)
+                builder.setHttpProxy(ProxyInfo.buildDirectProxy("127.0.0.1", maskProxy.port))
+            } else {
+                builder.addRoute(SERVER, 32)
+                builder.addRoute(SERVER6, 128)
+            }
+            builder.establish()
         } catch (error: Exception) {
             null
         }
@@ -133,6 +166,8 @@ class FilterVpnService : VpnService() {
                 EventLog.log("filter", "Could not start: consent refused or another VPN holds the slot")
                 Prefs.wanted = false
             }
+            maskProxy?.shutdown()
+            skinProxy = null
             stopFilter()
             stopSelf()
             return
@@ -210,6 +245,8 @@ class FilterVpnService : VpnService() {
     private fun stopFilter() {
         proxy?.shutdown()
         proxy = null
+        skinProxy?.shutdown()
+        skinProxy = null
         tun?.close()
         tun = null
         FilterState.reset()

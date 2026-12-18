@@ -61,10 +61,12 @@ enum SystemSettings {
         Task { await attempt(0, onFailure: onFailure) }
     }
 
+    /// Opens Safari's extension settings. Pass one identifier to land on that
+    /// extension's own page, or none to open the list with both Netlock rows.
     @MainActor
-    static func openSafariExtensions() {
+    static func openSafariExtensions(for identifier: String? = nil) {
         if #available(iOS 26.2, *) {
-            SFSafariSettingsBridge.openExtensionSettings()
+            SFSafariSettingsBridge.openExtensionSettings(for: identifier)
         }
     }
 
@@ -109,9 +111,11 @@ enum SystemSettings {
 /// small wrapper whose availability can be checked.
 private enum SFSafariSettingsBridge {
     @available(iOS 26.2, *)
-    static func openExtensionSettings() {
-        SFSafariSettings.openExtensionsSettings(
-            forIdentifiers: ["com.joshc.Netlock.SafariBlocker"]
-        ) { _ in }
+    static func openExtensionSettings(for identifier: String?) {
+        let identifiers = identifier.map { [$0] } ?? [
+            SafariBlockerController.identifier,
+            SafariBlockerController.skinIdentifier,
+        ]
+        SFSafariSettings.openExtensionsSettings(forIdentifiers: identifiers) { _ in }
     }
 }

@@ -13,8 +13,17 @@ struct SafariView: View {
                 tint: .accentColor
             ) {
                 CardGroup(
-                    title: "Blocker",
-                    footer: "Rules are bundled with the app and updated with each release. Browsers without this extension are blocked on the Screen Time tab."
+                    title: "Safari extensions",
+                    footer: model.safariExtensionsOff
+                        ? "Turn on both extensions in Safari. Set each one to Allow on All Websites."
+                        : "Both extensions are on. In Safari settings, set each one to Allow on All Websites."
+                ) {
+                    SafariExtensionRows()
+                }
+
+                CardGroup(
+                    title: "Filters",
+                    footer: "Protects Safari and in-app browsers."
                 ) {
                     CardToggle(
                         symbol: "hand.raised.fill",
@@ -24,33 +33,27 @@ struct SafariView: View {
                         isEnabled: model.isAuthorized
                     )
 
-                    if SystemSettings.canOpenSafariExtensions {
-                        Divider()
+                    Divider()
 
-                        Button {
-                            SystemSettings.openSafariExtensions()
-                        } label: {
-                            CardRow(symbol: "safari", title: "Open Safari Settings")
-                        }
-                        .buttonStyle(PressableStyle())
-                        .tint(.primary)
-                    }
+                    CardToggle(
+                        symbol: "eye.slash.fill",
+                        title: "Skin filter",
+                        subtitle: "Covers skin in grey",
+                        isOn: skinFilterBinding,
+                        isEnabled: model.isAuthorized
+                    )
                 }
 
-                if model.safariEnabled == false, model.isAuthorized {
+                if model.safariExtensionsOff, model.isAuthorized {
                     CardGroup(
                         title: "Switch locked?",
-                        footer: "Turn Netlock's Screen Time access off, toggle the extension, then grant access again."
+                        footer: "Turn off Screen Time access, turn the extension on, then allow access again."
                     ) {
                         NoticeCard(
                             symbol: "lock.fill",
                             title: "Safari greys this out",
-                            message: "An app holding Screen Time access blocks Safari's extension switches."
+                            message: "Screen Time access locks the Safari extension switches."
                         )
-
-                        Divider()
-
-                        SettingsPathRow(target: .screenTime)
                     }
                 }
             }
@@ -77,10 +80,30 @@ struct SafariView: View {
         )
     }
 
+    private var skinFilterBinding: Binding<Bool> {
+        Binding(
+            get: { model.skinFilterOn },
+            set: { value in
+                guard !value, model.pinSet else {
+                    model.setSkinFilter(value)
+                    return
+                }
+                pinRequest = PINRequest(
+                    title: "Enter your parent PIN to turn off the skin filter."
+                ) {
+                    model.setSkinFilter(value)
+                }
+            }
+        )
+    }
+
     private var headerSubtitle: String {
-        switch model.safariEnabled {
+        if model.safariExtensionsOff {
+            return "A Netlock Safari extension is off."
+        }
+        return switch model.safariEnabled {
         case true:
-            "Filtering adult and phishing sites in Safari and in-app browsers."
+            "Filtering adult sites, phishing sites and skin in images."
         case false:
             "The extension is off, so Safari is unfiltered."
         case nil:

@@ -20,21 +20,19 @@ struct ScreenTimeView: View {
     @State private var showLimitMinutes = false
     @State private var limitMinutesText = "60"
     @State private var showSchedulePicker = false
+    @State private var newDomain = ""
+    @State private var newKeyword = ""
 
     var body: some View {
         NavigationStack {
             ScreenScaffold(
                 symbol: "hand.raised.fill",
                 title: "Blockers",
-                subtitle: model.isAuthorized
-                                            ? "\(controlsOn) of 2 controls on"
-                    : "Access is off, so none of these controls can run."
+                subtitle: headerSubtitle,
+                spacing: 14
             ) {
                 if !model.isAuthorized {
-                    CardGroup(
-                        title: "Access",
-                        footer: "Required for filtering, app locks, browsers and DNS."
-                    ) {
+                    CardGroup(title: "Access") {
                         Button {
                             Task { await model.authorize(as: .individual) }
                         } label: {
@@ -56,128 +54,111 @@ struct ScreenTimeView: View {
                 }
 
                 CardGroup(
-                    title: "Safari blocker",
-                    footer: "Rules are bundled with the app and updated with each release. Browsers without this extension are filtered by the adult filter and the VPN."
+                    title: "Safari extensions",
+                    footer: model.safariExtensionsOff
+                        ? "Turn on both extensions in Safari. Set each one to Allow on All Websites."
+                        : "Both extensions are on. In Safari settings, set each one to Allow on All Websites."
                 ) {
-                    CardToggle(
-                        symbol: "hand.raised.fill",
-                        title: "Adult content",
-                        subtitle: "Safari and in-app browsers",
-                        isOn: adultFilterBinding,
-                        isEnabled: model.isAuthorized
-                    )
+                    SafariExtensionRows()
 
-                    if SystemSettings.canOpenSafariExtensions {
-                        Divider()
-
-                        Button {
-                            SystemSettings.openSafariExtensions()
-                        } label: {
-                            CardRow(symbol: "safari", title: "Open Safari Settings")
-                        }
-                        .buttonStyle(PressableStyle())
-                        .tint(.primary)
-                    }
-
-                    if model.safariEnabled == false, model.isAuthorized {
+                    if model.safariExtensionsOff, model.isAuthorized {
                         Divider()
 
                         NoticeCard(
                             symbol: "lock.fill",
                             title: "Safari switch is off",
-                            message: "Turn Netlock's Screen Time access off, toggle the extension, then grant access again."
+                            message: "Turn off Screen Time access, turn the extension on, then allow access again."
                         )
-
-                        SettingsPathRow(target: .screenTime)
                     }
                 }
 
                 CardGroup(
-                    title: "Apps",
-                    footer: "Locked apps can't be opened. iOS still allows them to be deleted."
+                    title: "Safari filters",
+                    footer: "Adult content blocks adult sites. Skin filter covers skin in grey."
+                ) {
+                    CardToggle(
+                        symbol: "hand.raised.fill",
+                        title: "Adult content",
+                        isOn: adultFilterBinding,
+                        isEnabled: model.isAuthorized
+                    )
+
+                    Divider()
+
+                    CardToggle(
+                        symbol: "eye.slash.fill",
+                        title: "Skin filter",
+                        isOn: skinFilterBinding,
+                        isEnabled: model.isAuthorized
+                    )
+                }
+
+                CardGroup(
+                    title: "Lock apps",
+                    footer: "Blocks the chosen apps all day."
                 ) {
                     Button {
                         choose(.apps)
                     } label: {
                         CardRow(
                             symbol: "square.grid.2x2",
-                            title: "Selected apps",
-                            value: "\(model.lockedAppsCount)"
+                            title: "Apps to lock",
+                            value: "\(model.lockedAppsCount)",
+                            showsChevron: true
                         )
                     }
                     .buttonStyle(PressableStyle())
+                    .tint(.primary)
                     .disabled(!model.isAuthorized)
 
                     Divider()
 
                     CardToggle(
                         symbol: "lock.fill",
-                        title: "Lock selected apps",
+                        title: "Lock apps",
                         isOn: appsLockedBinding,
                         isEnabled: model.isAuthorized
                     )
                 }
 
                 CardGroup(
-                    title: "App limits",
-                    footer: "Screen Time counts use and shields the chosen apps for the rest of the day after the limit. Limits reset at midnight."
+                    title: "Daily app limits",
+                    footer: "Apps stop after their daily time and reset at midnight."
                 ) {
-                    if model.limitRules.isEmpty {
-                        Text("No daily limits set.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    ForEach(model.limitRules) { rule in
-                        HStack(spacing: 12) {
-                            SymbolTile(symbol: "hourglass", tint: .secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(rule.minutes) min a day")
-                                    .font(.subheadline.weight(.semibold))
-                                Text(rule.appCount == 1 ? "1 app" : "\(rule.appCount) apps")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 8)
-                            Button {
-                                gate("Enter your parent PIN to remove an app limit.") {
-                                    model.removeLimitRule(id: rule.id)
-                                }
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.body)
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Remove limit")
-                        }
-                    }
-
-                    Divider()
-
                     Button {
                         guard model.isAuthorized else { return }
                         showLimitPicker = true
                     } label: {
                         CardRow(
-                            symbol: "plus",
-                            title: "Add a daily limit",
-                            showsChevron: false
+                            symbol: "plus.circle",
+                            title: "Add apps with a limit",
+                            showsChevron: true
                         )
                     }
                     .buttonStyle(PressableStyle())
                     .tint(.primary)
                     .disabled(!model.isAuthorized)
+
+                    if !model.limitRules.isEmpty {
+                        Divider()
+                    }
+
+                    ForEach(model.limitRules) { rule in
+                        limitRuleRow(rule)
+
+                        if rule.id != model.limitRules.last?.id {
+                            Divider()
+                        }
+                    }
                 }
 
                 CardGroup(
-                    title: "Schedule",
-                    footer: "Chosen apps are shielded during this window every day. A window can run past midnight (21:00 to 07:00)."
+                    title: "Schedule & bedtime",
+                    footer: "Blocks chosen apps at set times. Bedtime blocks everything except Phone, FaceTime and Messages."
                 ) {
                     CardToggle(
                         symbol: "calendar.badge.clock",
                         title: "Block apps on a schedule",
-                        subtitle: "Every day from \(timeLabel(model.limitScheduleStart)) to \(timeLabel(model.limitScheduleEnd))",
                         isOn: scheduleOnBinding,
                         isEnabled: model.isAuthorized
                     )
@@ -185,16 +166,18 @@ struct ScreenTimeView: View {
                     Divider()
 
                     DatePicker(
-                        "Starts",
+                        "Schedule starts",
                         selection: scheduleStartBinding,
                         displayedComponents: .hourAndMinute
                     )
+                    .font(.subheadline.weight(.semibold))
 
                     DatePicker(
-                        "Ends",
+                        "Schedule ends",
                         selection: scheduleEndBinding,
                         displayedComponents: .hourAndMinute
                     )
+                    .font(.subheadline.weight(.semibold))
 
                     Divider()
 
@@ -203,7 +186,7 @@ struct ScreenTimeView: View {
                     } label: {
                         CardRow(
                             symbol: "square.grid.2x2",
-                            title: "Apps blocked",
+                            title: "Apps blocked on schedule",
                             value: "\(scheduleAppsCount)",
                             showsChevron: true
                         )
@@ -211,16 +194,13 @@ struct ScreenTimeView: View {
                     .buttonStyle(PressableStyle())
                     .tint(.primary)
                     .disabled(!model.isAuthorized)
-                }
 
-                CardGroup(
-                    title: "Bedtime",
-                    footer: "Every app is shielded during this window, except Netlock, Phone, FaceTime and Messages. A window can run past midnight (21:00 to 07:00)."
-                ) {
+                    Divider()
+
                     CardToggle(
                         symbol: "moon.stars.fill",
                         title: "Bedtime mode",
-                        subtitle: "Every day from \(timeLabel(model.bedtimeStart)) to \(timeLabel(model.bedtimeEnd))",
+                        subtitle: "Blocks all apps except Phone, FaceTime and Messages",
                         isOn: bedtimeOnBinding,
                         isEnabled: model.isAuthorized
                     )
@@ -228,28 +208,27 @@ struct ScreenTimeView: View {
                     Divider()
 
                     DatePicker(
-                        "Starts",
+                        "Bedtime starts",
                         selection: bedtimeStartBinding,
                         displayedComponents: .hourAndMinute
                     )
+                    .font(.subheadline.weight(.semibold))
 
                     DatePicker(
-                        "Ends",
+                        "Bedtime ends",
                         selection: bedtimeEndBinding,
                         displayedComponents: .hourAndMinute
                     )
+                    .font(.subheadline.weight(.semibold))
                 }
 
                 CardGroup(
-                    title: "Daily limit",
-                    footer: "Screen Time counts all apps for the day. When the device reaches the limit, every app is shielded until midnight, except Netlock, Phone, FaceTime and Messages."
+                    title: "Screen time limit & pause",
+                    footer: "Pausing turns off all app controls for a set time."
                 ) {
                     CardToggle(
                         symbol: "hourglass",
                         title: "Daily screen time limit",
-                        subtitle: model.dailyLimitMinutes > 0
-                            ? "\(model.dailyLimitMinutes) min a day"
-                            : "Off",
                         isOn: dailyLimitBinding,
                         isEnabled: model.isAuthorized
                     )
@@ -288,12 +267,9 @@ struct ScreenTimeView: View {
                             .accessibilityLabel("More minutes")
                         }
                     }
-                }
 
-                CardGroup(
-                    title: "Pause restrictions",
-                    footer: "Pauses app limits, the schedule, bedtime and the daily limit for a while. Locked apps and the filter VPN stay on. A timed pause ends by itself, even while Netlock is closed."
-                ) {
+                    Divider()
+
                     if model.restrictionsPaused {
                         StatusRow(
                             symbol: "pause.circle.fill",
@@ -334,7 +310,7 @@ struct ScreenTimeView: View {
 
                 CardGroup(
                     title: "Filtering",
-                    footer: "Netlock's own VPN is the DNS filter. With Allow other VPNs on, another VPN can take over for up to 1 hour; then Netlock reconnects. Pause the filter to hand it over until you resume."
+                    footer: "The filter VPN blocks adult sites, blocked sites and keywords in every app."
                 ) {
                     StatusRow(
                         symbol: "lock.shield",
@@ -360,13 +336,105 @@ struct ScreenTimeView: View {
                 }
 
                 CardGroup(
+                    title: "Blocked sites & keywords",
+                    footer: "Blocks these sites and words in every browser."
+                ) {
+                    ForEach(model.blockedDomains, id: \.self) { domain in
+                        HStack(spacing: 12) {
+                            SymbolTile(symbol: "globe", tint: .secondary)
+                            Text(domain)
+                                .font(.subheadline)
+                            Spacer(minLength: 8)
+                            Button {
+                                removeDomain(domain)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.body)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove \(domain)")
+                        }
+                        .padding(.vertical, 2)
+
+                        if domain != model.blockedDomains.last {
+                            Divider()
+                        }
+                    }
+
+                    Divider()
+
+                    HStack(spacing: 12) {
+                        SymbolTile(symbol: "plus", tint: .secondary)
+                        TextField("Add a site", text: $newDomain)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                            .submitLabel(.done)
+                            .onSubmit(addDomain)
+                        Button("Add", action: addDomain)
+                            .buttonStyle(.borderless)
+                            .fontWeight(.semibold)
+                            .disabled(newDomain.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+
+                    Divider()
+
+                    HStack {
+                        Text("Blocked keywords")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer(minLength: 8)
+                        Text("\(NetlockShared.defaultKeywords.count) built in")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    ForEach(model.userKeywords, id: \.self) { keyword in
+                        HStack(spacing: 12) {
+                            SymbolTile(symbol: "text.magnifyingglass", tint: .secondary)
+                            Text(keyword)
+                                .font(.subheadline)
+                            Spacer(minLength: 8)
+                            Button {
+                                removeKeyword(keyword)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.body)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove \(keyword)")
+                        }
+                        .padding(.vertical, 2)
+
+                        if keyword != model.userKeywords.last {
+                            Divider()
+                        }
+                    }
+
+                    Divider()
+
+                    HStack(spacing: 12) {
+                        SymbolTile(symbol: "plus", tint: .secondary)
+                        TextField("Add a word", text: $newKeyword)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.done)
+                            .onSubmit(addKeyword)
+                        Button("Add", action: addKeyword)
+                            .buttonStyle(.borderless)
+                            .fontWeight(.semibold)
+                            .disabled(newKeyword.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+
+                CardGroup(
                     title: "This app",
-                    footer: "The first two are on automatically and turning either off needs the parent PIN. The last one only ever makes protection less restrictive, so it needs none."
+                    footer: "Protects Netlock and keeps Phone and Messages usable."
                 ) {
                     CardToggle(
                         symbol: "trash.slash",
                         title: "Prevent Netlock from being deleted",
-                        subtitle: "On by default",
                         isOn: removalBinding,
                         isEnabled: model.isAuthorized
                     )
@@ -376,7 +444,6 @@ struct ScreenTimeView: View {
                     CardToggle(
                         symbol: "arrow.down.app",
                         title: "Block new app installs",
-                        subtitle: "Nothing can be installed from the App Store",
                         isOn: installsBinding,
                         isEnabled: model.isAuthorized
                     )
@@ -386,7 +453,6 @@ struct ScreenTimeView: View {
                     CardToggle(
                         symbol: "phone.arrow.up.right",
                         title: "Keep Phone and Messages usable",
-                        subtitle: "Even while protection is down",
                         isOn: Binding(
                             get: { model.keepEssentialsOn },
                             set: { model.setKeepEssentials($0) }
@@ -439,12 +505,89 @@ struct ScreenTimeView: View {
         }
     }
 
-    /// How many of the three Screen Time controls the system reports as on.
-    private var controlsOn: Int {
-        var count = 0
-        if model.appsShielded { count += 1 }
-        if model.browsersShielded { count += 1 }
-        return count
+    private var headerSubtitle: String {
+        guard model.isAuthorized else {
+            return "Screen Time access is off."
+        }
+        var groups = 0
+        if model.appsShielded { groups += 1 }
+        if !model.limitRules.isEmpty { groups += 1 }
+        if model.limitScheduleOn { groups += 1 }
+        if model.bedtimeOn { groups += 1 }
+        if model.dailyLimitMinutes > 0 { groups += 1 }
+        if groups == 0 { return "No app controls on" }
+        return groups == 1 ? "1 app control on" : "\(groups) app controls on"
+    }
+
+    /// One daily time limit, with the blocked apps listed under its headline.
+    @ViewBuilder
+    private func limitRuleRow(_ rule: ProtectionModel.LimitRule) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                SymbolTile(symbol: "hourglass", tint: .secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Blocked after \(durationLabel(rule.minutes)) a day")
+                        .font(.subheadline.weight(.semibold))
+                    Text(rule.appCount == 1 ? "1 app" : "\(rule.appCount) apps")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Button {
+                    gate("Enter your parent PIN to remove an app limit.") {
+                        model.removeLimitRule(id: rule.id)
+                    }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.body)
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove limit")
+            }
+            ruleApps(rule.selection)
+        }
+        .padding(.vertical, 2)
+    }
+
+    /// Shows the names and icons of the apps in a limit rule, up to three.
+    @ViewBuilder
+    private func ruleApps(_ selection: FamilyActivitySelection) -> some View {
+        let apps = Array(selection.applicationTokens).prefix(3)
+        let remaining = max(0, 3 - apps.count)
+        let categories = Array(selection.categoryTokens).prefix(remaining)
+        let total = selection.applicationTokens.count + selection.categoryTokens.count
+        let extra = total - apps.count - categories.count
+
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(Array(apps), id: \.self) { token in
+                Label(token)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            ForEach(Array(categories), id: \.self) { token in
+                Label(token)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            if extra > 0 {
+                Text("+\(extra) more")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.leading, 44)
+    }
+
+    /// Turns a number of minutes into a short label, like "1 hour" or "45 min".
+    private func durationLabel(_ minutes: Int) -> String {
+        let hours = minutes / 60
+        let mins = minutes % 60
+        if hours == 0 { return "\(mins) min" }
+        if mins == 0 { return hours == 1 ? "1 hour" : "\(hours) hours" }
+        return "\(hours) h \(mins) min"
     }
 
     // MARK: - Actions
@@ -482,6 +625,30 @@ struct ScreenTimeView: View {
             return
         }
         pinRequest = PINRequest(title: title) { action() }
+    }
+
+    private func addDomain() {
+        guard !newDomain.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        model.addBlockedDomain(newDomain)
+        newDomain = ""
+    }
+
+    private func addKeyword() {
+        guard !newKeyword.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        model.addKeyword(newKeyword)
+        newKeyword = ""
+    }
+
+    private func removeDomain(_ domain: String) {
+        gate("Enter your parent PIN to remove a blocked site.") {
+            model.removeBlockedDomain(domain)
+        }
+    }
+
+    private func removeKeyword(_ keyword: String) {
+        gate("Enter your parent PIN to remove a keyword.") {
+            model.removeKeyword(keyword)
+        }
     }
 
     private func chooseScheduleApps() {
@@ -689,6 +856,20 @@ struct ScreenTimeView: View {
                     ifNeeded: !value,
                     title: "Enter your parent PIN to turn off adult content filtering."
                 ) { await model.setAdultFilter(value) }
+            }
+        )
+    }
+
+    private var skinFilterBinding: Binding<Bool> {
+        Binding(
+            get: { model.skinFilterOn },
+            set: { value in
+                turnOff(
+                    ifNeeded: !value,
+                    title: "Enter your parent PIN to turn off the skin filter."
+                ) {
+                    model.setSkinFilter(value)
+                }
             }
         )
     }

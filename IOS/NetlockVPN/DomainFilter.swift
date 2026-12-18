@@ -11,10 +11,19 @@ struct DomainFilter {
     /// Built-in keywords plus the parent's words. A name that holds one is
     /// refused even when the domain itself is not on the list.
     private let keywords: [String]
+    /// Sites a parent allowed, each with an optional end time. An allowed site
+    /// wins over the blocklist and over the keyword list.
+    private let allowedSites: [(domain: String, until: Date?)]
 
-    init(domains: Set<String>, allowed: Set<String> = [], keywords: [String] = []) {
+    init(
+        domains: Set<String>,
+        allowed: Set<String> = [],
+        allowedSites: [(domain: String, until: Date?)] = [],
+        keywords: [String] = []
+    ) {
         self.domains = domains
         self.allowed = allowed
+        self.allowedSites = allowedSites
         self.keywords = keywords
     }
 
@@ -25,6 +34,7 @@ struct DomainFilter {
         bundle: Bundle,
         extra: [String] = [],
         allowed: [String] = [],
+        allowedSites: [(domain: String, until: Date?)] = [],
         keywords: [String] = []
     ) {
         var list = Self.load(bundle: bundle)
@@ -37,9 +47,25 @@ struct DomainFilter {
             }
         }
         self.domains = list
-        self.allowed = Set(allowed.compactMap(Self.normalise))
+        // The App Store hosts always pass, so the filter never blocks app
+        // downloads. Only the app-install lock in Screen Time stops them.
+        self.allowed = Set(allowed.compactMap(Self.normalise)).union(Self.installDomains)
+        self.allowedSites = allowedSites.compactMap { entry in
+            guard let name = Self.normalise(entry.domain) else { return nil }
+            return (domain: name, until: entry.until)
+        }
         self.keywords = keywords
     }
+
+    /// Apple hosts the App Store needs to download and install apps.
+    static let installDomains: Set<String> = [
+        "apps.apple.com",
+        "itunes.apple.com",
+        "mzstatic.com",
+        "appstore.apple.com",
+        "storekit.apple.com",
+        "aaplimg.com",
+    ]
 
     var count: Int { domains.count }
 
@@ -48,18 +74,42 @@ struct DomainFilter {
         if name.hasSuffix(".") { name.removeLast() }
         guard !name.isEmpty else { return false }
 
-        // The allowed name still wins, so the tunnel's own resolver stays
-        // reachable even if a keyword matches part of its name.
-        if !allowed.contains(name), NetlockShared.hostContainsKeyword(name, keywords: keywords) {
+        // The allowed name still wins, so the tunnel's own resolver and the
+        // App Store install hosts stay reachable even if a keyword or the
+        // blocklist names them.
+        if isAllowed(name) { return false }
+        if NetlockShared.hostContainsKeyword(name, keywords: keywords) {
             return true
         }
 
         while true {
-            // An allowed name wins over a blocked parent: allowing
-            // "family.cloudflare-dns.com" must survive "cloudflare-dns.com"
-            // being on the public-DoH list.
-            if allowed.contains(name) { return false }
             if domains.contains(name) { return true }
+            guard let dot = name.firstIndex(of: ".") else { return false }
+            name = String(name[name.index(after: dot)...])
+            if name.isEmpty { return false }
+        }
+    }
+
+    /// True when the name or any parent domain is on the allow list, either
+    /// the fixed one (resolver, App Store) or a site a parent allowed and whose
+    /// end time has not passed.
+    private func isAllowed(_ host: String) -> Bool {
+        let now = Date()
+        // The configuration copy is read at tunnel start; the App Group copy is
+        // read live, so a site a parent allows or removes applies without a
+        // tunnel restart.
+        let live = NetlockShared.allowedSites.compactMap { entry -> (domain: String, until: Date?)? in
+            guard let name = Self.normalise(entry.domain) else { return nil }
+            return (domain: name, until: entry.until)
+        }
+        let active = (allowedSites + live).filter { entry in
+            guard let until = entry.until else { return true }
+            return until > now
+        }
+        var name = host
+        while true {
+            if allowed.contains(name) { return true }
+            if active.contains(where: { $0.domain == name }) { return true }
             guard let dot = name.firstIndex(of: ".") else { return false }
             name = String(name[name.index(after: dot)...])
             if name.isEmpty { return false }

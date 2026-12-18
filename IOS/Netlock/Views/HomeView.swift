@@ -214,8 +214,10 @@ struct HomeView: View {
                     .blockers,
                     symbol: "safari",
                     title: "Safari blocker",
-                    status: model.safariEnabled == true ? "On" : "Off",
-                    isOn: model.safariEnabled == true
+                    status: model.safariExtensionsOff
+                        ? "Extension off"
+                        : (model.safariEnabled == true ? "On" : "Off"),
+                    isOn: model.safariEnabled == true && !model.safariExtensionsOff
                 )
 
                 layerTile(

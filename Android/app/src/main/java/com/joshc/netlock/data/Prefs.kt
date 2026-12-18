@@ -19,6 +19,7 @@ object Prefs {
     const val KEY_RECONNECT_AT = "reconnectAt"
     const val KEY_ALLOW_OTHER_VPN = "allowOtherVPN"
     const val KEY_SAFE_SEARCH = "safeSearch"
+    const val KEY_SKIN_MASK = "skinMaskOn"
 
     private lateinit var prefs: SharedPreferences
 
@@ -62,6 +63,11 @@ object Prefs {
     var safeSearch: Boolean
         get() = prefs.getBoolean(KEY_SAFE_SEARCH, true)
         set(value) = prefs.edit().putBoolean(KEY_SAFE_SEARCH, value).apply()
+
+    /** True when images are routed through the local skin mask proxy. */
+    var skinMask: Boolean
+        get() = prefs.getBoolean(KEY_SKIN_MASK, false)
+        set(value) = prefs.edit().putBoolean(KEY_SKIN_MASK, value).apply()
 
     /** True once the setup wizard has been finished, so it opens only once. */
     var onboardingDone: Boolean

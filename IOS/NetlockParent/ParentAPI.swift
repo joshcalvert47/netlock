@@ -1,0 +1,243 @@
+import Foundation
+
+/// A site a parent allowed, with an optional end time in milliseconds since
+/// 1970. `until` nil means always. Matches the Worker's JSON shape.
+struct AllowedSite: Codable, Equatable, Hashable, Identifiable {
+    var domain: String
+    var until: Double?
+
+    var id: String { domain + "|" + String(until ?? 0) }
+
+    var expiryText: String {
+        guard let until else { return "Always" }
+        let date = Date(timeIntervalSince1970: until / 1000)
+        if date <= .now { return "Expired" }
+        return "Until \(date.formatted(date: .abbreviated, time: .shortened))"
+    }
+}
+
+/// The settings a parent phone can change on one child phone.
+struct ChildSettings: Codable, Equatable {
+    var adultFilter: Bool
+    var skinMask: Bool
+    var sites: [String]
+    var allow: [AllowedSite]
+    var quietOn: Bool
+    var quietStart: Int
+    var quietEnd: Int
+    var paused: Bool
+    var version: Int
+    var updatedAt: Double?
+
+    static let defaults = ChildSettings(
+        adultFilter: true,
+        skinMask: true,
+        sites: [],
+        allow: [],
+        quietOn: false,
+        quietStart: 21 * 60,
+        quietEnd: 7 * 60,
+        paused: false,
+        version: 1,
+        updatedAt: nil
+    )
+}
+
+/// What the child phone last reported about itself.
+struct ChildStatus: Codable, Equatable {
+    var running: Bool?
+    var paused: Bool?
+    var revoked: Bool?
+    var pinSet: Bool?
+    var queries: Int?
+    var blocked: Int?
+    var canary: String?
+    var appVersion: String?
+    var lastSeen: Double?
+
+    var stateText: String {
+        if revoked == true { return "Screen Time access off" }
+        if paused == true { return "Paused" }
+        if running == true { return "Filter on" }
+        return "Filter off"
+    }
+
+    var isHealthy: Bool {
+        revoked != true && paused != true && running == true
+    }
+
+    var canaryText: String {
+        switch canary {
+        case "filtered": "Confirmed"
+        case "leaking": "Bypassed"
+        default: "Not tested"
+        }
+    }
+
+    var lastSeenText: String {
+        guard let lastSeen else { return "Never" }
+        let date = Date(timeIntervalSince1970: lastSeen / 1000)
+        let seconds = Date().timeIntervalSince(date)
+        if seconds < 60 { return "Just now" }
+        if seconds < 3600 { return "\(Int(seconds / 60)) min ago" }
+        if seconds < 86_400 { return "\(Int(seconds / 3600)) h ago" }
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+struct ChildRecord: Codable, Identifiable, Equatable {
+    var childId: String
+    var name: String
+    var platform: String?
+    var model: String?
+    var linkedAt: Double?
+    var settings: ChildSettings
+    var status: ChildStatus
+
+    var id: String { childId }
+
+    var deviceText: String {
+        let platformName: String
+        switch platform {
+        case "ios": platformName = "iPhone"
+        case "android": platformName = "Android"
+        default: platformName = "Phone"
+        }
+        if let model, !model.isEmpty { return "\(platformName) · \(model)" }
+        return platformName
+    }
+}
+
+struct ClaimResponse: Codable {
+    let token: String
+    let familyId: String?
+    let childId: String
+    let child: ChildRecord?
+    let children: [ChildRecord]?
+}
+
+struct ChildrenResponse: Codable {
+    let familyId: String?
+    let children: [ChildRecord]
+}
+
+struct ChildResponse: Codable {
+    let child: ChildRecord
+}
+
+struct SettingsResponse: Codable {
+    let settings: ChildSettings
+}
+
+struct NameResponse: Codable {
+    let name: String
+}
+
+private struct ErrorBody: Codable {
+    let error: String?
+}
+
+struct ParentAPIError: LocalizedError {
+    let status: Int
+    let message: String
+    var errorDescription: String? { message }
+}
+
+/// Talks to the family Worker. Every parent call carries the parent token in
+/// the Authorization header; the Worker checks that the child belongs to the
+/// token's family before it answers.
+struct ParentAPI {
+    let baseURL: URL
+
+    init?(urlString: String) {
+        var text = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        while text.hasSuffix("/") { text.removeLast() }
+        guard let url = URL(string: text),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              url.host != nil
+        else { return nil }
+        baseURL = url
+    }
+
+    func claim(code: String, parentName: String, token: String?) async throws -> ClaimResponse {
+        let body: [String: Any] = [
+            "code": code,
+            "parentName": parentName,
+        ]
+        let data = try await send("POST", "/pair/claim", token: token, body: body)
+        return try JSONDecoder().decode(ClaimResponse.self, from: data)
+    }
+
+    func children(token: String) async throws -> [ChildRecord] {
+        let data = try await send("GET", "/children", token: token)
+        return try JSONDecoder().decode(ChildrenResponse.self, from: data).children
+    }
+
+    func child(token: String, childId: String) async throws -> ChildRecord {
+        let data = try await send("GET", "/child/\(childId)", token: token)
+        return try JSONDecoder().decode(ChildResponse.self, from: data).child
+    }
+
+    func updateSettings(token: String, childId: String, settings: ChildSettings) async throws -> ChildSettings {
+        let body = try JSONEncoder().encode(settings)
+        let data = try await send("POST", "/child/\(childId)/settings", token: token, rawBody: body)
+        return try JSONDecoder().decode(SettingsResponse.self, from: data).settings
+    }
+
+    func rename(token: String, childId: String, name: String) async throws -> String {
+        let data = try await send("POST", "/child/\(childId)/name", token: token, body: ["name": name])
+        return try JSONDecoder().decode(NameResponse.self, from: data).name
+    }
+
+    func unlink(token: String, childId: String) async throws {
+        _ = try await send("POST", "/child/\(childId)/unlink", token: token)
+    }
+
+    private func send(
+        _ method: String,
+        _ path: String,
+        token: String? = nil,
+        body: [String: Any]? = nil,
+        rawBody: Data? = nil
+    ) async throws -> Data {
+        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+            throw ParentAPIError(status: 0, message: "The family server URL is not valid.")
+        }
+        let basePath = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
+        components.path = basePath + path
+        guard let url = components.url else {
+            throw ParentAPIError(status: 0, message: "The family server URL is not valid.")
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = 20
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        if let rawBody {
+            request.httpBody = rawBody
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        } else if let body {
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw ParentAPIError(status: 0, message: "Could not reach the family server. Check the connection and the server URL.")
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
+                ?? "The family server answered with an error (\(status))."
+            throw ParentAPIError(status: status, message: message)
+        }
+        return data
+    }
+}

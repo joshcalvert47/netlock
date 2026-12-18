@@ -35,6 +35,12 @@ final class ProtectionModel {
     var dnsEnabled = false
     var tunnelConnecting = false
     var safariEnabled: Bool?
+    /// State of the skin filter Safari web extension, read from Safari.
+    var skinExtensionEnabled: Bool?
+    /// True when Safari reports either Netlock extension as off.
+    var safariExtensionsOff: Bool {
+        safariEnabled == false || skinExtensionEnabled == false
+    }
     var adultFilterOn = false
     var appsShielded = false
     var browsersShielded = false
@@ -50,6 +56,8 @@ final class ProtectionModel {
     var lastCanaryCheck: Date?
     /// Phone, FaceTime and Messages stay usable while protection is down.
     var keepEssentialsOn = NetlockShared.essentialsOn
+    /// Covers images with a skin-toned area in Safari (web extension).
+    var skinFilterOn = NetlockShared.skinFilterOn
     var appRemovalBlocked = false
     var appInstallsBlocked = false
     var detectedBrowsers: [DetectedApp] = []
@@ -57,6 +65,12 @@ final class ProtectionModel {
     var appSelection: FamilyActivitySelection
     var browserSelection: FamilyActivitySelection
     var blockedDomains: [String]
+    /// Sites a parent allowed, each with an optional end time. An allowed site
+    /// wins over the blocklist and the keyword list.
+    var allowedSites: [AllowedSite] = []
+    /// Link to a parent phone. The child phone keeps its own credentials and
+    /// pulls settings from the family server.
+    let family = FamilyLinkController.shared
     /// Words the parent added to the built-in keyword list.
     var userKeywords: [String]
     var pinSet = PINStore.shared.isSet
@@ -146,6 +160,9 @@ final class ProtectionModel {
 
     init() {
         blockedDomains = defaults.stringArray(forKey: Key.blockedDomains) ?? []
+        allowedSites = NetlockShared.allowedSites.map {
+            AllowedSite(domain: $0.domain, until: $0.until)
+        }
         userKeywords = NetlockShared.userKeywords
         blockedBrowserIDs = Set(defaults.stringArray(forKey: Key.blockedBrowserIDs) ?? [])
         filterPaused = defaults.bool(forKey: Key.paused)
@@ -328,6 +345,7 @@ final class ProtectionModel {
     /// Time passcode counts as required: it is what keeps the layers on.
     var setupIncomplete: Bool {
         safariEnabled != true
+            || skinExtensionEnabled == false
             || !isAuthorized
             || !adultFilterOn
             || !(dnsInstalled && dnsEnabled)
@@ -491,6 +509,7 @@ final class ProtectionModel {
         appInstallsBlocked = shields.isAppInstallsBlocked
         pinSet = PINStore.shared.isSet
         userKeywords = NetlockShared.userKeywords
+        skinFilterOn = NetlockShared.skinFilterOn
         enforceAppRemovalBlocked()
         enforceAppInstallsBlocked()
         await refreshDNS()
@@ -498,6 +517,9 @@ final class ProtectionModel {
         // bypass when it isn't the one Netlock is running.
         vpnConnected = !filterPaused && VPNMonitor.isConnected() && !dnsEnabled && !tunnelConnecting
         safariEnabled = await SafariBlockerController.isEnabled()
+        skinExtensionEnabled = await SafariBlockerController.isExtensionEnabled(
+            identifier: SafariBlockerController.skinIdentifier
+        )
         lastRefresh = .now
 
         trackAuthorization()
@@ -512,6 +534,8 @@ final class ProtectionModel {
         startTunnelWatchdog()
         startTunnelHeartbeat()
         resumeFilterVPNIfNeeded()
+        pruneExpiredAllowedSites()
+        await family.tick(model: self)
     }
 
     /// Writes the current state to the App Group for the home screen widget
@@ -705,7 +729,7 @@ final class ProtectionModel {
         await perform {
             if enabled {
                 guard self.isAuthorized else { throw LayerError.notAuthorized }
-                self.shields.applyAdultFilter(blocked: self.blockedDomains, allowed: [])
+                self.shields.applyAdultFilter(blocked: self.blockedDomains, allowed: self.activeAllowedDomains)
             } else {
                 self.shields.clearAdultFilter()
             }
@@ -835,6 +859,7 @@ final class ProtectionModel {
             try await tunnel.enable(
                 dnsProvider,
                 domains: blockedDomains,
+                allowedSites: tunnelAllowedSites,
                 keywords: NetlockShared.allKeywords
             )
             defaults.set(true, forKey: Key.filterVPN)
@@ -954,6 +979,7 @@ final class ProtectionModel {
                 self.recoverFilterVPN()
                 await self.runCanaryIfDue()
                 self.sharedEvents = NetlockShared.events()
+                await self.family.tick(model: self)
             }
         }
     }
@@ -1127,6 +1153,11 @@ final class ProtectionModel {
 
     // MARK: - Safari
 
+    func setSkinFilter(_ enabled: Bool) {
+        skinFilterOn = enabled
+        NetlockShared.setSkinFilterOn(enabled)
+    }
+
     func reloadSafari() async {
         do {
             try await SafariBlockerController.reload()
@@ -1134,6 +1165,9 @@ final class ProtectionModel {
             message = "Safari couldn't load the rules. Turn Netlock on under Safari Extensions first, then try again."
         }
         safariEnabled = await SafariBlockerController.isEnabled()
+        skinExtensionEnabled = await SafariBlockerController.isExtensionEnabled(
+            identifier: SafariBlockerController.skinIdentifier
+        )
     }
 
     // MARK: - Extra blocked sites
@@ -1153,7 +1187,7 @@ final class ProtectionModel {
         blockedDomains.append(domain)
         defaults.set(blockedDomains, forKey: Key.blockedDomains)
         if adultFilterOn {
-            shields.applyAdultFilter(blocked: blockedDomains, allowed: [])
+            shields.applyAdultFilter(blocked: blockedDomains, allowed: activeAllowedDomains)
         }
         syncTunnelDomains()
     }
@@ -1162,7 +1196,7 @@ final class ProtectionModel {
         blockedDomains.removeAll { $0 == domain }
         defaults.set(blockedDomains, forKey: Key.blockedDomains)
         if adultFilterOn {
-            shields.applyAdultFilter(blocked: blockedDomains, allowed: [])
+            shields.applyAdultFilter(blocked: blockedDomains, allowed: activeAllowedDomains)
         }
         syncTunnelDomains()
     }
@@ -1173,7 +1207,7 @@ final class ProtectionModel {
             .map(\.element)
         defaults.set(blockedDomains, forKey: Key.blockedDomains)
         if adultFilterOn {
-            shields.applyAdultFilter(blocked: blockedDomains, allowed: [])
+            shields.applyAdultFilter(blocked: blockedDomains, allowed: activeAllowedDomains)
         }
         syncTunnelDomains()
     }
@@ -1184,6 +1218,172 @@ final class ProtectionModel {
         guard dnsInstalled else { return }
         let domains = blockedDomains
         Task { try? await tunnel.updateDomains(domains) }
+    }
+
+    // MARK: - Allowed sites (parent link)
+
+    /// Allowed sites whose end time has not passed, as plain domain names for
+    /// the Screen Time adult filter.
+    private var activeAllowedDomains: [String] {
+        let now = Date.now
+        return allowedSites
+            .filter { $0.until == nil || $0.until! > now }
+            .map(\.domain)
+    }
+
+    private var tunnelAllowedSites: [FilterVPNController.AllowedSiteEntry] {
+        let now = Date.now
+        return allowedSites
+            .filter { $0.until == nil || $0.until! > now }
+            .map { FilterVPNController.AllowedSiteEntry(domain: $0.domain, until: $0.until) }
+    }
+
+    /// Replaces the blocked site list (used by a parent change).
+    func setBlockedDomains(_ sites: [String]) {
+        let cleaned = Self.normaliseDomains(sites)
+        guard cleaned != blockedDomains else { return }
+        blockedDomains = cleaned
+        defaults.set(blockedDomains, forKey: Key.blockedDomains)
+        if adultFilterOn {
+            shields.applyAdultFilter(blocked: blockedDomains, allowed: activeAllowedDomains)
+        }
+        syncTunnelDomains()
+    }
+
+    /// Replaces the allowed site list (used by a parent change).
+    func setAllowedSites(_ sites: [AllowedSite]) {
+        let cleaned = Self.normaliseAllowedSites(sites)
+        guard cleaned != allowedSites else { return }
+        allowedSites = cleaned
+        NetlockShared.setAllowedSites(cleaned.map {
+            NetlockShared.AllowedSiteData(domain: $0.domain, until: $0.until)
+        })
+        if adultFilterOn {
+            shields.applyAdultFilter(blocked: blockedDomains, allowed: activeAllowedDomains)
+        }
+        if dnsInstalled {
+            let entries = tunnelAllowedSites
+            Task { try? await tunnel.updateAllowedSites(entries) }
+        }
+    }
+
+    /// Drops allowed sites whose end time has passed, so the list on screen and
+    /// the tunnel configuration stay small.
+    private func pruneExpiredAllowedSites() {
+        let now = Date.now
+        let active = allowedSites.filter { $0.until == nil || $0.until! > now }
+        guard active.count != allowedSites.count else { return }
+        allowedSites = active
+        NetlockShared.setAllowedSites(active.map {
+            NetlockShared.AllowedSiteData(domain: $0.domain, until: $0.until)
+        })
+        if adultFilterOn {
+            shields.applyAdultFilter(blocked: blockedDomains, allowed: activeAllowedDomains)
+        }
+        if dnsInstalled {
+            let entries = tunnelAllowedSites
+            Task { try? await tunnel.updateAllowedSites(entries) }
+        }
+    }
+
+    static func normaliseDomain(_ raw: String) -> String? {
+        var name = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for prefix in ["https://", "http://"] where name.hasPrefix(prefix) {
+            name.removeFirst(prefix.count)
+        }
+        if let slash = name.firstIndex(of: "/") { name = String(name[..<slash]) }
+        if name.hasSuffix(".") { name.removeLast() }
+        guard name.contains("."), !name.contains(" "), name.count <= 253 else { return nil }
+        guard name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }),
+              !name.contains("..")
+        else { return nil }
+        return name
+    }
+
+    private static func normaliseDomains(_ raw: [String]) -> [String] {
+        var out: [String] = []
+        for item in raw {
+            guard let domain = normaliseDomain(item), !out.contains(domain) else { continue }
+            out.append(domain)
+            if out.count >= 50 { break }
+        }
+        return out
+    }
+
+    private static func normaliseAllowedSites(_ raw: [AllowedSite]) -> [AllowedSite] {
+        var out: [AllowedSite] = []
+        for item in raw {
+            guard let domain = normaliseDomain(item.domain), !out.contains(where: { $0.domain == domain }) else { continue }
+            out.append(AllowedSite(domain: domain, until: item.until))
+            if out.count >= 50 { break }
+        }
+        return out
+    }
+
+    /// Applies the settings a parent changed on the parent phone. The parent's
+    /// decision replaces the child's PIN gate: the PIN protects the phone from
+    /// the child, not from the parent.
+    func applyFamilySettings(_ settings: FamilySettings) async {
+        var changed = false
+
+        // Turning the adult filter on needs Screen Time access. If access is
+        // off, leave it for a later sync instead of raising an alert each time.
+        if settings.adultFilter != adultFilterOn, settings.adultFilter ? isAuthorized : true {
+            await setAdultFilter(settings.adultFilter)
+            changed = true
+        }
+        if settings.skinMask != skinFilterOn {
+            setSkinFilter(settings.skinMask)
+            changed = true
+        }
+        let sites = Self.normaliseDomains(settings.sites)
+        if sites != blockedDomains {
+            blockedDomains = sites
+            defaults.set(blockedDomains, forKey: Key.blockedDomains)
+            if adultFilterOn {
+                shields.applyAdultFilter(blocked: blockedDomains, allowed: activeAllowedDomains)
+            }
+            syncTunnelDomains()
+            changed = true
+        }
+        let allowed = Self.normaliseAllowedSites(settings.allow)
+        if allowed != allowedSites {
+            allowedSites = allowed
+            NetlockShared.setAllowedSites(allowed.map {
+                NetlockShared.AllowedSiteData(domain: $0.domain, until: $0.until)
+            })
+            if adultFilterOn {
+                shields.applyAdultFilter(blocked: blockedDomains, allowed: activeAllowedDomains)
+            }
+            if dnsInstalled {
+                let entries = tunnelAllowedSites
+                Task { try? await tunnel.updateAllowedSites(entries) }
+            }
+            changed = true
+        }
+        let quietStart = min(max(settings.quietStart, 0), 1439)
+        let quietEnd = min(max(settings.quietEnd, 0), 1439)
+        if settings.quietOn != bedtimeOn || quietStart != bedtimeStart || quietEnd != bedtimeEnd {
+            bedtimeOn = settings.quietOn
+            bedtimeStart = quietStart
+            bedtimeEnd = quietEnd
+            NetlockShared.setBedtimeOn(bedtimeOn)
+            NetlockShared.setBedtimeWindow(start: bedtimeStart, end: bedtimeEnd)
+            ScreenTimeLimits.apply()
+            changed = true
+        }
+        if settings.paused != restrictionsPaused {
+            if settings.paused {
+                pauseRestrictions(for: nil)
+            } else {
+                resumeRestrictions()
+            }
+            changed = true
+        }
+        if changed {
+            NetlockShared.log("parent", "Settings changed by a parent.")
+            sharedEvents = NetlockShared.events()
+        }
     }
 
     // MARK: - Helpers

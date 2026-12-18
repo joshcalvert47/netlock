@@ -41,6 +41,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         data class RemoveKeyword(val keyword: String) : After
         data class AdultFilter(val enabled: Boolean) : After
         data class SafeSearch(val enabled: Boolean) : After
+        data class SkinMask(val enabled: Boolean) : After
         data object AdminOff : After
         data object OpenAccessibility : After
         data class SetLimit(val packageName: String, val minutes: Int?) : After
@@ -90,6 +91,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val onboardingDone: Boolean = false,
         val adultFilter: Boolean = true,
         val safeSearch: Boolean = true,
+        val skinMask: Boolean = false,
+        val skinCertPrompt: Boolean = false,
         val allowOtherVPN: Boolean = false,
         val adminActive: Boolean = false,
         val appLockService: Boolean = false,
@@ -112,6 +115,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             onboardingDone = Prefs.onboardingDone,
             adultFilter = Prefs.adultFilter,
             safeSearch = Prefs.safeSearch,
+            skinMask = Prefs.skinMask,
             allowOtherVPN = Prefs.allowOtherVPN
         )
     )
@@ -120,11 +124,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The first PIN entry while a new PIN waits for its confirmation. */
     private var pendingPin: String? = null
 
+    /** Settings screen to open after the certificate steps are read. */
+    private var pendingCertIntent: android.content.Intent? = null
+
     init {
         viewModelScope.launch {
             FilterState.running.collect { running ->
                 _state.update { it.copy(running = running) }
-                if (running) runCanary()
+                if (running) {
+                    runCanary()
+                    if (Prefs.skinMask &&
+                        !com.joshc.netlock.skin.SkinCertificates.isCaInstalled(getApplication())
+                    ) {
+                        openSkinCertInstall()
+                    }
+                }
             }
         }
         viewModelScope.launch {
@@ -255,6 +269,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (enabled) "Safe search on" else "Safe search off"
         )
         _state.update { it.copy(safeSearch = enabled) }
+    }
+
+    fun setSkinMask(enabled: Boolean) {
+        if (!enabled && _state.value.pinSet) {
+            requirePin(After.SkinMask(false), text(R.string.pin_skin_off_title)) {
+                setSkinMaskNow(false)
+            }
+            return
+        }
+        setSkinMaskNow(enabled)
+    }
+
+    private fun setSkinMaskNow(enabled: Boolean) {
+        Prefs.skinMask = enabled
+        EventLog.log("skin", if (enabled) "Skin masking on" else "Skin masking off")
+        _state.update { it.copy(skinMask = enabled) }
+        if (Prefs.wanted && !Prefs.paused) {
+            com.joshc.netlock.vpn.FilterVpnService.restart(getApplication())
+        }
+    }
+
+    fun openSkinCertInstall() {
+        try {
+            val intent = com.joshc.netlock.skin.SkinCertificates.installIntent(getApplication())
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            pendingCertIntent = intent
+            _state.update { it.copy(skinCertPrompt = true) }
+        } catch (error: Throwable) {
+            _state.update { it.copy(message = error.message ?: "Could not open certificate install") }
+        }
+    }
+
+    fun confirmSkinCertInstall() {
+        val intent = pendingCertIntent
+        pendingCertIntent = null
+        _state.update { it.copy(skinCertPrompt = false) }
+        if (intent != null) {
+            try {
+                getApplication<Application>().startActivity(intent)
+            } catch (error: Throwable) {
+                _state.update { it.copy(message = error.message ?: "Could not open settings") }
+            }
+        }
+    }
+
+    fun dismissSkinCertInstall() {
+        pendingCertIntent = null
+        _state.update { it.copy(skinCertPrompt = false) }
     }
 
     // MARK: - Sites
@@ -794,6 +856,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             is After.AdultFilter -> setAdultFilterNow(after.enabled)
             is After.SafeSearch -> setSafeSearchNow(after.enabled)
+            is After.SkinMask -> setSkinMaskNow(after.enabled)
             is After.AdminOff -> adminOffNow()
             is After.OpenAccessibility -> openAppLockSetup()
             is After.SetLimit -> setAppLimitNow(after.packageName, after.minutes)
@@ -859,6 +922,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 onboardingDone = Prefs.onboardingDone,
                 adultFilter = Prefs.adultFilter,
                 safeSearch = Prefs.safeSearch,
+                skinMask = Prefs.skinMask,
                 allowOtherVPN = Prefs.allowOtherVPN,
                 weekly = Stats.recent(),
                 topHosts = Stats.topHosts(),

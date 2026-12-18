@@ -15,8 +15,11 @@ Safari content blocker. No account, no backend, no analytics.
 1. Open `IOS/Netlock.xcodeproj`, select the **Netlock** target → Signing & Capabilities,
    choose your team, and change the bundle identifier from `com.joshc.Netlock` to your own.
    Do the same for **NetlockSafari** (`com.joshc.Netlock.SafariBlocker`),
-   **NetlockVPN** (`com.joshc.Netlock.VPN`) and **NetlockActivity**
-   (`com.joshc.Netlock.Activity`), keeping every identifier prefixed by the app's.
+   **NetlockSkin** (`com.joshc.Netlock.SkinFilter`), **NetlockVPN** (`com.joshc.Netlock.VPN`),
+   **NetlockActivity** (`com.joshc.Netlock.Activity`) and **NetlockParent**
+   (`com.joshc.Netlock.Parent`), keeping every identifier prefixed by the app's.
+   NetlockParent is the parent phone app. It needs no capabilities, entitlements or
+   App Group.
 2. In the developer portal, enable these on the App IDs:
    - **Family Controls** (`com.apple.developer.family-controls`) — Netlock, NetlockVPN and
      NetlockActivity
@@ -24,8 +27,8 @@ Safari content blocker. No account, no backend, no analytics.
      (`com.apple.developer.family-controls.app-and-website-usage`) — Netlock; needed for the
      installed-app list, without it app detection falls back to URL schemes
       - **Network Extensions → Packet Tunnel** (`packet-tunnel-provider`) — Netlock and NetlockVPN
-   - **App Groups** — `group.com.joshc.Netlock` on all four (Netlock, NetlockVPN,
-     NetlockActivity and NetlockSafari). The shared event log, the lockdown marker, the
+   - **App Groups** — `group.com.joshc.Netlock` on all five (Netlock, NetlockVPN,
+     NetlockActivity, NetlockSafari and NetlockSkin). The shared event log, the lockdown marker, the
      essentials list and the keyword list live in that container; the Safari blocker reads
      the keyword list from it on every reload. Without it the extensions fall back to
      writing nowhere the app reads, and the Safari extension cannot read the keyword list.
@@ -36,7 +39,13 @@ Safari content blocker. No account, no backend, no analytics.
    useful there.
 
 If you change the bundle identifiers, update `SafariBlockerController.identifier` in
-`IOS/Netlock/Services/SafariBlockerController.swift` to match the extension.
+`IOS/Netlock/Services/SafariBlockerController.swift` and the two identifiers in
+`IOS/Netlock/Services/SystemSettings.swift` to match the extensions.
+
+**NetlockSkin** is a Safari web extension. It runs a content script on web pages that
+samples each visible image and covers images with a large skin-toned area with a solid
+block of the image's main non-skin colour. It reads the on/off switch from the App Group.
+The user turns it on under Safari → Extensions, like the content blocker.
 
 ### "unable to read input file ... .mobileprovision: No such file or directory"
 
@@ -227,6 +236,45 @@ The Safari rules are not in `blockerList.json`. `ContentBlockerRequestHandler` j
 bundled domain rules with `NetlockShared.keywordRules()` as text on each reload, so a word
 the parent adds is live after `SafariBlockerController.reload()`. The keyword rules are
 plain keyword patterns so they stay inside Safari's regex subset (no `{n,m}`, no `|`).
+
+## Parent app and family link
+
+**NetlockParent** is a separate iPhone app for the parent. It has no VPN, no
+Screen Time and no extensions. It talks to a small Cloudflare Worker (`worker/`)
+that keeps one family per parent phone and up to 10 children.
+
+Setup:
+
+1. The Worker is public and shared by every family at
+   `https://netlock.jcalv.workers.dev`. Both apps use this fixed address; it
+   cannot be changed. The deploy steps are in `worker/README.md`.
+2. On the child iPhone: Netlock → Settings → Family link → Link to a Parent.
+   Tap **Get Link Code**. The phone shows an 8-character code for 10 minutes.
+3. On the parent iPhone: Netlock Parent → **+** → type the code → **Add Child**.
+   Repeat for each child; every code adds to the same family.
+4. The child phone shows **Linked to <parent name>** and syncs every 20 seconds
+   while the app is open, and on each background refresh.
+
+What the parent app can see and change for each child:
+
+- State: filter on or off, paused, Screen Time access off, PIN set, blocked and
+  lookup counts today, leak check, app version, last seen.
+- Adult content filter, Safari skin filter, pause Screen Time restrictions.
+- Quiet hours (bedtime mode) with start and end times.
+- Blocked sites (up to 50) and allowed sites with an optional end time
+  (30 minutes, 1 hour, 1 day, 1 week or always). An allowed site wins over the
+  blocklist and the keyword list, in the filter VPN and in the adult filter.
+- Rename the child, or unlink it.
+
+Each family has its own parent token. A parent phone can only see and change
+its own children. A child phone can only read and write its own record with
+its own `childId` and `secret`.
+
+The child can unlink from the same Settings section (PIN-gated when a PIN is
+set). The filter keeps working with the last settings when the server is
+unreachable. The Worker stores link data, settings and the small status record
+only; it never stores browsing history. Push notifications and site requests
+are not part of this version.
 
 ## Parent PIN
 

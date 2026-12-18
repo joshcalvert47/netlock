@@ -29,7 +29,7 @@ struct NetlockWidgetProvider: TimelineProvider {
         WidgetEntry(
             date: .now,
             status: NetlockShared.widgetStatus,
-            blockedToday: NetlockShared.widgetBlockedToday,
+            blockedToday: NetlockShared.blockedToday,
             updatedAt: NetlockShared.widgetUpdatedAt
         )
     }

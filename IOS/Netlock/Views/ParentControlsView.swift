@@ -7,8 +7,7 @@ struct SettingsView: View {
     @State private var showSetup = false
     @State private var showChange = false
     @State private var showOnboarding = false
-    @State private var newDomain = ""
-    @State private var newKeyword = ""
+    @State private var showFamilyLink = false
     @State private var pinRequest: PINRequest?
     @State private var recoverySet = PINStore.shared.hasRecovery
     @State private var recoverySecret: String?
@@ -19,10 +18,7 @@ struct SettingsView: View {
             title: "Settings",
             subtitle: model.pinSet ? "Parent PIN set" : "Parent PIN not set"
         ) {
-            CardGroup(
-                title: "Parent PIN",
-                footer: "Required before protection can be turned off."
-            ) {
+            CardGroup(title: "Parent PIN") {
                 if model.pinSet {
                     StatusRow(
                         symbol: "person.badge.key",
@@ -83,10 +79,7 @@ struct SettingsView: View {
                 }
             }
 
-            CardGroup(
-                title: "Authenticator recovery",
-                footer: "Recovery uses a 6-digit code from your authenticator app. It clears a forgotten PIN. The secret is shown only once, so keep it somewhere safe."
-            ) {
+            CardGroup(title: "Authenticator recovery") {
                 if recoverySet {
                     Button {
                         recoverySecret = PINStore.shared.recoverySecret
@@ -140,9 +133,86 @@ struct SettingsView: View {
             }
 
             CardGroup(
-                title: "System settings",
-                footer: "Setup asks you to confirm the passcode is set. A passcode a parent set through iCloud Family Sharing counts. It is the only way to stop these settings being changed in the Settings app."
+                title: "Family link",
+                footer: "A linked parent phone can change filters and sites on this phone. The filter keeps working when this phone is offline."
             ) {
+                if model.family.linked {
+                    StatusRow(
+                        symbol: "person.2.fill",
+                        title: "Linked to a parent",
+                        value: model.family.parentName ?? "On",
+                        isOn: true
+                    )
+
+                    Divider()
+
+                    Button {
+                        showFamilyLink = true
+                    } label: {
+                        CardRow(
+                            symbol: "link",
+                            title: "Family link details",
+                            showsChevron: false
+                        )
+                    }
+                    .buttonStyle(PressableStyle())
+                    .tint(.primary)
+
+                    Divider()
+
+                    Button(role: .destructive) {
+                        let unlink = {
+                            Task { await model.family.unlink() }
+                        }
+                        guard model.pinSet else {
+                            unlink()
+                            return
+                        }
+                        pinRequest = PINRequest(
+                            title: "Enter your parent PIN to unlink this phone from the parent phone."
+                        ) {
+                            await model.family.unlink()
+                        }
+                    } label: {
+                        CardRow(
+                            symbol: "link.badge.plus",
+                            tint: Theme.red,
+                            title: "Unlink from Parent",
+                            valueTint: Theme.red,
+                            showsChevron: false
+                        )
+                    }
+                    .buttonStyle(PressableStyle())
+                    .tint(Theme.red)
+                } else if model.family.isConfigured {
+                    Button {
+                        showFamilyLink = true
+                    } label: {
+                        CardRow(
+                            symbol: "link",
+                            title: "Waiting for a parent",
+                            value: model.family.codeCountdown,
+                            showsChevron: false
+                        )
+                    }
+                    .buttonStyle(PressableStyle())
+                    .tint(.primary)
+                } else {
+                    Button {
+                        showFamilyLink = true
+                    } label: {
+                        CardRow(
+                            symbol: "link",
+                            title: "Link to a Parent",
+                            showsChevron: false
+                        )
+                    }
+                    .buttonStyle(PressableStyle())
+                    .tint(.primary)
+                }
+            }
+
+            CardGroup(title: "System settings") {
                 CardRow(
                     symbol: "key.fill",
                     title: "Screen Time passcode",
@@ -154,95 +224,6 @@ struct SettingsView: View {
                 Divider()
 
                 SettingsPathRow(target: .screenTime)
-            }
-
-            CardGroup(
-                title: "Extra blocked sites",
-                footer: "Up to 50 sites, on top of the built-in filter."
-            ) {
-                if model.blockedDomains.isEmpty {
-                    Text("Nothing added yet.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-
-                ForEach(model.blockedDomains, id: \.self) { domain in
-                    HStack(spacing: 12) {
-                        SymbolTile(symbol: "globe", tint: .secondary)
-                        Text(domain)
-                            .font(.subheadline)
-                        Spacer(minLength: 8)
-                        Button {
-                            remove(domain)
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.body)
-                                .foregroundStyle(.tertiary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Remove \(domain)")
-                    }
-                }
-
-                Divider()
-
-                HStack(spacing: 12) {
-                    SymbolTile(symbol: "plus", tint: .secondary)
-                    TextField("Add a site", text: $newDomain)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                        .submitLabel(.done)
-                        .onSubmit(addDomain)
-                    Button("Add", action: addDomain)
-                        .buttonStyle(.borderless)
-                        .fontWeight(.semibold)
-                        .disabled(newDomain.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-
-            CardGroup(
-                title: "Keyword filter",
-                footer: "On by default and cannot be turned off. A site with one of these words in its name is blocked. In Safari, a search for a word, or a web image with the word in its link, is blocked too. You can add up to 50 words of your own."
-            ) {
-                LabeledContent(
-                    "Built-in keywords",
-                    value: "\(NetlockShared.defaultKeywords.count), always on"
-                )
-                .font(.subheadline)
-
-                ForEach(model.userKeywords, id: \.self) { keyword in
-                    HStack(spacing: 12) {
-                        SymbolTile(symbol: "text.magnifyingglass", tint: .secondary)
-                        Text(keyword)
-                            .font(.subheadline)
-                        Spacer(minLength: 8)
-                        Button {
-                            removeKeyword(keyword)
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.body)
-                                .foregroundStyle(.tertiary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Remove \(keyword)")
-                    }
-                }
-
-                Divider()
-
-                HStack(spacing: 12) {
-                    SymbolTile(symbol: "plus", tint: .secondary)
-                    TextField("Add a word", text: $newKeyword)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.done)
-                        .onSubmit(addKeyword)
-                    Button("Add", action: addKeyword)
-                        .buttonStyle(.borderless)
-                        .fontWeight(.semibold)
-                        .disabled(newKeyword.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
             }
 
             CardGroup(title: "Setup") {
@@ -274,6 +255,9 @@ struct SettingsView: View {
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView()
         }
+        .sheet(isPresented: $showFamilyLink) {
+            FamilyLinkSheet()
+        }
         .sheet(item: Binding(
             get: { recoverySecret.map(RecoverySheet.init(secret:)) },
             set: { if $0 == nil { recoverySecret = nil } }
@@ -286,43 +270,6 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Actions
-
-    private func addDomain() {
-        guard !newDomain.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        model.addBlockedDomain(newDomain)
-        newDomain = ""
-    }
-
-    private func addKeyword() {
-        guard !newKeyword.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        model.addKeyword(newKeyword)
-        newKeyword = ""
-    }
-
-    private func removeKeyword(_ keyword: String) {
-        guard model.pinSet else {
-            model.removeKeyword(keyword)
-            return
-        }
-        pinRequest = PINRequest(
-            title: "Enter your parent PIN to remove a keyword."
-        ) {
-            model.removeKeyword(keyword)
-        }
-    }
-
-    private func remove(_ domain: String) {
-        guard model.pinSet else {
-            model.removeBlockedDomain(domain)
-            return
-        }
-        pinRequest = PINRequest(
-            title: "Enter your parent PIN to remove a blocked site."
-        ) {
-            model.removeBlockedDomain(domain)
-        }
-    }
 }
 
 private struct RecoverySheet: Identifiable {

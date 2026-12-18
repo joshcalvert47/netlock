@@ -51,6 +51,13 @@ final class FilterVPNController {
         }
     }
 
+    /// A site a parent allowed, with an optional end time. Passed to the
+    /// extension in the tunnel configuration.
+    struct AllowedSiteEntry: Equatable {
+        let domain: String
+        let until: Date?
+    }
+
     private var cached: NETunnelProviderManager?
 
     func snapshot() async -> Snapshot {
@@ -69,17 +76,22 @@ final class FilterVPNController {
     /// Installs (or updates) the tunnel and starts it. The parent adds sites
     /// while the tunnel is running, so those are handed to the extension here
     /// rather than through shared storage.
-    func enable(_ provider: DoHProvider, domains: [String], keywords: [String]) async throws {
+    func enable(
+        _ provider: DoHProvider,
+        domains: [String],
+        allowedSites: [AllowedSiteEntry] = [],
+        keywords: [String]
+    ) async throws {
         try ensureExtensionIsAvailable()
 
         do {
-            try await install(provider, domains: domains, keywords: keywords)
+            try await install(provider, domains: domains, allowedSites: allowedSites, keywords: keywords)
         } catch {
             // A configuration left behind by an earlier build can be refused as
             // invalid. Drop it and install a clean one before giving up.
             try? await removeConfiguration()
             do {
-                try await install(provider, domains: domains, keywords: keywords)
+                try await install(provider, domains: domains, allowedSites: allowedSites, keywords: keywords)
             } catch {
                 throw ControllerError.map(error)
             }
@@ -152,6 +164,29 @@ final class FilterVPNController {
         try await save(manager)
     }
 
+    /// Hands the allowed sites (with their end times) to the tunnel.
+    func updateAllowedSites(_ sites: [AllowedSiteEntry]) async throws {
+        guard let manager = try await load(),
+              let configuration = manager.protocolConfiguration as? NETunnelProviderProtocol
+        else { return }
+
+        var values = configuration.providerConfiguration ?? [:]
+        values["allowedSites"] = Self.encodeAllowedSites(sites)
+        configuration.providerConfiguration = values
+        manager.protocolConfiguration = configuration
+        try await save(manager)
+    }
+
+    private static func encodeAllowedSites(_ sites: [AllowedSiteEntry]) -> [[String: Any]] {
+        sites.map { site in
+            var entry: [String: Any] = ["domain": site.domain]
+            if let until = site.until {
+                entry["until"] = until.timeIntervalSince1970 * 1000
+            }
+            return entry
+        }
+    }
+
     /// Hands the keyword list the parent just changed to a running tunnel.
     func updateKeywords(_ keywords: [String]) async throws {
         guard let manager = try await load(),
@@ -168,7 +203,12 @@ final class FilterVPNController {
 
     // MARK: - Installing
 
-    private func install(_ provider: DoHProvider, domains: [String], keywords: [String]) async throws {
+    private func install(
+        _ provider: DoHProvider,
+        domains: [String],
+        allowedSites: [AllowedSiteEntry],
+        keywords: [String]
+    ) async throws {
         let manager = try await load() ?? NETunnelProviderManager()
 
         let configuration = NETunnelProviderProtocol()
@@ -179,6 +219,7 @@ final class FilterVPNController {
             "dohHost": provider.url.host ?? "family.cloudflare-dns.com",
             "fallbackDNS": provider.servers.first ?? "1.1.1.3",
             "domains": domains,
+            "allowedSites": Self.encodeAllowedSites(allowedSites),
             "keywords": keywords,
         ]
 

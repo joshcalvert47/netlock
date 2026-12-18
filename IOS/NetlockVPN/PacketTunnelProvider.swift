@@ -34,6 +34,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let dohHost = configuration["dohHost"] as? String ?? "family.cloudflare-dns.com"
         let fallback = configuration["fallbackDNS"] as? String ?? "1.1.1.3"
         let extraDomains = configuration["domains"] as? [String] ?? []
+        // Sites a parent allowed, each with an optional end time in milliseconds.
+        let allowedSites: [(domain: String, until: Date?)] =
+            (configuration["allowedSites"] as? [[String: Any]] ?? []).compactMap { entry in
+                guard let domain = entry["domain"] as? String else { return nil }
+                let until = (entry["until"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
+                return (domain: domain, until: until)
+            }
         // Built-in words plus the parent's words. Older configurations have no
         // keyword list, so the App Group copy is the fallback.
         let keywords = configuration["keywords"] as? [String] ?? NetlockShared.allKeywords
@@ -45,6 +52,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             bundle: .main,
             extra: extraDomains,
             allowed: [dohHost],
+            allowedSites: allowedSites,
             keywords: keywords
         )
         let upstream = DNSUpstream(endpoint: endpoint, fallbackAddress: fallback)

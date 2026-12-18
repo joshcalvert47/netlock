@@ -44,7 +44,8 @@ struct OnboardingView: View {
         var title: String {
             switch self {
             case .welcome: "Set up protection"
-            case .safari: "Turn on the Safari blocker"
+                    case .safari:
+            "Turn on both Safari extensions"
             case .screenTime: "Allow Screen Time access"
             case .adult: "Filter adult websites"
             case .dns: "Turn on the filter VPN"
@@ -207,7 +208,7 @@ struct OnboardingView: View {
     /// The first layer, in setup order, that is still off. Optional app locks are
     /// only suggested once everything else is on.
     private var firstIncompleteStep: Step? {
-        if model.safariEnabled != true { return .safari }
+        if model.safariEnabled != true || model.skinExtensionEnabled == false { return .safari }
         if !model.isAuthorized { return .screenTime }
         if !model.adultFilterOn { return .adult }
         if !(model.dnsInstalled && model.dnsEnabled) { return .dns }
@@ -471,18 +472,29 @@ struct OnboardingView: View {
                     value: model.safariEnabled == true ? "Enabled" : "Not enabled",
                     isOn: model.safariEnabled
                 )
-            }
-
-            if SystemSettings.canOpenSafariExtensions {
-                primaryButton("Open Safari Settings", systemImage: "arrow.up.forward.app") {
-                    SystemSettings.openSafariExtensions()
+                if model.safariEnabled == false, SystemSettings.canOpenSafariExtensions {
+                    secondaryButton("Turn On Content Blocker") {
+                        SystemSettings.openSafariExtensions(for: SafariBlockerController.identifier)
+                    }
+                }
+                Divider()
+                statusLine(
+                    "Skin filter",
+                    value: model.skinExtensionEnabled == true ? "Enabled" : "Not enabled",
+                    isOn: model.skinExtensionEnabled
+                )
+                if model.skinExtensionEnabled == false, SystemSettings.canOpenSafariExtensions {
+                    secondaryButton("Turn On Skin Filter") {
+                        SystemSettings.openSafariExtensions(for: SafariBlockerController.skinIdentifier)
+                    }
                 }
             }
+
             secondaryButton("Check again", systemImage: "arrow.clockwise") {
                 Task { await model.refresh() }
             }
 
-            note("Turn on Netlock under Safari → Extensions, then come back here.")
+            note("Turn on both Netlock extensions under Safari → Extensions. Set each one to Allow on All Websites, then come back here.")
         }
     }
 
@@ -647,7 +659,7 @@ struct OnboardingView: View {
                 .padding(.bottom, 4)
 
             card {
-                checkLine("Safari blocker", model.safariEnabled == true)
+                checkLine("Safari blocker", model.safariEnabled == true && model.skinExtensionEnabled != false)
                 Divider()
                 checkLine("Adult content filter", model.isAuthorized && model.adultFilterOn)
                 Divider()
@@ -703,7 +715,8 @@ struct OnboardingView: View {
     /// Says what is still missing instead of leaving a dead "Continue" button.
     private var blockedTitle: String {
         switch step {
-        case .safari: "Turn on the Safari blocker"
+                case .safari:
+            "Turn on both Safari extensions"
         case .screenTime: "Allow Screen Time access"
         case .adult: "Turn on adult filtering"
         case .dns: "Turn on the filter VPN"
@@ -721,7 +734,7 @@ struct OnboardingView: View {
         case .welcome:
             return true
         case .safari:
-            return model.safariEnabled == true
+            return model.safariEnabled == true && model.skinExtensionEnabled != false
         case .screenTime:
             return model.isAuthorized
         case .adult:
@@ -740,7 +753,7 @@ struct OnboardingView: View {
 
     /// What Finish checks — the same list the summary on the last screen shows.
     private var allTasksComplete: Bool {
-        model.safariEnabled == true
+        (model.safariEnabled == true && model.skinExtensionEnabled != false)
             && model.isAuthorized
             && model.adultFilterOn
             && model.dnsInstalled

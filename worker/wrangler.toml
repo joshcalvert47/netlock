@@ -1,0 +1,9 @@
+name = "netlock"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Both apps use the fixed address https://netlock.jcalv.workers.dev.
+
+[[kv_namespaces]]
+binding = "NETLOCK"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"

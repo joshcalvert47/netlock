@@ -65,6 +65,7 @@ struct ScreenScaffold<Content: View>: View {
     let title: String
     let subtitle: String
     var tint: Color = Theme.accent
+    var spacing: CGFloat = 20
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -72,7 +73,7 @@ struct ScreenScaffold<Content: View>: View {
             TopBar(symbol: symbol, title: title, subtitle: subtitle, tint: tint)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: spacing) {
                     content
                 }
                 .padding(.horizontal, 20)

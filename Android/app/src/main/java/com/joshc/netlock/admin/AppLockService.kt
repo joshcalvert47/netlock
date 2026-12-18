@@ -3,6 +3,8 @@ package com.joshc.netlock.admin
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import com.joshc.netlock.data.Prefs
 import com.joshc.netlock.MainActivity
 import com.joshc.netlock.data.EventLog
 
@@ -35,32 +37,41 @@ class AppLockService : AccessibilityService() {
         ) return
         val packageName = event.packageName?.toString() ?: return
 
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            packageName == SETTINGS && !AdminManager.isOwner
-        ) {
-            val screen = event.className?.toString() ?: ""
-            val adminTarget = AdminManager.isAdminActive && screen.contains("DeviceAdmin")
-            val accessTarget = AdminManager.isAppLockServiceOn() && screen.contains("Accessibility")
-            val usageTarget = AdminManager.isAppLockServiceOn() && screen.contains("UsageAccess")
-            if ((adminTarget || accessTarget || usageTarget) && !AdminManager.isSystemSettingsAllowed()) {
-                EventLog.log("admin", "System settings blocked: PIN required")
-                sendHomeAndOpenApp()
-                return
+        if (packageName == SETTINGS && !AdminManager.isSystemSettingsAllowed()) {
+            val label = settingsLabel(event)
+            if (label != null) {
+                val adminTarget = AdminManager.isAdminActive && isAdminPage(label)
+                val accessTarget = AdminManager.isAppLockServiceOn() &&
+                    label.contains("accessibility")
+                val usageTarget = AdminManager.isAppLockServiceOn() &&
+                    (label.contains("usageaccess") || label.contains("usage access"))
+                val vpnTarget = Prefs.wanted && isVpnPage(label)
+                if (adminTarget || accessTarget || usageTarget || vpnTarget) {
+                    if (blockedRecently()) return
+                    EventLog.log("admin", "System settings blocked: PIN required")
+                    sendHomeAndOpenApp()
+                    return
+                }
             }
         }
 
         // Uninstall protection without Device Owner: close the system screens
         // that show Netlock's uninstall or app info. The app label is in the
         // screen text, so other apps' pages stay reachable.
-        if (AdminManager.isUninstallBlocked() && !AdminManager.isSystemSettingsAllowed()) {
-            val screen = event.className?.toString() ?: ""
-            val text = event.text?.joinToString(" ") ?: ""
+        if ((AdminManager.isUninstallBlocked() || AdminManager.isAdminActive) &&
+            !AdminManager.isSystemSettingsAllowed()
+        ) {
+            val page = if (packageName == SETTINGS) settingsText() else event.text?.joinToString(" ") ?: ""
             val appInfo = packageName == SETTINGS &&
-                (screen.contains("InstalledAppDetails") || screen.contains("AppInfo"))
-            val installer = packageName.contains("packageinstaller")
-            if ((appInfo || installer) && text.contains("Netlock", ignoreCase = true)) {
-                EventLog.log("admin", "Uninstall blocked: PIN required")
-                sendHomeAndOpenApp()
+                (page.contains("force stop") || page.contains("app info") || page.contains("uninstall")) &&
+                page.contains("netlock", ignoreCase = true)
+            val installer = packageName.contains("packageinstaller") &&
+                page.contains("netlock", ignoreCase = true)
+            if (appInfo || installer) {
+                if (!blockedRecently()) {
+                    EventLog.log("admin", "Uninstall blocked: PIN required")
+                    sendHomeAndOpenApp()
+                }
                 return
             }
         }
@@ -91,6 +102,54 @@ class AppLockService : AccessibilityService() {
         } catch (error: Exception) {
             // The app is not launchable; going home is still enough to stop it.
         }
+    }
+
+    private var lastSettingBlockAt = 0L
+
+    private fun blockedRecently(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastSettingBlockAt < 1200L) return true
+        lastSettingBlockAt = now
+        return false
+    }
+
+    private fun isAdminPage(label: String): Boolean =
+        label.contains("deviceadmin") ||
+            label.contains("device admin") ||
+            label.contains("device administrator")
+
+    private fun isVpnPage(label: String): Boolean {
+        val title = label.trim()
+        return title == "vpn" || title.startsWith("vpn ") || title.startsWith("vpn apps") ||
+            title.contains(" vpn settings") || title.contains("vpn einstellungen")
+    }
+
+    /** First texts on the active Settings page, including the page title. */
+    private fun settingsText(): String {
+        val root = rootInActiveWindow ?: return ""
+        val out = ArrayList<String>()
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 30 || out.size >= 80) return
+            node.text?.toString()?.trim()?.let { if (it.isNotEmpty()) out.add(it) }
+            node.contentDescription?.toString()?.trim()?.let { if (it.isNotEmpty()) out.add(it) }
+            for (i in 0 until node.childCount) walk(node.getChild(i), depth + 1)
+        }
+        walk(root, 0)
+        return out.joinToString(" ")
+    }
+
+    /** Null when this event is not about a Settings page title. */
+    private fun settingsLabel(event: AccessibilityEvent): String? {
+        val parts = ArrayList<String>()
+        event.text?.forEach { parts.add(it.toString()) }
+        event.contentDescription?.let { parts.add(it.toString()) }
+        val eventText = parts.joinToString(" ").trim()
+        val page = settingsText()
+        // Settings uses SubSettings for most pages. The page title is the first
+        // text in the window; do not combine all row text, because a parent page
+        // that only shows a "Device admin" row must stay open.
+        val title = if (page.isNotEmpty()) page.take(120) else eventText.take(120)
+        return if (title.isEmpty()) null else title.lowercase()
     }
 
     override fun onInterrupt() = Unit

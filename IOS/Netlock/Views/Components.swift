@@ -173,6 +173,9 @@ struct StatusRow: View {
     /// Drives the colour of the value: green when the thing is working, red when
     /// it isn't, secondary when the row is just information.
     var isOn: Bool? = nil
+    /// A small button shown under the value, for a row that needs fixing.
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
 
     private var valueColor: Color {
         switch isOn {
@@ -189,13 +192,26 @@ struct StatusRow: View {
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Theme.ink)
             Spacer(minLength: 8)
-            Text(value)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(valueColor)
-                .contentTransition(.opacity)
-                .animation(.snappy, value: isOn)
+            VStack(alignment: .trailing, spacing: 6) {
+                Text(value)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(valueColor)
+                    .contentTransition(.opacity)
+                    .animation(.snappy, value: isOn)
+                if let actionTitle, let action {
+                    Button(action: action) {
+                        Text(actionTitle)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Theme.accent.opacity(0.14), in: Capsule())
+                    }
+                    .buttonStyle(PressableStyle())
+                }
+            }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: action == nil ? .combine : .contain)
     }
 }
 

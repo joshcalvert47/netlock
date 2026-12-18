@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Language
@@ -474,11 +475,12 @@ fun BlockersScreen(
     onDisableAppLock: () -> Unit,
     onAppsLock: (Boolean) -> Unit,
     onToggleApp: (String) -> Unit,
-    onUninstall: (Boolean) -> Unit,
     onAlwaysOn: (Boolean) -> Unit,
     onLockNow: () -> Unit,
     onAdultFilter: (Boolean) -> Unit,
     onSafeSearch: (Boolean) -> Unit,
+    onSkinMask: (Boolean) -> Unit,
+    onInstallSkinCert: () -> Unit,
     onOpenUsageAccess: () -> Unit,
     onSetAppLimit: (String, Int?) -> Unit,
     onSetScheduleEnabled: (Boolean) -> Unit,
@@ -490,15 +492,32 @@ fun BlockersScreen(
     var showLimits by remember { mutableStateOf(false) }
     var showScheduleApps by remember { mutableStateOf(false) }
     val canLock = state.owner || state.appLockService
+    val appLabels = remember(state.managedApps) {
+        state.managedApps.associate { it.packageName to it.label }
+    }
+    val limitedApps = remember(state.appLimits) {
+        state.appLimits.entries.sortedByDescending { it.value }
+    }
+    val controlsOn = listOf(
+        state.appsLocked,
+        state.appLimits.isNotEmpty(),
+        state.appScheduleOn
+    ).count { it }
+    val controlsLabel = if (controlsOn == 0) {
+        stringResource(R.string.blockers_controls_none)
+    } else {
+        stringResource(R.string.blockers_controls_on, controlsOn)
+    }
+    val subtitle = (if (state.running) {
+        stringResource(R.string.browser_sub_on)
+    } else {
+        stringResource(R.string.browser_sub_off)
+    }) + " · " + controlsLabel
 
     ScreenScaffold(
         symbol = Icons.Rounded.Lock,
         title = stringResource(R.string.tab_blockers),
-        subtitle = if (state.running) {
-            stringResource(R.string.browser_sub_on)
-        } else {
-            stringResource(R.string.browser_sub_off)
-        },
+        subtitle = subtitle,
         onReload = onRefresh,
         isBusy = false
     ) {
@@ -524,6 +543,24 @@ fun BlockersScreen(
                 ),
                 isOn = state.safeSearch,
                 onChange = onSafeSearch
+            )
+            Hairline()
+            CardToggle(
+                symbol = Icons.Rounded.Face,
+                title = stringResource(R.string.skin_mask_title),
+                subtitle = stringResource(
+                    if (state.skinMask) R.string.skin_mask_sub_on
+                    else R.string.skin_mask_sub_off
+                ),
+                isOn = state.skinMask,
+                onChange = onSkinMask
+            )
+            Hairline()
+            CardRow(
+                symbol = Icons.Rounded.Lock,
+                title = stringResource(R.string.skin_cert_install),
+                showsChevron = false,
+                onClick = onInstallSkinCert
             )
             Hairline()
             StatusRow(
@@ -704,7 +741,39 @@ fun BlockersScreen(
                     null
                 }
             )
-            Hairline()
+            if (limitedApps.isNotEmpty()) {
+                Hairline()
+                limitedApps.take(3).forEachIndexed { index, entry ->
+                    if (index > 0) Hairline()
+                    StatusRow(
+                        symbol = Icons.Rounded.Timer,
+                        title = appLabels[entry.key] ?: entry.key,
+                        value = stringResource(
+                            R.string.limits_rule_after,
+                            durationLabel(entry.value)
+                        ),
+                        isOn = true
+                    )
+                }
+                if (limitedApps.size > 3) {
+                    Hairline()
+                    CardRow(
+                        symbol = Icons.Rounded.Timer,
+                        title = stringResource(R.string.limits_more, limitedApps.size - 3),
+                        onClick = if (state.usageAccess) {
+                            { showLimits = true }
+                        } else {
+                            null
+                        }
+                    )
+                }
+            }
+        }
+
+        CardGroup(
+            title = stringResource(R.string.schedule_section_title),
+            footer = stringResource(R.string.schedule_footer)
+        ) {
             CardToggle(
                 symbol = Icons.Rounded.CalendarMonth,
                 title = stringResource(R.string.schedule_toggle),
@@ -739,28 +808,21 @@ fun BlockersScreen(
             )
         }
 
-        CardGroup(
-            title = stringResource(R.string.section_this_app),
-            footer = stringResource(R.string.this_app_footer)
-        ) {
-            CardToggle(
-                symbol = Icons.Rounded.Delete,
-                title = stringResource(R.string.managed_uninstall),
-                subtitle = if (state.owner) null else stringResource(R.string.managed_uninstall_sub),
-                isOn = state.uninstallBlocked,
-                onChange = onUninstall,
-                isEnabled = state.owner || state.adminActive
-            )
-            Hairline()
-            CardToggle(
-                symbol = Icons.Rounded.Lock,
-                title = stringResource(R.string.managed_always_on),
-                isOn = state.alwaysOn,
-                onChange = onAlwaysOn,
-                isEnabled = state.owner
-            )
-            if (state.owner || state.adminActive) {
-                Hairline()
+        if (state.owner || state.adminActive) {
+            CardGroup(
+                title = stringResource(R.string.section_this_app),
+                footer = stringResource(R.string.this_app_footer)
+            ) {
+                if (state.owner) {
+                    CardToggle(
+                        symbol = Icons.Rounded.Lock,
+                        title = stringResource(R.string.managed_always_on),
+                        isOn = state.alwaysOn,
+                        onChange = onAlwaysOn,
+                        isEnabled = true
+                    )
+                    Hairline()
+                }
                 CardRow(
                     symbol = Icons.Rounded.Lock,
                     title = stringResource(R.string.managed_lock_now),
@@ -793,6 +855,17 @@ fun BlockersScreen(
             onSetApps = onSetScheduleApps,
             onDismiss = { showScheduleApps = false }
         )
+    }
+}
+
+@Composable
+private fun durationLabel(minutes: Int): String {
+    val hours = minutes / 60
+    val rest = minutes % 60
+    return when {
+        hours == 0 -> stringResource(R.string.duration_minutes, rest)
+        rest == 0 -> stringResource(R.string.duration_hours, hours)
+        else -> stringResource(R.string.duration_hours_minutes, hours, rest)
     }
 }
 
