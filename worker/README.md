@@ -18,7 +18,7 @@ It never stores browsing history.
    deploy again.
 6. Open the Worker → **Settings → Runtime** and set the compatibility date to
    `2026-12-01` (or a later date).
-Both apps use the fixed address `https://netlockapi.funbyte.net`. You do
+Both apps use the fixed address `https://netlock.jcalv.workers.dev`. You do
 not need to paste it anywhere. You do not need `wrangler.toml` for this
 method.
 
@@ -53,7 +53,7 @@ method.
    ```
 
    Wrangler prints the public address. Both apps use the fixed address
-   `https://netlockapi.funbyte.net` and it cannot be changed.
+   `https://netlock.jcalv.workers.dev` and it cannot be changed.
 
 5. Check the API without a phone (uses an in-memory KV store):
 

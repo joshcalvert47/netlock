@@ -2,11 +2,6 @@ name = "netlock"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
-routes = [
-  { pattern = "netlockapi.funbyte.net", custom_domain = true },
-]
-
-# Both apps use the fixed address https://netlockapi.funbyte.net.
 
 [[kv_namespaces]]
 binding = "NETLOCK"

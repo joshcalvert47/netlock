@@ -248,7 +248,7 @@ shield-and-lock icon with a parent head badge in the corner.
 Setup:
 
 1. The Worker is public and shared by every family at
-   `https://netlockapi.funbyte.net`. Both apps use this fixed address; it
+   `https://netlock.jcalv.workers.dev`. Both apps use this fixed address; it
    cannot be changed. The deploy steps are in `worker/README.md`.
 2. On the child iPhone: Netlock → Settings → Family link → Link to a Parent.
    Tap **Get Link Code**. The phone shows an 8-character code for 10 minutes.

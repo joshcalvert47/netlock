@@ -36,13 +36,6 @@ struct ParentSettingsView: View {
                         value: "Connected",
                         isOn: true
                     )
-
-                    Divider()
-
-                    Text("netlockapi.funbyte.net")
-                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Theme.body)
-                        .textSelection(.enabled)
                 }
 
                 if model.isPaired {
