@@ -321,6 +321,14 @@
     <string name="admin_explanation">Netlock uses Device Admin to lock the screen and to ask for your parent PIN before uninstall.</string>
     <string name="app_lock_service_title">App lock service</string>
     <string name="app_lock_service_off_body">Blocks the apps you choose without Device Owner. Turn it on in Accessibility settings. Netlock does not read screen content.</string>
+    <string name="app_lock_service_lost_body">Android turns this service off when the app updates. Turn it on again so chosen apps stay blocked.</string>
+    <string name="app_lock_lost_title">App lock service is off</string>
+    <string name="app_lock_lost_message">Android turns off the App lock service when Netlock updates. Turn it on again to keep blocking apps.</string>
+    <string name="app_lock_lost_turn_on">Turn it on</string>
+    <string name="app_lock_lost_later">Later</string>
+    <string name="app_lock_channel">App lock</string>
+    <string name="app_lock_notify_title">App lock service is off</string>
+    <string name="app_lock_notify_text">Android turns it off when Netlock updates. Tap to turn it on again.</string>
     <string name="app_lock_service_turn_on">Turn on App lock service</string>
     <string name="app_lock_service_label">Netlock app lock</string>
     <string name="app_lock_service_desc">Blocks the apps a parent chose in Netlock. Netlock does not read screen content.</string>
@@ -418,12 +426,30 @@
     <string name="onb_perms_sub">A few switches sit in Android settings. Netlock opens each screen for you.</string>
     <string name="onb_encourage_perms">Two minutes here and every layer can do its job.</string>
     <string name="onb_perms_note">Filter VPN: checks every lookup. App lock service: blocks chosen apps and limits. Usage access: measures app time for limits. Device Admin: protects Netlock from uninstall.</string>
-    <string name="skin_mask_title">Skin masking</string>
-    <string name="skin_mask_sub_on">Covers skin in images with grey</string>
-    <string name="skin_mask_sub_off">Off: images are not changed</string>
-    <string name="skin_cert_install">Install skin mask certificate</string>
-    <string name="skin_cert_note">Needed once so the filter can read secure images. Videos stay unchanged.</string>
-    <string name="skin_cert_steps">Certificate saved to Downloads as Netlock-skin-ca.crt. In Settings open Encryption &amp; credentials > Install a certificate > CA certificate > CA certificate, then choose that file. Set a screen lock first if Android asks for one.</string>
-    <string name="pin_skin_off_title">Enter your parent PIN to turn off skin masking.</string>
-    <string name="skin_cert_open_settings">Open Android settings</string>
+
+    <!-- Family link -->
+    <string name="family_title">Family link</string>
+    <string name="family_footer">A parent phone can change the filter, sites, app locks and limits. It cannot see browsing history.</string>
+    <string name="family_open">Link to a Parent</string>
+    <string name="family_open_linked">Linked to %1$s</string>
+    <string name="family_sheet_title">Link to a Parent</string>
+    <string name="family_not_linked">Not linked</string>
+    <string name="family_setup_title">Link this phone to a parent phone</string>
+    <string name="family_setup_body">Tap the button to get an 8-character code. Type that code on the parent phone in Netlock Parent.</string>
+    <string name="family_get_code">Get Link Code</string>
+    <string name="family_getting_code">Getting a code…</string>
+    <string name="family_code_title">Enter this code on the parent phone</string>
+    <string name="family_waiting">Waiting for a parent to enter the code…</string>
+    <string name="family_expires_in">Code expires in %1$s</string>
+    <string name="family_expired">Code expired</string>
+    <string name="family_cancel">Cancel</string>
+    <string name="family_linked_to">Linked to %1$s</string>
+    <string name="family_linked_default">a parent phone</string>
+    <string name="family_last_sync">Last sync %1$s</string>
+    <string name="family_waiting_sync">Waiting for the first sync</string>
+    <string name="family_sync_now">Sync Now</string>
+    <string name="family_syncing">Syncing…</string>
+    <string name="family_unlink">Unlink from parent</string>
+    <string name="family_note">The parent phone can change the adult filter, blocked and allowed sites, quiet hours, the daily limit and app locks. Changes apply on this phone automatically. It cannot see browsing history. The filter keeps working when the phone is offline.</string>
+    <string name="pin_family_unlink_title">Enter your parent PIN to unlink this phone.</string>
 </resources>

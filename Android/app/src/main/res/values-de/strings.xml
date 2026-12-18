@@ -321,6 +321,14 @@
     <string name="admin_explanation">Netlock nutzt Device Admin, um den Bildschirm zu sperren und vor dem Deinstallieren nach der Eltern-PIN zu fragen.</string>
     <string name="app_lock_service_title">App-Sperrdienst</string>
     <string name="app_lock_service_off_body">Sperrt die von dir gewählten Apps ohne Device Owner. Aktiviere den Dienst in den Bedienungshilfen. Netlock liest keine Bildschirminhalte.</string>
+    <string name="app_lock_service_lost_body">Android schaltet diesen Dienst bei einem App-Update aus. Aktiviere ihn wieder, damit gewählte Apps gesperrt bleiben.</string>
+    <string name="app_lock_lost_title">App-Sperrdienst ist aus</string>
+    <string name="app_lock_lost_message">Android schaltet den App-Sperrdienst bei einem Netlock-Update aus. Aktiviere ihn wieder, damit Apps gesperrt bleiben.</string>
+    <string name="app_lock_lost_turn_on">Wieder aktivieren</string>
+    <string name="app_lock_lost_later">Später</string>
+    <string name="app_lock_channel">App-Sperre</string>
+    <string name="app_lock_notify_title">App-Sperrdienst ist aus</string>
+    <string name="app_lock_notify_text">Android schaltet ihn bei einem Netlock-Update aus. Tippe, um ihn wieder zu aktivieren.</string>
     <string name="app_lock_service_turn_on">App-Sperrdienst aktivieren</string>
     <string name="app_lock_service_label">Netlock App-Sperre</string>
     <string name="app_lock_service_desc">Sperrt die Apps, die ein Elternteil in Netlock gewählt hat. Netlock liest keine Bildschirminhalte.</string>
@@ -418,12 +426,4 @@
     <string name="onb_perms_sub">Einige Schalter liegen in den Android-Einstellungen. Netlock öffnet dir jeden Bildschirm.</string>
     <string name="onb_encourage_perms">Zwei Minuten hier und jede Ebene kann ihre Aufgabe tun.</string>
     <string name="onb_perms_note">Filter-VPN: prüft jede Anfrage. App-Sperrdienst: sperrt gewählte Apps und Limits. Nutzungszugriff: misst die App-Zeit für Limits. Device Admin: schützt Netlock vor dem Deinstallieren.</string>
-    <string name="skin_mask_title">Hautmaskierung</string>
-    <string name="skin_mask_sub_on">Bedeckt Haut in Bildern mit Grau</string>
-    <string name="skin_mask_sub_off">Aus: Bilder werden nicht verändert</string>
-    <string name="skin_cert_install">Zertifikat für die Hautmaskierung installieren</string>
-    <string name="skin_cert_note">Einmal nötig, damit der Filter sichere Bilder lesen kann. Videos bleiben unverändert.</string>
-    <string name="skin_cert_steps">Das Zertifikat wurde unter Downloads als Netlock-skin-ca.crt gespeichert. Öffne in den Einstellungen Verschlüsselung &amp; Anmeldedaten > Zertifikat installieren > CA-Zertifikat > CA-Zertifikat und wähle die Datei. Richte zuerst eine Displaysperre ein, falls Android danach fragt.</string>
-    <string name="pin_skin_off_title">Gib deine Eltern-PIN ein, um die Hautmaskierung auszuschalten.</string>
-    <string name="skin_cert_open_settings">Android-Einstellungen öffnen</string>
 </resources>

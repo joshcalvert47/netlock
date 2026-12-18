@@ -20,11 +20,16 @@ object Prefs {
     const val KEY_ALLOW_OTHER_VPN = "allowOtherVPN"
     const val KEY_SAFE_SEARCH = "safeSearch"
     const val KEY_SKIN_MASK = "skinMaskOn"
+    const val KEY_APP_LOCK_WANTED = "appLockServiceWanted"
 
     private lateinit var prefs: SharedPreferences
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+        // Android cannot mask images without breaking HTTPS, so clear old values.
+        if (prefs.getBoolean(KEY_SKIN_MASK, false)) {
+            prefs.edit().putBoolean(KEY_SKIN_MASK, false).apply()
+        }
     }
 
     var wanted: Boolean
@@ -64,10 +69,15 @@ object Prefs {
         get() = prefs.getBoolean(KEY_SAFE_SEARCH, true)
         set(value) = prefs.edit().putBoolean(KEY_SAFE_SEARCH, value).apply()
 
-    /** True when images are routed through the local skin mask proxy. */
+    /** Skin masking is not supported on Android. Kept false for compatibility. */
     var skinMask: Boolean
-        get() = prefs.getBoolean(KEY_SKIN_MASK, false)
-        set(value) = prefs.edit().putBoolean(KEY_SKIN_MASK, value).apply()
+        get() = false
+        set(value) = prefs.edit().putBoolean(KEY_SKIN_MASK, false).apply()
+
+    /** True while the user wants the App lock service on. Survives updates. */
+    var appLockServiceWanted: Boolean
+        get() = prefs.getBoolean(KEY_APP_LOCK_WANTED, false)
+        set(value) = prefs.edit().putBoolean(KEY_APP_LOCK_WANTED, value).apply()
 
     /** True once the setup wizard has been finished, so it opens only once. */
     var onboardingDone: Boolean

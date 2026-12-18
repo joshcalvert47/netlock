@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Netlock"
 include(":app")
+include(":parent")

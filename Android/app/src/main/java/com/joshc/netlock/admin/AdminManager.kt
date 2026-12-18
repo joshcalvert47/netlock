@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.os.UserManager
 import android.provider.Settings
 import com.joshc.netlock.data.AppRules
 import org.json.JSONArray
@@ -25,6 +26,9 @@ object AdminManager {
     private const val KEY_APPS_LOCKED = "adminAppsLocked"
     private const val KEY_UNINSTALL = "adminUninstallBlocked"
     private const val KEY_ALWAYS_ON = "adminAlwaysOn"
+    private const val KEY_PARENT_APPS = "adminParentBlockedApps"
+    private const val KEY_PARENT_PAUSED = "adminParentPaused"
+    private const val KEY_INSTALLS = "adminInstallsBlocked"
 
     private var context: Context? = null
     private var prefs: SharedPreferences? = null
@@ -80,16 +84,40 @@ object AdminManager {
         return enabled.split(':').any { ComponentName.unflattenFromString(it.trim()) == component }
     }
 
+    /** True when the accessibility service is enabled and bound by Android. */
+    fun isAppLockServiceWorking(): Boolean =
+        isAppLockServiceOn() && AppLockService.connected.value
+
     /** True when apps can be locked: as Device Owner, or through the service. */
-    fun canLockApps(): Boolean = isOwner || isAppLockServiceOn()
+    fun canLockApps(): Boolean = isOwner || isAppLockServiceWorking()
 
     /** True when the service should send the phone home for this app. */
     fun shouldBlock(packageName: String): Boolean {
         val app = context ?: return false
         if (packageName == app.packageName) return false
+        // Apps blocked by the parent phone stay blocked until the parent lifts them.
+        if (!parentRestrictionsPaused() && packageName in parentBlockedApps()) return true
         // Device Owner suspends the picked apps instead of bouncing them.
         if (!isOwner && appsLocked() && packageName in selectedApps()) return true
         return AppRules.blocked(app, packageName)
+    }
+
+    /** Package names the parent phone chose to block. */
+    fun parentBlockedApps(): List<String> = readList(KEY_PARENT_APPS)
+
+    /** Replaces the parent's blocked apps and applies the change. */
+    fun setParentBlockedApps(packages: List<String>) {
+        save(KEY_PARENT_APPS, JSONArray(packages.distinct()).toString())
+        syncLock()
+    }
+
+    /** True while the parent phone paused its restrictions. */
+    fun parentRestrictionsPaused(): Boolean =
+        prefs?.getBoolean(KEY_PARENT_PAUSED, false) ?: false
+
+    fun setParentRestrictionsPaused(paused: Boolean) {
+        prefs?.edit()?.putBoolean(KEY_PARENT_PAUSED, paused)?.apply()
+        syncLock()
     }
 
     /** Turns off Device Admin. The app asks for the PIN before it calls this. */
@@ -157,7 +185,9 @@ object AdminManager {
      * any app that is no longer meant to be locked.
      */
     private fun syncLock() {
-        val active = if (appsLocked()) selectedApps() else emptyList()
+        val local = if (appsLocked()) selectedApps() else emptyList()
+        val parent = if (!parentRestrictionsPaused()) parentBlockedApps() else emptyList()
+        val active = (local + parent).distinct()
         val previous = lockedApps()
         val added = active.filter { it !in previous }
         val removed = previous.filter { it !in active }
@@ -221,6 +251,30 @@ object AdminManager {
         if (!wanted) return false
         return isOwner || isAdminActive
     }
+
+    /**
+     * Stops new app installs. Only Device Owner can do this. On a normal phone
+     * the switch stays stored, and the UI says why it has no effect.
+     */
+    fun setInstallsBlocked(blocked: Boolean) {
+        val deviceManager = manager()
+        val component = admin()
+        val app = context
+        if (isOwner && deviceManager != null && component != null && app != null) {
+            try {
+                if (blocked) {
+                    deviceManager.addUserRestriction(component, UserManager.DISALLOW_INSTALL_APPS)
+                } else {
+                    deviceManager.clearUserRestriction(component, UserManager.DISALLOW_INSTALL_APPS)
+                }
+            } catch (error: Exception) {
+                // Not supported by this phone; the stored flag stays as asked.
+            }
+        }
+        prefs?.edit()?.putBoolean(KEY_INSTALLS, blocked)?.apply()
+    }
+
+    fun isInstallsBlocked(): Boolean = prefs?.getBoolean(KEY_INSTALLS, false) ?: false
 
     /**
      * Makes Netlock the always-on VPN. Lockdown is left off on purpose: the

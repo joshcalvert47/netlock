@@ -2,6 +2,7 @@ package com.joshc.netlock.vpn
 
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import com.joshc.netlock.data.Allowlist
 import com.joshc.netlock.data.Keywords
 import com.joshc.netlock.data.Sites
 import com.joshc.netlock.dns.Dns
@@ -117,7 +118,8 @@ class DnsProxy(
             return
         }
 
-        val blocked = filter.blocks(question.name, Sites.current(), Keywords.current(), adultFilter())
+        val allowed = Allowlist.active()
+        val blocked = filter.blocks(question.name, Sites.current(), Keywords.current(), adultFilter(), allowed)
         FilterState.countQuery(blocked, question.name)
         if (blocked) {
             deliver(Dns.reply(request, question, Dns.RCODE_NXDOMAIN), client, output)
@@ -151,7 +153,7 @@ class DnsProxy(
             // host through a CNAME. Refuse it instead of leaking the address.
             val hidden = response?.let { body ->
                 Dns.hasBlockedCname(body) {
-                    name -> filter.blocks(name, Sites.current(), Keywords.current(), adultFilter())
+                    name -> filter.blocks(name, Sites.current(), Keywords.current(), adultFilter(), Allowlist.active())
                 }
             } ?: false
 

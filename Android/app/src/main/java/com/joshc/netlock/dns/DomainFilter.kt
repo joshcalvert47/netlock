@@ -25,7 +25,8 @@ class DomainFilter internal constructor(
         host: String,
         extra: List<String>,
         keywords: List<String> = emptyList(),
-        adult: Boolean = true
+        adult: Boolean = true,
+        allowedExtra: List<String> = emptyList()
     ): Boolean {
         var name = host.lowercase().removeSuffix(".")
         if (name.isEmpty()) return false
@@ -34,16 +35,31 @@ class DomainFilter internal constructor(
         // app store install hosts stay reachable even if a keyword matches
         // part of their name.
         if (isAllowed(name)) return false
+        if (isAllowedExtra(name, allowedExtra)) return false
         if (Keywords.blocked(name, keywords)) return true
 
         while (true) {
             // An allowed name wins over a blocked parent: the tunnel's own
             // resolver shares a domain with a public DoH endpoint on the list.
             if (isAllowed(name)) return false
+            if (isAllowedExtra(name, allowedExtra)) return false
             if (bypass.contains(name)) return true
             if (extra.contains(name)) return true
             if (adult && base.contains(name)) return true
 
+            val dot = name.indexOf('.')
+            if (dot < 0) return false
+            name = name.substring(dot + 1)
+            if (name.isEmpty()) return false
+        }
+    }
+
+    /** True when the name or any parent domain is on the parent's allow list. */
+    private fun isAllowedExtra(host: String, allowedExtra: List<String>): Boolean {
+        if (allowedExtra.isEmpty()) return false
+        var name = host
+        while (true) {
+            if (allowedExtra.contains(name)) return true
             val dot = name.indexOf('.')
             if (dot < 0) return false
             name = name.substring(dot + 1)

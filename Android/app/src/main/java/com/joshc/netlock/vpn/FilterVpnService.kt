@@ -10,7 +10,6 @@ import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.ProxyInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -75,7 +74,6 @@ class FilterVpnService : VpnService() {
 
     private var tun: ParcelFileDescriptor? = null
     private var proxy: DnsProxy? = null
-    private var skinProxy: SkinMaskProxy? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -118,18 +116,6 @@ class FilterVpnService : VpnService() {
         if (tun != null) return
         startForegroundNow()
 
-        val maskProxy = if (Prefs.skinMask && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                SkinMaskProxy(applicationContext) { socket -> protect(socket) }.also { it.start() }
-            } catch (error: Exception) {
-                EventLog.log("skin", "Skin mask proxy could not start")
-                null
-            }
-        } else {
-            null
-        }
-        skinProxy = maskProxy
-
         val descriptor = try {
             val builder = Builder()
                 .setSession("Netlock")
@@ -138,15 +124,8 @@ class FilterVpnService : VpnService() {
                 .addDnsServer(SERVER)
                 .addAddress(CLIENT6, 128)
                 .addDnsServer(SERVER6)
-            if (maskProxy != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                // Browser traffic uses the local proxy so images can be masked.
-                builder.addRoute("0.0.0.0", 0)
-                builder.addRoute("::", 0)
-                builder.setHttpProxy(ProxyInfo.buildDirectProxy("127.0.0.1", maskProxy.port))
-            } else {
-                builder.addRoute(SERVER, 32)
-                builder.addRoute(SERVER6, 128)
-            }
+            builder.addRoute(SERVER, 32)
+            builder.addRoute(SERVER6, 128)
             builder.establish()
         } catch (error: Exception) {
             null
@@ -166,8 +145,6 @@ class FilterVpnService : VpnService() {
                 EventLog.log("filter", "Could not start: consent refused or another VPN holds the slot")
                 Prefs.wanted = false
             }
-            maskProxy?.shutdown()
-            skinProxy = null
             stopFilter()
             stopSelf()
             return
@@ -245,8 +222,6 @@ class FilterVpnService : VpnService() {
     private fun stopFilter() {
         proxy?.shutdown()
         proxy = null
-        skinProxy?.shutdown()
-        skinProxy = null
         tun?.close()
         tun = null
         FilterState.reset()

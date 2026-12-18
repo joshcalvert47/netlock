@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
@@ -61,6 +62,7 @@ import com.joshc.netlock.R
 import com.joshc.netlock.canary.Canary
 import com.joshc.netlock.data.AppRules
 import com.joshc.netlock.data.Keywords
+import com.joshc.netlock.data.Prefs
 import com.joshc.netlock.data.Schedule
 import com.joshc.netlock.data.Stats
 import com.joshc.netlock.vm.MainViewModel
@@ -479,8 +481,6 @@ fun BlockersScreen(
     onLockNow: () -> Unit,
     onAdultFilter: (Boolean) -> Unit,
     onSafeSearch: (Boolean) -> Unit,
-    onSkinMask: (Boolean) -> Unit,
-    onInstallSkinCert: () -> Unit,
     onOpenUsageAccess: () -> Unit,
     onSetAppLimit: (String, Int?) -> Unit,
     onSetScheduleEnabled: (Boolean) -> Unit,
@@ -543,24 +543,6 @@ fun BlockersScreen(
                 ),
                 isOn = state.safeSearch,
                 onChange = onSafeSearch
-            )
-            Hairline()
-            CardToggle(
-                symbol = Icons.Rounded.Face,
-                title = stringResource(R.string.skin_mask_title),
-                subtitle = stringResource(
-                    if (state.skinMask) R.string.skin_mask_sub_on
-                    else R.string.skin_mask_sub_off
-                ),
-                isOn = state.skinMask,
-                onChange = onSkinMask
-            )
-            Hairline()
-            CardRow(
-                symbol = Icons.Rounded.Lock,
-                title = stringResource(R.string.skin_cert_install),
-                showsChevron = false,
-                onClick = onInstallSkinCert
             )
             Hairline()
             StatusRow(
@@ -639,7 +621,10 @@ fun BlockersScreen(
                     NoticeCard(
                         symbol = Icons.Rounded.Lock,
                         title = stringResource(R.string.app_lock_service_title),
-                        message = stringResource(R.string.app_lock_service_off_body)
+                        message = stringResource(
+                            if (Prefs.appLockServiceWanted && !state.owner) R.string.app_lock_service_lost_body
+                            else R.string.app_lock_service_off_body
+                        )
                     )
                     Hairline()
                     CardRow(
@@ -1527,6 +1512,7 @@ fun SettingsScreen(
     onRemoveSite: (String) -> Unit,
     onAddKeyword: (String) -> Unit,
     onRemoveKeyword: (String) -> Unit,
+    onOpenFamilyLink: () -> Unit,
     onRunSetup: () -> Unit
 ) {
     val p = palette
@@ -1576,6 +1562,30 @@ fun SettingsScreen(
                     onClick = onSetPin
                 )
             }
+        }
+
+        val family = state.family
+        CardGroup(
+            title = stringResource(R.string.family_title),
+            footer = stringResource(R.string.family_footer)
+        ) {
+            StatusRow(
+                symbol = Icons.Rounded.People,
+                title = stringResource(R.string.family_title),
+                value = if (family.linked) stringResource(R.string.status_on)
+                else stringResource(R.string.family_not_linked),
+                isOn = family.linked
+            )
+            Hairline()
+            CardRow(
+                symbol = Icons.Rounded.People,
+                title = if (family.linked) stringResource(
+                    R.string.family_open_linked,
+                    family.parentName ?: stringResource(R.string.family_linked_default)
+                ) else stringResource(R.string.family_open),
+                showsChevron = true,
+                onClick = onOpenFamilyLink
+            )
         }
 
         CardGroup(

@@ -34,6 +34,18 @@ object Sites {
         save(_flow.value.filterNot { it == domain })
     }
 
+    /** Replaces the whole list, as sent by the parent phone. */
+    fun replace(raw: List<String>) {
+        val out = ArrayList<String>()
+        for (item in raw) {
+            val domain = normalize(item) ?: continue
+            if (out.contains(domain)) continue
+            out.add(domain)
+            if (out.size >= MAX) break
+        }
+        save(out)
+    }
+
     private fun save(list: List<String>) {
         settings.edit().putString(KEY, list.joinToString("\n")).apply()
         _flow.value = list

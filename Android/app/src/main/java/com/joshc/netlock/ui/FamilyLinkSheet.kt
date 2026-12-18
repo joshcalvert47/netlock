@@ -1,0 +1,232 @@
+package com.joshc.netlock.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.joshc.netlock.R
+import com.joshc.netlock.family.FamilyLink
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.delay
+
+/** The sheet a parent uses on the child phone to link it to their own phone. */
+@Composable
+fun FamilyLinkSheet(
+    family: FamilyLink.State,
+    onDismiss: () -> Unit,
+    onGetCode: () -> Unit,
+    onCancelPairing: () -> Unit,
+    onSyncNow: () -> Unit,
+    onUnlink: () -> Unit
+) {
+    val p = palette
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(family.codeExpiresAt) {
+        while (family.linkCode != null) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(p.background.copy(alpha = 0.72f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .padding(16.dp)
+                    .heightIn(max = 720.dp)
+                    .background(p.card, RoundedCornerShape(22.dp))
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SymbolTile(Icons.Rounded.People, p.accent)
+                        Text(
+                            stringResource(R.string.family_sheet_title),
+                            color = p.ink,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.close), color = p.accent, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                when {
+                    family.linked -> LinkedCard(family, onSyncNow, onUnlink)
+                    family.linkCode != null -> CodeCard(family, now, onCancelPairing)
+                    else -> SetupCard(family, onGetCode)
+                }
+
+                family.lastError?.let { error ->
+                    Text(error, color = p.red, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                Text(
+                    stringResource(R.string.family_note),
+                    color = p.body,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupCard(family: FamilyLink.State, onGetCode: () -> Unit) {
+    val p = palette
+    CardGroup(title = stringResource(R.string.family_setup_title)) {
+        Text(
+            stringResource(R.string.family_setup_body),
+            color = p.body,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.padding(top = 4.dp))
+        GlassButton(
+            text = stringResource(
+                if (family.isPairing) R.string.family_getting_code else R.string.family_get_code
+            ),
+            onClick = onGetCode,
+            enabled = !family.isPairing
+        )
+    }
+}
+
+@Composable
+private fun CodeCard(family: FamilyLink.State, now: Long, onCancel: () -> Unit) {
+    val p = palette
+    val secondsLeft = ((family.codeExpiresAt - now) / 1000L).coerceAtLeast(0L)
+    val countdown = String.format("%d:%02d", secondsLeft / 60, secondsLeft % 60)
+    CardGroup(title = stringResource(R.string.family_code_title)) {
+        SelectionContainer {
+            Text(
+                family.linkCode.orEmpty().map { it.toString() }.joinToString(" "),
+                color = p.accent,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(p.accent.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                    .padding(vertical = 14.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+        Text(
+            if (secondsLeft > 0) stringResource(R.string.family_expires_in, countdown)
+            else stringResource(R.string.family_expired),
+            color = if (secondsLeft > 0) p.body else p.red,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            stringResource(R.string.family_waiting),
+            color = p.body,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        GlassButton(
+            text = stringResource(R.string.family_cancel),
+            onClick = onCancel,
+            prominent = false
+        )
+    }
+}
+
+@Composable
+private fun LinkedCard(family: FamilyLink.State, onSyncNow: () -> Unit, onUnlink: () -> Unit) {
+    val p = palette
+    val syncText = if (family.lastSyncAt > 0) {
+        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(family.lastSyncAt))
+    } else null
+    CardGroup(
+        title = stringResource(
+            R.string.family_linked_to,
+            family.parentName ?: stringResource(R.string.family_linked_default)
+        )
+    ) {
+        StatusRow(
+            symbol = Icons.Rounded.People,
+            title = stringResource(R.string.family_title),
+            value = stringResource(R.string.status_on),
+            isOn = true
+        )
+        Text(
+            if (syncText != null) stringResource(R.string.family_last_sync, syncText)
+            else stringResource(R.string.family_waiting_sync),
+            color = p.body,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        family.lastSyncMessage?.let { message ->
+            Text(message, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+        GlassButton(
+            text = stringResource(
+                if (family.isSyncing) R.string.family_syncing else R.string.family_sync_now
+            ),
+            onClick = onSyncNow,
+            prominent = false,
+            enabled = !family.isSyncing
+        )
+        GlassButton(
+            text = stringResource(R.string.family_unlink),
+            onClick = onUnlink,
+            prominent = false,
+            icon = Icons.Rounded.LinkOff
+        )
+    }
+}

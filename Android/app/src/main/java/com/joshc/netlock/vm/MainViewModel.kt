@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.joshc.netlock.R
 import com.joshc.netlock.admin.AdminManager
+import com.joshc.netlock.admin.AppLockService
 import com.joshc.netlock.canary.Canary
 import com.joshc.netlock.data.AppRules
 import com.joshc.netlock.data.EventLog
@@ -13,6 +14,7 @@ import com.joshc.netlock.data.PinStore
 import com.joshc.netlock.data.Prefs
 import com.joshc.netlock.data.Schedule
 import com.joshc.netlock.data.Sites
+import com.joshc.netlock.family.FamilyLink
 import com.joshc.netlock.data.Stats
 import com.joshc.netlock.data.Totp
 import com.joshc.netlock.vpn.FilterState
@@ -41,13 +43,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         data class RemoveKeyword(val keyword: String) : After
         data class AdultFilter(val enabled: Boolean) : After
         data class SafeSearch(val enabled: Boolean) : After
-        data class SkinMask(val enabled: Boolean) : After
         data object AdminOff : After
         data object OpenAccessibility : After
         data class SetLimit(val packageName: String, val minutes: Int?) : After
         data class SetScheduleEnabled(val enabled: Boolean) : After
         data class SetScheduleTime(val start: Int, val end: Int) : After
         data class SetScheduleApps(val apps: Set<String>) : After
+        data object UnlinkFamily : After
     }
 
     data class PinDialog(
@@ -91,17 +93,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val onboardingDone: Boolean = false,
         val adultFilter: Boolean = true,
         val safeSearch: Boolean = true,
-        val skinMask: Boolean = false,
-        val skinCertPrompt: Boolean = false,
         val allowOtherVPN: Boolean = false,
         val adminActive: Boolean = false,
         val appLockService: Boolean = false,
+        val appLockDialog: Boolean = false,
         val appLimits: Map<String, Int> = emptyMap(),
         val usageAccess: Boolean = false,
         val appScheduleOn: Boolean = false,
         val appScheduleStart: Int = 21 * 60,
         val appScheduleEnd: Int = 7 * 60,
-        val appScheduleApps: Set<String> = emptySet()
+        val appScheduleApps: Set<String> = emptySet(),
+        val family: FamilyLink.State = FamilyLink.State(),
+        val showFamilyLink: Boolean = false
     )
 
     private val _state = MutableStateFlow(
@@ -115,8 +118,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             onboardingDone = Prefs.onboardingDone,
             adultFilter = Prefs.adultFilter,
             safeSearch = Prefs.safeSearch,
-            skinMask = Prefs.skinMask,
-            allowOtherVPN = Prefs.allowOtherVPN
+            allowOtherVPN = Prefs.allowOtherVPN,
+            family = FamilyLink.state.value
         )
     )
     val state: StateFlow<UiState> = _state
@@ -124,20 +127,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The first PIN entry while a new PIN waits for its confirmation. */
     private var pendingPin: String? = null
 
-    /** Settings screen to open after the certificate steps are read. */
-    private var pendingCertIntent: android.content.Intent? = null
+    /** Shows the "App lock is off after an update" prompt once per launch. */
+    private var appLockPromptShown = false
 
     init {
+        viewModelScope.launch {
+            AppLockService.connected.collect { refreshManaged() }
+        }
         viewModelScope.launch {
             FilterState.running.collect { running ->
                 _state.update { it.copy(running = running) }
                 if (running) {
                     runCanary()
-                    if (Prefs.skinMask &&
-                        !com.joshc.netlock.skin.SkinCertificates.isCaInstalled(getApplication())
-                    ) {
-                        openSkinCertInstall()
-                    }
                 }
             }
         }
@@ -162,8 +163,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             Stats.flow.collect { weekly -> _state.update { it.copy(weekly = weekly) } }
         }
+        viewModelScope.launch {
+            FamilyLink.state.collect { family ->
+                val previous = _state.value.family
+                _state.update { it.copy(family = family) }
+                if (family.revision != previous.revision) {
+                    refreshFlags()
+                    refreshManaged()
+                }
+            }
+        }
         refreshFlags()
         refreshManaged()
+        FamilyLink.tick(getApplication())
     }
 
     /** Called when the app comes back to the foreground. */
@@ -171,6 +183,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refreshFlags()
         refreshManaged()
         if (_state.value.running) runCanary()
+        FamilyLink.tick(getApplication())
+    }
+
+    // MARK: - Family link
+
+    fun openFamilyLink() {
+        _state.update { it.copy(showFamilyLink = true) }
+        FamilyLink.tick(getApplication(), force = true)
+    }
+
+    fun closeFamilyLink() {
+        _state.update { it.copy(showFamilyLink = false) }
+    }
+
+    fun beginFamilyPairing() {
+        FamilyLink.beginPairing(getApplication())
+    }
+
+    fun cancelFamilyPairing() {
+        FamilyLink.cancelPairing()
+    }
+
+    fun syncFamilyNow() {
+        FamilyLink.tick(getApplication(), force = true)
+    }
+
+    fun requestUnlinkFamily() {
+        if (_state.value.pinSet) {
+            requirePin(After.UnlinkFamily, text(R.string.pin_family_unlink_title)) {
+                unlinkFamilyNow()
+            }
+        } else {
+            unlinkFamilyNow()
+        }
+    }
+
+    private fun unlinkFamilyNow() {
+        FamilyLink.unlink(getApplication())
+        EventLog.log("family", "Link to parent removed")
     }
 
     // MARK: - Filter
@@ -197,6 +248,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun stopNow() {
+        FamilyLink.report("setting", "Filter turned off on the child phone")
         FilterVpnService.stop(getApplication())
         Prefs.wanted = false
         Prefs.paused = false
@@ -205,6 +257,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun pauseNow() {
+        FamilyLink.report("setting", "Filter paused on the child phone")
         FilterVpnService.pause(getApplication())
         Prefs.paused = true
         Prefs.wanted = true
@@ -243,6 +296,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun setAdultFilterNow(enabled: Boolean) {
+        FamilyLink.report("setting", if (enabled) "Adult filter on" else "Adult filter off")
         Prefs.adultFilter = enabled
         EventLog.log(
             "filter",
@@ -269,54 +323,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (enabled) "Safe search on" else "Safe search off"
         )
         _state.update { it.copy(safeSearch = enabled) }
-    }
-
-    fun setSkinMask(enabled: Boolean) {
-        if (!enabled && _state.value.pinSet) {
-            requirePin(After.SkinMask(false), text(R.string.pin_skin_off_title)) {
-                setSkinMaskNow(false)
-            }
-            return
-        }
-        setSkinMaskNow(enabled)
-    }
-
-    private fun setSkinMaskNow(enabled: Boolean) {
-        Prefs.skinMask = enabled
-        EventLog.log("skin", if (enabled) "Skin masking on" else "Skin masking off")
-        _state.update { it.copy(skinMask = enabled) }
-        if (Prefs.wanted && !Prefs.paused) {
-            com.joshc.netlock.vpn.FilterVpnService.restart(getApplication())
-        }
-    }
-
-    fun openSkinCertInstall() {
-        try {
-            val intent = com.joshc.netlock.skin.SkinCertificates.installIntent(getApplication())
-            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            pendingCertIntent = intent
-            _state.update { it.copy(skinCertPrompt = true) }
-        } catch (error: Throwable) {
-            _state.update { it.copy(message = error.message ?: "Could not open certificate install") }
-        }
-    }
-
-    fun confirmSkinCertInstall() {
-        val intent = pendingCertIntent
-        pendingCertIntent = null
-        _state.update { it.copy(skinCertPrompt = false) }
-        if (intent != null) {
-            try {
-                getApplication<Application>().startActivity(intent)
-            } catch (error: Throwable) {
-                _state.update { it.copy(message = error.message ?: "Could not open settings") }
-            }
-        }
-    }
-
-    fun dismissSkinCertInstall() {
-        pendingCertIntent = null
-        _state.update { it.copy(skinCertPrompt = false) }
     }
 
     // MARK: - Sites
@@ -479,11 +485,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // MARK: - Managed mode
 
     fun refreshManaged() {
+        val serviceOn = AdminManager.isAppLockServiceOn()
+        if (serviceOn) Prefs.appLockServiceWanted = true
+        val owner = AdminManager.isOwner
         _state.update {
             it.copy(
-                owner = AdminManager.isOwner,
+                owner = owner,
                 adminActive = AdminManager.isAdminActive,
-                appLockService = AdminManager.isAppLockServiceOn(),
+                appLockService = serviceOn && AppLockService.connected.value,
                 managedApps = AdminManager.launchableApps(),
                 selectedApps = AdminManager.selectedApps(),
                 appsLocked = AdminManager.appsLocked(),
@@ -491,6 +500,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 alwaysOn = AdminManager.isAlwaysOn()
             )
         }
+        maybeShowAppLockPrompt(owner)
+    }
+
+    /** Android turns off the App lock service on some updates. Prompt to fix it. */
+    private fun maybeShowAppLockPrompt(owner: Boolean) {
+        if (AdminManager.isAppLockServiceWorking()) {
+            appLockPromptShown = false
+            return
+        }
+        if (Prefs.appLockServiceWanted && !owner && !appLockPromptShown) {
+            appLockPromptShown = true
+            _state.update { it.copy(appLockDialog = true) }
+        }
+    }
+
+    fun openAppLockFromDialog() {
+        _state.update { it.copy(appLockDialog = false) }
+        openAppLockSetup()
+    }
+
+    fun dismissAppLockDialog() {
+        _state.update { it.copy(appLockDialog = false) }
     }
 
     /** Opens the system dialog that turns on Device Admin for Netlock. */
@@ -525,11 +556,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun requestDisableAppLock() {
         if (_state.value.pinSet) {
             requirePin(After.OpenAccessibility, text(R.string.pin_app_lock_off_title)) {
-                openAppLockSetup()
+                turnOffAppLockSetup()
             }
         } else {
-            openAppLockSetup()
+            turnOffAppLockSetup()
         }
+    }
+
+    /** The user chose to turn the service off, so do not prompt if it stays off. */
+    private fun turnOffAppLockSetup() {
+        Prefs.appLockServiceWanted = false
+        openAppLockSetup()
     }
 
     /** Opens Accessibility settings, where the App lock service is turned on. */
@@ -724,6 +761,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (!PinStore.verify(pin)) {
                     EventLog.log("pin", "Wrong parent PIN")
+                    FamilyLink.report("pin", "Wrong parent PIN entered")
                     if (PinStore.isLockedOut) {
                         lockDialog(PinStore.remainingMillis())
                     } else {
@@ -856,13 +894,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             is After.AdultFilter -> setAdultFilterNow(after.enabled)
             is After.SafeSearch -> setSafeSearchNow(after.enabled)
-            is After.SkinMask -> setSkinMaskNow(after.enabled)
             is After.AdminOff -> adminOffNow()
             is After.OpenAccessibility -> openAppLockSetup()
             is After.SetLimit -> setAppLimitNow(after.packageName, after.minutes)
             is After.SetScheduleEnabled -> setScheduleEnabledNow(after.enabled)
             is After.SetScheduleTime -> setScheduleTimeNow(after.start, after.end)
             is After.SetScheduleApps -> setScheduleAppsNow(after.apps)
+            After.UnlinkFamily -> unlinkFamilyNow()
         }
     }
 
@@ -922,7 +960,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 onboardingDone = Prefs.onboardingDone,
                 adultFilter = Prefs.adultFilter,
                 safeSearch = Prefs.safeSearch,
-                skinMask = Prefs.skinMask,
                 allowOtherVPN = Prefs.allowOtherVPN,
                 weekly = Stats.recent(),
                 topHosts = Stats.topHosts(),
@@ -933,7 +970,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 appScheduleOn = AppRules.scheduleEnabled,
                 appScheduleStart = AppRules.scheduleStart,
                 appScheduleEnd = AppRules.scheduleEnd,
-                appScheduleApps = AppRules.scheduleApps()
+                appScheduleApps = AppRules.scheduleApps(),
+                family = FamilyLink.state.value
             )
         }
         com.joshc.netlock.widget.NetlockWidget.update(getApplication())

@@ -12,6 +12,18 @@ the DNS queries the resolver needs.
 2. Run on a phone or emulator with **API 26 or newer**.
 3. On first launch, tap **Turn on filter VPN** and accept Android's VPN request.
 
+Modules:
+
+- `:app` is the child phone app (Netlock).
+- `:parent` is the parent phone app (Netlock Parent, package
+  `com.joshc.netlock.parent`).
+
+Build both from the `Android/` folder:
+
+```
+gradle :app:assembleDebug :parent:assembleDebug
+```
+
 The Gradle wrapper JAR is not committed. Android Studio supplies it. From a
 terminal with Gradle installed, run `gradle wrapper` once in `Android/`, then
 `./gradlew assembleDebug`.
@@ -38,8 +50,10 @@ terminal with Gradle installed, run `gradle wrapper` once in `Android/`, then
 | Dark theme | Follows the system setting |
 | IPv6 DNS | Works: the tunnel has an IPv6 resolver too |
 | German language | Works; more languages are one file each |
-| App locks | Works with the App lock service (Accessibility) or Device Owner. |
+| App locks | Works with the App lock service (Accessibility) or Device Owner. Android can turn the service off after an app update; Netlock then shows a prompt and a notification to turn it on again. |
 | Device Owner mode | Adds uninstall block and always-on. Works with one adb command after removing accounts. See [DEVICE_OWNER.md](DEVICE_OWNER.md) |
+| Family link (parent phone) | Works with Netlock Parent (`:parent`). The child phone gets a code under Family Link, and the parent claims it. The server is `https://netlock.jcalv.workers.dev`. |
+| Parent settings on Android | Works: adult filter, blocked and allowed sites, blocked apps, quiet hours, daily limit, pause, uninstall block, install block (last two need Device Owner), other VPN. |
 
 ## What Android cannot do without Device Owner
 
@@ -47,6 +61,7 @@ terminal with Gradle installed, run `gradle wrapper` once in `Android/`, then
 |---|---|
 | Screen Time app shields | None for third-party apps. `setPackagesSuspended` needs Device Owner. |
 | Browser blocking, Safari-only | None. Others need Accessibility or Device Owner. |
+| Skin masking in images | Not available. Intercepting HTTPS breaks apps that do not trust the proxy certificate. |
 | Adult web filter for all browsers | None system-wide. The DNS filter covers known domains. |
 | Deny installs / protect from uninstall | Device Owner only. |
 | Lock the phone when the tunnel drops | Device Owner (`setLockTaskPackages`) or Accessibility. |

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -82,7 +83,7 @@ fun NetlockApp(
         }
 
         NetlockBackdrop {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (tab) {
                         AppTab.PROTECTION -> ProtectionScreen(
@@ -112,8 +113,6 @@ fun NetlockApp(
                             onLockNow = model::lockNow,
                             onAdultFilter = model::setAdultFilter,
                             onSafeSearch = model::setSafeSearch,
-                            onSkinMask = model::setSkinMask,
-                            onInstallSkinCert = model::openSkinCertInstall,
                             onOpenUsageAccess = model::openUsageAccess,
                             onSetAppLimit = model::setAppLimit,
                             onSetScheduleEnabled = model::setAppScheduleEnabled,
@@ -152,6 +151,7 @@ fun NetlockApp(
                             onRemoveSite = model::requestRemoveSite,
                             onAddKeyword = model::addKeyword,
                             onRemoveKeyword = model::requestRemoveKeyword,
+                            onOpenFamilyLink = model::openFamilyLink,
                             onRunSetup = {
                                 onboardingIncomplete = false
                                 showOnboarding = true
@@ -183,6 +183,24 @@ fun NetlockApp(
 
         }
 
+        if (state.appLockDialog) {
+            AlertDialog(
+                onDismissRequest = model::dismissAppLockDialog,
+                confirmButton = {
+                    TextButton(onClick = model::openAppLockFromDialog) {
+                        Text(stringResource(R.string.app_lock_lost_turn_on))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = model::dismissAppLockDialog) {
+                        Text(stringResource(R.string.app_lock_lost_later))
+                    }
+                },
+                title = { Text(stringResource(R.string.app_lock_lost_title)) },
+                text = { Text(stringResource(R.string.app_lock_lost_message)) }
+            )
+        }
+
         state.message?.let { message ->
             AlertDialog(
                 onDismissRequest = model::dismissMessage,
@@ -196,21 +214,14 @@ fun NetlockApp(
             )
         }
 
-        if (state.skinCertPrompt) {
-            AlertDialog(
-                onDismissRequest = model::dismissSkinCertInstall,
-                confirmButton = {
-                    TextButton(onClick = model::confirmSkinCertInstall) {
-                        Text(stringResource(R.string.skin_cert_open_settings))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = model::dismissSkinCertInstall) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                },
-                title = { Text(stringResource(R.string.skin_cert_install)) },
-                text = { Text(stringResource(R.string.skin_cert_steps)) }
+        if (state.showFamilyLink) {
+            FamilyLinkSheet(
+                family = state.family,
+                onDismiss = model::closeFamilyLink,
+                onGetCode = model::beginFamilyPairing,
+                onCancelPairing = model::cancelFamilyPairing,
+                onSyncNow = model::syncFamilyNow,
+                onUnlink = model::requestUnlinkFamily
             )
         }
 

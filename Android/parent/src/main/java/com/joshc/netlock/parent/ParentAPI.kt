@@ -1,0 +1,261 @@
+package com.joshc.netlock.parent
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** A site a parent allowed, with an optional end time in milliseconds. */
+data class AllowedSite(val domain: String, val until: Long? = null)
+
+/** The settings a parent phone can change on one child phone. */
+data class ChildSettings(
+    val adultFilter: Boolean = true,
+    val skinMask: Boolean = false,
+    val sites: List<String> = emptyList(),
+    val allow: List<AllowedSite> = emptyList(),
+    val blockedApps: List<String> = emptyList(),
+    val quietOn: Boolean = false,
+    val quietStart: Int = 21 * 60,
+    val quietEnd: Int = 7 * 60,
+    val paused: Boolean = false,
+    val dailyLimit: Int = 0,
+    val keepEssentials: Boolean = true,
+    val allowOtherVPN: Boolean = false,
+    val denyRemoval: Boolean = true,
+    val denyInstalls: Boolean = true,
+    val version: Int = 1,
+    val updatedAt: Long? = null
+) {
+    fun toJson(): JSONObject {
+        val allowArray = JSONArray()
+        for (entry in allow) {
+            val item = JSONObject().put("domain", entry.domain)
+            if (entry.until != null) item.put("until", entry.until) else item.put("until", JSONObject.NULL)
+            allowArray.put(item)
+        }
+        return JSONObject()
+            .put("adultFilter", adultFilter)
+            .put("skinMask", skinMask)
+            .put("sites", JSONArray(sites))
+            .put("allow", allowArray)
+            .put("blockedApps", JSONArray(blockedApps))
+            .put("quietOn", quietOn)
+            .put("quietStart", quietStart)
+            .put("quietEnd", quietEnd)
+            .put("paused", paused)
+            .put("dailyLimit", dailyLimit)
+            .put("keepEssentials", keepEssentials)
+            .put("allowOtherVPN", allowOtherVPN)
+            .put("denyRemoval", denyRemoval)
+            .put("denyInstalls", denyInstalls)
+            .put("version", version)
+            .let { if (updatedAt != null) it.put("updatedAt", updatedAt) else it }
+    }
+
+    companion object {
+        fun fromJson(json: JSONObject): ChildSettings {
+            val sites = ArrayList<String>()
+            json.optJSONArray("sites")?.let { array ->
+                for (index in 0 until array.length()) {
+                    array.optString(index).takeIf { it.isNotBlank() }?.let(sites::add)
+                }
+            }
+            val allow = ArrayList<AllowedSite>()
+            json.optJSONArray("allow")?.let { array ->
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val domain = item.optString("domain").trim().lowercase()
+                    if (domain.isEmpty()) continue
+                    val until = if (item.isNull("until")) null else item.optLong("until").takeIf { it > 0 }
+                    allow.add(AllowedSite(domain, until))
+                }
+            }
+            val blocked = ArrayList<String>()
+            json.optJSONArray("blockedApps")?.let { array ->
+                for (index in 0 until array.length()) {
+                    array.optString(index).takeIf { it.isNotBlank() }?.let(blocked::add)
+                }
+            }
+            return ChildSettings(
+                adultFilter = json.optBoolean("adultFilter", true),
+                skinMask = json.optBoolean("skinMask", false),
+                sites = sites,
+                allow = allow,
+                blockedApps = blocked,
+                quietOn = json.optBoolean("quietOn", false),
+                quietStart = json.optInt("quietStart", 21 * 60),
+                quietEnd = json.optInt("quietEnd", 7 * 60),
+                paused = json.optBoolean("paused", false),
+                dailyLimit = json.optInt("dailyLimit", 0),
+                keepEssentials = json.optBoolean("keepEssentials", true),
+                allowOtherVPN = json.optBoolean("allowOtherVPN", false),
+                denyRemoval = json.optBoolean("denyRemoval", true),
+                denyInstalls = json.optBoolean("denyInstalls", true),
+                version = json.optInt("version", 1),
+                updatedAt = if (json.has("updatedAt") && !json.isNull("updatedAt")) json.optLong("updatedAt") else null
+            )
+        }
+    }
+}
+
+data class InstalledApp(val id: String, val name: String)
+
+data class ChildEvent(val kind: String, val detail: String, val at: Long)
+
+data class ChildStatus(
+    val running: Boolean = false,
+    val paused: Boolean = false,
+    val revoked: Boolean = false,
+    val pinSet: Boolean = false,
+    val queries: Long = 0,
+    val blocked: Long = 0,
+    val canary: String = "unknown",
+    val appVersion: String = "",
+    val lastSeen: Long = 0
+)
+
+data class ChildRecord(
+    val childId: String,
+    val name: String,
+    val platform: String,
+    val model: String,
+    val linkedAt: Long,
+    val settings: ChildSettings,
+    val status: ChildStatus,
+    val events: List<ChildEvent>,
+    val installedApps: List<InstalledApp>
+)
+
+data class ClaimResult(val token: String, val childId: String)
+
+class ParentApiError(val status: Int, message: String) : Exception(message)
+
+object ParentAPI {
+    const val BASE = "https://netlock.jcalv.workers.dev"
+
+    suspend fun claimCode(code: String, parentName: String, token: String?): ClaimResult {
+        val body = JSONObject().put("code", code).put("parentName", parentName)
+        val data = send("POST", "/pair/claim", token, body)
+        return ClaimResult(
+            token = data.optString("token").ifEmpty { token.orEmpty() },
+            childId = data.optString("childId")
+        )
+    }
+
+    suspend fun children(token: String): List<ChildRecord> {
+        val data = send("GET", "/children", token, null)
+        val array = data.optJSONArray("children") ?: JSONArray()
+        return buildList {
+            for (index in 0 until array.length()) {
+                array.optJSONObject(index)?.let { add(parseChild(it)) }
+            }
+        }
+    }
+
+    suspend fun updateSettings(token: String, childId: String, settings: ChildSettings): ChildSettings {
+        val data = send("POST", "/child/$childId/settings", token, settings.toJson())
+        return ChildSettings.fromJson(data.optJSONObject("settings") ?: JSONObject())
+    }
+
+    suspend fun rename(token: String, childId: String, name: String): String {
+        val data = send("POST", "/child/$childId/name", token, JSONObject().put("name", name))
+        return data.optString("name").ifEmpty { name }
+    }
+
+    suspend fun unlink(token: String, childId: String) {
+        send("POST", "/child/$childId/unlink", token, null)
+    }
+
+    private fun parseChild(json: JSONObject): ChildRecord {
+        val statusJson = json.optJSONObject("status") ?: JSONObject()
+        val events = ArrayList<ChildEvent>()
+        json.optJSONArray("events")?.let { array ->
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                events.add(
+                    ChildEvent(
+                        kind = item.optString("kind"),
+                        detail = item.optString("detail"),
+                        at = item.optLong("at")
+                    )
+                )
+            }
+        }
+        val apps = ArrayList<InstalledApp>()
+        json.optJSONArray("installedApps")?.let { array ->
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val id = item.optString("id")
+                if (id.isNotEmpty()) apps.add(InstalledApp(id, item.optString("name").ifEmpty { id }))
+            }
+        }
+        return ChildRecord(
+            childId = json.optString("childId"),
+            name = json.optString("name").ifEmpty { "Child phone" },
+            platform = json.optString("platform").ifEmpty { "unknown" },
+            model = json.optString("model"),
+            linkedAt = json.optLong("linkedAt"),
+            settings = ChildSettings.fromJson(json.optJSONObject("settings") ?: JSONObject()),
+            status = ChildStatus(
+                running = statusJson.optBoolean("running", false),
+                paused = statusJson.optBoolean("paused", false),
+                revoked = statusJson.optBoolean("revoked", false),
+                pinSet = statusJson.optBoolean("pinSet", false),
+                queries = statusJson.optLong("queries", 0),
+                blocked = statusJson.optLong("blocked", 0),
+                canary = statusJson.optString("canary").ifEmpty { "unknown" },
+                appVersion = statusJson.optString("appVersion"),
+                lastSeen = statusJson.optLong("lastSeen", 0)
+            ),
+            events = events,
+            installedApps = apps
+        )
+    }
+
+    private suspend fun send(
+        method: String,
+        path: String,
+        token: String?,
+        body: JSONObject?
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val connection = (URL(BASE + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            setRequestProperty("Accept", "application/json")
+            if (token != null) setRequestProperty("Authorization", "Bearer $token")
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+        }
+        try {
+            if (body != null) {
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            val json = if (text.isBlank()) JSONObject() else try {
+                JSONObject(text)
+            } catch (error: Exception) {
+                JSONObject()
+            }
+            if (status !in 200..299) {
+                val message = json.optString("error").takeIf { it.isNotEmpty() }
+                    ?: "The family server answered with an error ($status)."
+                throw ParentApiError(status, message)
+            }
+            json
+        } catch (error: ParentApiError) {
+            throw error
+        } catch (error: Exception) {
+            throw ParentApiError(0, "Could not reach the family server. Check the connection.")
+        } finally {
+            connection.disconnect()
+        }
+    }
+}

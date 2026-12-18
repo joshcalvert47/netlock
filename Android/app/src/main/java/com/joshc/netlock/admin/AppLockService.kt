@@ -7,6 +7,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.joshc.netlock.data.Prefs
 import com.joshc.netlock.MainActivity
 import com.joshc.netlock.data.EventLog
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Blocks the apps a parent chose when the phone is not Device Owner. Android
@@ -29,6 +31,22 @@ class AppLockService : AccessibilityService() {
 
     private var lastBlockedPackage: String? = null
     private var lastBlockedAt = 0L
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        _connected.value = true
+        Prefs.appLockServiceWanted = true
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        _connected.value = false
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        _connected.value = false
+        super.onDestroy()
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val type = event?.eventType ?: return
@@ -76,7 +94,8 @@ class AppLockService : AccessibilityService() {
             }
         }
 
-        if (AdminManager.shouldBlock(packageName)) {
+        val overDailyLimit = overParentDailyLimit(packageName)
+        if (AdminManager.shouldBlock(packageName) || overDailyLimit) {
             val now = System.currentTimeMillis()
             // A busy app can send many content events a second. Only bounce it
             // once, then at most once a second, so the home action is not spammed.
@@ -86,6 +105,20 @@ class AppLockService : AccessibilityService() {
                 performGlobalAction(GLOBAL_ACTION_HOME)
             }
         }
+    }
+
+    /** True when the parent's whole-device limit is used up for a normal app. */
+    private fun overParentDailyLimit(packageName: String): Boolean {
+        if (packageName == SETTINGS || packageName == applicationContext.packageName) return false
+        if (packageName == "com.android.systemui" || packageName.contains("launcher")) return false
+        val info = try {
+            packageManager.getApplicationInfo(packageName, 0)
+        } catch (error: Exception) {
+            return false
+        }
+        // Only user apps count; system apps and the dialler stay usable.
+        if (info.uid < 10000) return false
+        return com.joshc.netlock.data.AppRules.parentDailyLimitReached(this)
     }
 
     private fun sendHomeAndOpenApp() {
@@ -154,7 +187,12 @@ class AppLockService : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
-    private companion object {
-        const val SETTINGS = "com.android.settings"
+
+    companion object {
+        private const val SETTINGS = "com.android.settings"
+        private val _connected = MutableStateFlow(false)
+
+        /** True while Android keeps this service bound and running. */
+        val connected: StateFlow<Boolean> = _connected
     }
 }

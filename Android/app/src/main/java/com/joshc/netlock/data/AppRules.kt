@@ -146,6 +146,54 @@ object AppRules {
         return usedTodayMillis(context, packageName) >= limit * 60_000L
     }
 
+    // MARK: - Parent daily limit
+
+    /** Whole-device daily limit in minutes from the parent phone. 0 is off. */
+    var parentDailyLimit: Int
+        get() = if (::prefs.isInitialized) prefs.getInt("parentDailyLimit", 0) else 0
+        set(value) = prefs.edit().putInt("parentDailyLimit", value.coerceIn(0, 720)).apply()
+
+    /** True when the parent's whole-device limit has been used up today. */
+    fun parentDailyLimitReached(context: Context): Boolean {
+        val limit = parentDailyLimit
+        if (limit <= 0) return false
+        return totalUsedTodayMillis(context) >= limit * 60_000L
+    }
+
+    /** Foreground time today for every app except Netlock, in milliseconds. */
+    fun totalUsedTodayMillis(context: Context): Long {
+        if (!hasUsageAccess(context)) return 0
+        val now = System.currentTimeMillis()
+        synchronized(usageCache) {
+            usageCache["__total__"]?.let { (at, used) ->
+                if (now - at < 2_000L) return used
+            }
+        }
+        val manager = context.getSystemService(UsageStatsManager::class.java) ?: return 0
+        val calendar = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val start = calendar.timeInMillis
+        val stats = try {
+            manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, now)
+        } catch (error: Exception) {
+            null
+        } ?: return 0
+        val own = context.packageName
+        val byPackage = stats
+            .filter { it.lastTimeStamp >= start && it.packageName != own }
+            .groupBy { it.packageName }
+        var total = 0L
+        for (entries in byPackage.values) {
+            for (entry in entries) total += entry.totalTimeInForeground
+        }
+        synchronized(usageCache) { usageCache["__total__"] = now to total }
+        return total
+    }
+
     // MARK: - Usage access
 
     fun hasUsageAccess(context: Context): Boolean {
