@@ -59,12 +59,12 @@ struct ParentRootView: View {
             await model.refresh()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(15))
-                await model.refresh()
+                await model.refresh(silent: true)
             }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                Task { await model.refresh() }
+                Task { await model.refresh(silent: !model.children.isEmpty) }
             } else if phase == .background {
                 ParentBackgroundRefresh.schedule()
             }
@@ -141,7 +141,7 @@ struct ParentChildrenPage: View {
                     .foregroundStyle(Theme.ink)
             }
 
-            Text("On the child's iPhone open Netlock, go to Settings, then Family link, then Link to a Parent. Tap Get Link Code. Type that code here.")
+            Text("On the child's phone, open Netlock, go to Settings, then Family link, then Link to a Parent. Tap Get Link Code. Type that code here.")
                 .font(.footnote)
                 .foregroundStyle(Theme.body)
                 .fixedSize(horizontal: false, vertical: true)
@@ -446,7 +446,7 @@ struct AddChildView: View {
                 }
 
                 CardGroup(title: "Code from the child phone") {
-                    Text("On the child's iPhone open Netlock, go to Settings, then Family link, then Link to a Parent. Type the 8-character code here.")
+                    Text("On the child's phone, open Netlock, go to Settings, then Family link, then Link to a Parent. Type the 8-character code here.")
                         .font(.footnote)
                         .foregroundStyle(Theme.body)
                         .fixedSize(horizontal: false, vertical: true)

@@ -17,7 +17,7 @@ enum ParentBackgroundRefresh {
             }
 
             let work = Task { @MainActor in
-                await model.refresh()
+                await model.refresh(silent: true)
                 refresh.setTaskCompleted(success: true)
                 schedule()
             }

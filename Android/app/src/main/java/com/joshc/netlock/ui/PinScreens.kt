@@ -77,6 +77,7 @@ fun PinDialogScreen(
     val length = PinStore.MAX_LENGTH
     var digits by remember(dialog.mode, dialog.title) { mutableStateOf("") }
     var submitted by remember(dialog.mode, dialog.title) { mutableStateOf(false) }
+    var pendingSubmit by remember(dialog.mode, dialog.title) { mutableStateOf<String?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val haptics = rememberHaptics()
     val shake = remember { Animatable(0f) }
@@ -91,6 +92,16 @@ fun PinDialogScreen(
 
     val locked = dialog.lockedUntil > now
     val shownError = if (dialog.lockedUntil > 0 && !locked) null else dialog.error
+
+    // Keep the sixth dot on screen for a moment so a correct PIN does not
+    // close the screen before the last digit is seen.
+    LaunchedEffect(pendingSubmit) {
+        val entered = pendingSubmit ?: return@LaunchedEffect
+        delay(90)
+        pendingSubmit = null
+        digits = ""
+        if (recovery) onSubmitRecovery(entered) else onSubmit(entered)
+    }
     val latestError by rememberUpdatedState(shownError)
     val latestSubmitted by rememberUpdatedState(submitted)
 
@@ -198,16 +209,14 @@ fun PinDialogScreen(
                 Spacer(Modifier.height(8.dp))
 
                 PinPad(
-                    isEnabled = !locked,
+                    isEnabled = !locked && pendingSubmit == null,
                     onDigit = { digit ->
-                        if (digits.length < length) {
+                        if (digits.length < length && pendingSubmit == null) {
                             haptics.selection()
                             digits += digit.toString()
                             if (digits.length == length) {
                                 submitted = true
-                                val entered = digits
-                                digits = ""
-                                if (recovery) onSubmitRecovery(entered) else onSubmit(entered)
+                                pendingSubmit = digits
                             }
                         }
                     },
@@ -294,8 +303,11 @@ private fun PinPad(
                 Text(
                     stringResource(R.string.cancel),
                     color = p.ink,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center
                 )
             }
             PinKey(0, null, isEnabled) { onDigit(0) }

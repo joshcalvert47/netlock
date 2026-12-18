@@ -100,6 +100,8 @@ final class ParentModel {
             }
             message = nil
             return true
+        } catch is CancellationError {
+            return false
         } catch {
             handle(error)
             return false
@@ -108,7 +110,10 @@ final class ParentModel {
 
     // MARK: - Reading and writing
 
-    func refresh() async {
+    /// Pulls the child list. A failed refresh never pops up an error while the
+    /// last list is still shown: the server can be briefly busy while a change
+    /// has already gone through. Only the first load shows the error.
+    func refresh(silent: Bool = false) async {
         guard let api, let token else { return }
         if isRefreshing { return }
         isRefreshing = true
@@ -117,8 +122,16 @@ final class ParentModel {
             let fetched = try await api.children(token: token)
             handleChildEvents(fetched)
             children = fetched
+        } catch is CancellationError {
+            return
         } catch {
-            handle(error)
+            if let apiError = error as? ParentAPIError, apiError.status == 401 {
+                handle(error)
+                return
+            }
+            if !silent, children.isEmpty {
+                message = error.localizedDescription
+            }
         }
     }
 
@@ -204,6 +217,8 @@ final class ParentModel {
             replace(childId) { $0.settings = saved }
             message = nil
             return saved
+        } catch is CancellationError {
+            return nil
         } catch {
             handle(error)
             return nil
@@ -225,6 +240,8 @@ final class ParentModel {
             replace(childId) { $0.name = saved }
             message = nil
             return true
+        } catch is CancellationError {
+            return false
         } catch {
             handle(error)
             return false
@@ -241,6 +258,8 @@ final class ParentModel {
             children.removeAll { $0.childId == childId }
             message = nil
             return true
+        } catch is CancellationError {
+            return false
         } catch {
             handle(error)
             return false

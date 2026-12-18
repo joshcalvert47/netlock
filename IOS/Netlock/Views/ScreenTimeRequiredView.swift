@@ -20,7 +20,7 @@ struct ScreenTimeRequiredView: View {
                     .font(.title2.bold())
                     .multilineTextAlignment(.center)
 
-                Text("Everything Netlock enforces — the phone lock, app locks, browser blocking and VPN app removal — runs on Screen Time. With it turned off in Settings, nothing is being protected.")
+                Text("Everything Netlock enforces — the phone lock, app locks, Safari blocking and VPN app removal — runs on Screen Time. With it turned off in Settings, nothing is being protected.")
                     .font(.subheadline)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)

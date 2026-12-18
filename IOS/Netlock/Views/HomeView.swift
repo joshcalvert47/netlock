@@ -24,7 +24,7 @@ struct HomeView: View {
                 if model.hasLoaded, !model.isAuthorized {
                     warningCard(
                         title: "Screen Time access is off",
-                        message: "The adult filter, app locks and browser blocking stay paused until access is turned back on."
+                        message: "The adult filter, app locks and Safari blocking stay paused until access is turned back on."
                     ) {
                         Button("Turn On Screen Time Access") {
                             Task { await model.authorize(as: .individual) }

@@ -153,6 +153,11 @@ struct ChildDetailView: View {
 
     // MARK: - Sections
 
+    /// The browser name that fits the child's phone.
+    private var browserName: String {
+        child?.platform == "android" ? "Chrome" : "Safari"
+    }
+
     private func statusSection(_ child: ChildRecord) -> some View {
         let status = child.status
         let tint = statusTint(status)
@@ -239,16 +244,18 @@ struct ChildDetailView: View {
                 )
             )
 
-            Divider()
+            if child?.platform != "android" {
+                Divider()
 
-            CardToggle(
-                symbol: "eye.slash.fill",
-                title: "Safari skin filter",
-                isOn: Binding(
-                    get: { draft.skinMask },
-                    set: { value in set { $0.skinMask = value } }
+                CardToggle(
+                    symbol: "eye.slash.fill",
+                    title: "Safari skin filter",
+                    isOn: Binding(
+                        get: { draft.skinMask },
+                        set: { value in set { $0.skinMask = value } }
+                    )
                 )
-            )
+            }
         }
     }
 
@@ -411,7 +418,7 @@ struct ChildDetailView: View {
         let count = draft.blockedApps.count
         return CardGroup(
             title: "Blocked apps",
-            footer: "Chosen apps are locked on the child phone by Screen Time until you turn them off here. Blocking an app turns on Block apps on both phones. The child phone shares its app list when it syncs (iOS 26.4 or later, with Screen Time access)."
+            footer: "Chosen apps are locked on the child phone by Screen Time until you turn them off here. Blocking an app turns on Block apps on both phones. The child phone shares its app list when it syncs."
         ) {
             CardToggle(
                 symbol: "lock.fill",
@@ -454,7 +461,7 @@ struct ChildDetailView: View {
     private var blockedSitesSection: some View {
         CardGroup(
             title: "Blocked sites",
-            footer: "Up to 50 sites. These are blocked in every app by the filter VPN and in Safari."
+            footer: "Up to 50 sites. These are blocked in every app by the filter VPN and in \(browserName)."
         ) {
             ForEach(draft.sites, id: \.self) { site in
                 HStack(spacing: 12) {

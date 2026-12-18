@@ -348,8 +348,12 @@ struct ParentAPI {
         let response: URLResponse
         do {
             (data, response) = try await URLSession.shared.data(for: request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
         } catch {
-            throw ParentAPIError(status: 0, message: "Could not reach the family server. Check the connection and the server URL.")
+            throw ParentAPIError(status: 0, message: "Could not reach the family server. Check the connection.")
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {

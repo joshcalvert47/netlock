@@ -106,7 +106,7 @@
 
     <!-- Android limits -->
     <string name="limits_title">Grenzen von Android</string>
-    <string name="limits_body">Diese Version ist der Filter, und sie läuft auf jedem Telefon. Android hat kein Gegenstück zu Screen Time. App-Sperren, Browser-Sperren, Installations-Sperren und die Systemsperre nach einem Tunnelabbruch kann eine normale App nicht setzen. Dafür braucht es den Device-Owner-Modus oder einen Accessibility-Dienst.</string>
+    <string name="limits_body">Diese Version ist der Filter, und sie läuft auf jedem Telefon. Android hat kein Gegenstück zu Screen Time. App-Sperren, Chrome-Sperren, Installations-Sperren und die Systemsperre nach einem Tunnelabbruch kann eine normale App nicht setzen. Dafür braucht es den Device-Owner-Modus oder einen Accessibility-Dienst.</string>
     <string name="limits_vpn_slot">Eine VPN-App belegt weiter den einen VPN-Platz. Das stoppt den Filter. Schalte den Filter danach wieder ein.</string>
     <string name="limits_keywords">Der Schlüsselwort-Filter sperrt hier nur Seitennamen. Suchseiten und Web-Bilder nach Schlüsselwörtern zu sperren geht nur in Safari auf iOS.</string>
 
@@ -140,7 +140,7 @@
     <string name="tab_protection">Schutz</string>
     <string name="tab_apps">Apps</string>
     <string name="tab_vpn">VPN</string>
-    <string name="tab_browser">Browser</string>
+    <string name="tab_browser">Chrome</string>
     <string name="tab_blockers">Blocker</string>
     <string name="tab_settings">Einstellungen</string>
 
@@ -154,7 +154,7 @@
     <string name="layer_keyword">Schlüsselwort-Filter</string>
     <string name="layer_vpn">Filter-VPN</string>
     <string name="layer_locked">Gesperrte Apps</string>
-    <string name="layer_browsers">Browser gefiltert</string>
+    <string name="layer_browsers">Chrome gefiltert</string>
     <string name="status_filtering">Filtert</string>
     <string name="status_on">An</string>
     <string name="status_off">Aus</string>
@@ -223,14 +223,14 @@
     <string name="action_clear_log">Protokoll leeren</string>
 
     <!-- Browser tab -->
-    <string name="browser_sub_on">Erwachsenenseiten und Schlüsselwörter werden in jedem Browser gefiltert.</string>
+    <string name="browser_sub_on">Erwachsenenseiten und Schlüsselwörter werden in Chrome und anderen Browsern gefiltert.</string>
     <string name="browser_sub_off">Das Filter-VPN ist aus. Nichts wird gesperrt.</string>
     <string name="browser_keywords_detail">%1$d, immer an</string>
     <string name="sites_footer">Zusätzlich zur mitgelieferten Liste. Bis zu 50 Seiten.</string>
     <string name="keywords_footer">Standardmäßig an und nicht abschaltbar. Eine Seite mit einem dieser Wörter im Namen ist gesperrt. Bis zu 50 Wörter.</string>
     <string name="section_blocker">Inhaltsblocker</string>
-    <string name="blocker_note_title">Keine Browser-Erweiterung nötig</string>
-    <string name="blocker_note_body">Das Filter-VPN wendet die Erwachsenenliste, deine gesperrten Seiten und Schlüsselwörter in jedem Browser und jeder App an. Android hat keinen Inhaltsblocker im Browser, daher lassen sich Suchseiten und Web-Bilder nicht nach Schlüsselwörtern sperren.</string>
+    <string name="blocker_note_title">Keine Chrome-Erweiterung nötig</string>
+    <string name="blocker_note_body">Das Filter-VPN wendet die Erwachsenenliste, deine gesperrten Seiten und Schlüsselwörter in Chrome, anderen Browsern und Apps an. Android hat keinen Inhaltsblocker im Browser, daher lassen sich Suchseiten und Web-Bilder nicht nach Schlüsselwörtern sperren.</string>
     <string name="action_open_vpn">Filter-VPN öffnen</string>
 
     <!-- Setup wizard -->
@@ -311,7 +311,7 @@
     <string name="vpn_sub_off">Noch nicht eingerichtet.</string>
     <string name="action_delete">Löschen</string>
     <string name="onb_blocked_done">Beende jeden Schritt, um fortzufahren</string>
-    <string name="adult_toggle_sub_on">Wird vom Filter-VPN in jedem Browser gesperrt.</string>
+    <string name="adult_toggle_sub_on">Wird vom Filter-VPN in Chrome und anderen Browsern gesperrt.</string>
     <string name="adult_toggle_sub_off">Aus. Die Erwachsenenliste wird nicht angewendet.</string>
     <string name="adult_toggle_sub_wait">Aktiv, sobald das Filter-VPN läuft.</string>
     <string name="pin_adult_off_title">Gib deine Eltern-PIN ein, um den Filter für Erwachseneninhalte auszuschalten.</string>

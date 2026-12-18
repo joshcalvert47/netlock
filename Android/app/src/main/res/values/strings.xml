@@ -106,7 +106,7 @@
 
     <!-- Android limits -->
     <string name="limits_title">Android limits</string>
-    <string name="limits_body">This build is the filter, and it works on any phone. Android has no Screen Time equivalent, so app locks, browser blocking, install blocking and the system lock that follows a dropped tunnel cannot be applied by a normal app. Those need Device Owner mode or an Accessibility service.</string>
+    <string name="limits_body">This build is the filter, and it works on any phone. Android has no Screen Time equivalent, so app locks, Chrome blocking, install blocking and the system lock that follows a dropped tunnel cannot be applied by a normal app. Those need Device Owner mode or an Accessibility service.</string>
     <string name="limits_vpn_slot">A VPN app still takes the one VPN slot, which stops the filter. Turn the filter back on to close the gap.</string>
     <string name="limits_keywords">The keyword filter here blocks site names only. Blocking search pages and web images by keyword works in Safari on iOS only.</string>
 
@@ -140,7 +140,7 @@
     <string name="tab_protection">Protection</string>
     <string name="tab_apps">Apps</string>
     <string name="tab_vpn">VPN</string>
-    <string name="tab_browser">Browser</string>
+    <string name="tab_browser">Chrome</string>
     <string name="tab_blockers">Blockers</string>
     <string name="tab_settings">Settings</string>
 
@@ -154,7 +154,7 @@
     <string name="layer_keyword">Keyword filter</string>
     <string name="layer_vpn">Filter VPN</string>
     <string name="layer_locked">Locked apps</string>
-    <string name="layer_browsers">Browsers filtered</string>
+    <string name="layer_browsers">Chrome filtered</string>
     <string name="status_filtering">Filtering</string>
     <string name="status_on">On</string>
     <string name="status_off">Off</string>
@@ -223,14 +223,14 @@
     <string name="action_clear_log">Clear log</string>
 
     <!-- Browser tab -->
-    <string name="browser_sub_on">Filtering adult sites and keywords in every browser.</string>
+    <string name="browser_sub_on">Filtering adult sites and keywords in Chrome and other browsers.</string>
     <string name="browser_sub_off">Filter VPN is off. Nothing is blocked.</string>
     <string name="browser_keywords_detail">%1$d, always on</string>
     <string name="sites_footer">On top of the bundled list. Up to 50 sites.</string>
     <string name="keywords_footer">On by default and cannot be turned off. A site with one of these words in its name is blocked. Add up to 50 words.</string>
     <string name="section_blocker">Content blocker</string>
-    <string name="blocker_note_title">No browser extension needed</string>
-    <string name="blocker_note_body">The filter VPN applies the adult list, your blocked sites and keywords to every browser and app. Android has no in-browser content blocker, so search pages and web images cannot be blocked by keyword.</string>
+    <string name="blocker_note_title">No Chrome extension needed</string>
+    <string name="blocker_note_body">The filter VPN applies the adult list, your blocked sites and keywords to Chrome, other browsers and apps. Android has no in-browser content blocker, so search pages and web images cannot be blocked by keyword.</string>
     <string name="action_open_vpn">Open filter VPN</string>
 
     <!-- Setup wizard -->
@@ -311,7 +311,7 @@
     <string name="vpn_sub_off">Not set up yet.</string>
     <string name="action_delete">Delete</string>
     <string name="onb_blocked_done">Finish every step to continue</string>
-    <string name="adult_toggle_sub_on">Blocked by the filter VPN in every browser.</string>
+    <string name="adult_toggle_sub_on">Blocked by the filter VPN in Chrome and other browsers.</string>
     <string name="adult_toggle_sub_off">Off. The adult list is not applied.</string>
     <string name="adult_toggle_sub_wait">Turns on when the filter VPN runs.</string>
     <string name="pin_adult_off_title">Enter your parent PIN to turn off adult content filtering.</string>

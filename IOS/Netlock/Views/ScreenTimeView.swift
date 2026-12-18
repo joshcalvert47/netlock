@@ -337,7 +337,7 @@ struct ScreenTimeView: View {
 
                 CardGroup(
                     title: "Blocked sites & keywords",
-                    footer: "Blocks these sites and words in every browser."
+                    footer: "Blocks these sites and words in Safari."
                 ) {
                     ForEach(model.blockedDomains, id: \.self) { domain in
                         HStack(spacing: 12) {
