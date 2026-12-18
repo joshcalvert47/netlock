@@ -4,6 +4,10 @@
     {
       "id" : "a0c5eb1b-5a03-4ae6-b59e-4747f138ca0b",
       "name" : "Netlock"
+    },
+    {
+      "id" : "f623edc9-c910-4599-8b57-7767b2efb9d6",
+      "name" : "NetlockParent"
     }
   ]
 }
