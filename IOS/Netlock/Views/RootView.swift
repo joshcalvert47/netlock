@@ -18,6 +18,10 @@ struct RootView: View {
     /// A screen is built the first time it is opened and then kept, so launch
     /// does one read instead of three and scroll positions survive a tab change.
     @State private var opened: Set<AppTab> = [.protection]
+    /// A parent PIN entered on a locked phone unlocks settings until relaunch.
+    @State private var settingsUnlockedByPin = false
+    @State private var showLockChoice = false
+    @State private var lockPinRequest: PINRequest?
 
     var body: some View {
         tabs
@@ -56,6 +60,25 @@ struct RootView: View {
         }
         .onChange(of: model.parentOnlySettings) { _, locked in
             if locked { showOnboarding = false }
+            settingsUnlockedByPin = false
+        }
+        .pinGate($lockPinRequest)
+        .confirmationDialog(
+            "Settings are locked",
+            isPresented: $showLockChoice,
+            titleVisibility: .visible
+        ) {
+            if PINStore.shared.isSet {
+                Button("Use PIN") {
+                    lockPinRequest = PINRequest(title: "Enter your parent PIN to change settings.") {
+                        settingsUnlockedByPin = true
+                    }
+                }
+            }
+            Button("Ask parent") { askParent() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Only your parent phone can change settings.")
         }
         .alert(
             "Netlock",
@@ -100,8 +123,8 @@ struct RootView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
-                if model.parentOnlySettings {
-                    ParentOnlyOverlay()
+                if model.parentOnlySettings && tab != .protection && !settingsUnlockedByPin {
+                    ParentOnlyOverlay { showLockChoice = true }
                 }
             }
 
@@ -151,6 +174,19 @@ struct RootView: View {
         .sensoryFeedback(.selection, trigger: tab)
     }
 
+    /// Asks the parent phone for a settings change. The parent app posts a
+    /// local notification when it sees the request.
+    private func askParent() {
+        let detail: String
+        switch tab {
+        case .dns: detail = "Child wants to change VPN settings."
+        case .blockers: detail = "Child wants to change Blockers settings."
+        case .settings, .protection: detail = "Child wants to change settings."
+        }
+        FamilyLinkController.shared.report(kind: "request", detail: detail)
+        model.message = "Request sent to your parent."
+    }
+
     /// The current tab wears the accent colour and the filled icon, the rest stay
     /// quiet, so the bar reads at a glance without a second highlight shape.
     private func tabButton(
@@ -188,13 +224,13 @@ struct RootView: View {
 }
 
 /// Covers the settings screens when a parent phone locked them: the screens
-/// stay visible but greyed out, and no tap reaches a control.
+/// stay visible but greyed out. A tap offers the PIN or asking the parent.
 private struct ParentOnlyOverlay: View {
+    let onTap: () -> Void
+
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.opacity(0.35)
-                .contentShape(Rectangle())
-                .onTapGesture {}
 
             Text("Only your parent phone can change settings.")
                 .font(.system(size: 13, weight: .semibold))
@@ -205,8 +241,13 @@ private struct ParentOnlyOverlay: View {
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .padding(.top, 16)
                 .padding(.horizontal, 24)
+                .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onTap)
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Asks your parent or lets you enter the PIN")
     }
 }

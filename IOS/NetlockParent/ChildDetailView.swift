@@ -603,6 +603,18 @@ struct ChildDetailView: View {
                                 .foregroundStyle(Theme.body)
                         }
                         Spacer(minLength: 8)
+                        if event.kind == "request" {
+                            if model.isAccepted(event.id) {
+                                StatusBadge(text: "Accepted", tint: Theme.accent)
+                            } else {
+                                Button("Accept") {
+                                    model.acceptRequest(event.id)
+                                }
+                                .buttonStyle(.borderless)
+                                .font(.system(size: 13, weight: .bold))
+                                .tint(Theme.accent)
+                            }
+                        }
                     }
                     .padding(.vertical, 2)
 
@@ -618,6 +630,7 @@ struct ChildDetailView: View {
         switch event.kind {
         case "tamper": return Theme.red
         case "pin": return Theme.orange
+        case "request": return Theme.orange
         default: return Theme.accent
         }
     }

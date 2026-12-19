@@ -427,4 +427,10 @@
     <string name="onb_encourage_perms">Zwei Minuten hier und jede Ebene kann ihre Aufgabe tun.</string>
     <string name="onb_perms_note">Filter-VPN: prüft jede Anfrage. App-Sperrdienst: sperrt gewählte Apps und Limits. Nutzungszugriff: misst die App-Zeit für Limits. Device Admin: schützt Netlock vor dem Deinstallieren.</string>
     <string name="parent_only_notice">Nur das Eltern-Telefon kann Einstellungen ändern.</string>
+    <string name="parent_only_title">Einstellungen gesperrt</string>
+    <string name="use_pin">PIN verwenden</string>
+    <string name="ask_parent">Eltern fragen</string>
+    <string name="pin_settings_title">Gib die Eltern-PIN ein, um Einstellungen zu ändern.</string>
+    <string name="parent_request_settings">Dein Kind möchte Einstellungen auf dem Kinder-Telefon ändern.</string>
+    <string name="parent_request_sent">Anfrage an deine Eltern gesendet.</string>
 </resources>

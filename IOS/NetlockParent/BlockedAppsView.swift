@@ -42,6 +42,7 @@ struct BlockedAppsView: View {
         }
         .themeBackdrop()
         .toolbar(.hidden, for: .navigationBar)
+        .swipeToGoBack()
     }
 
     // MARK: - Header

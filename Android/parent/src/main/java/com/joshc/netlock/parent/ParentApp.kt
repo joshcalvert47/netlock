@@ -105,6 +105,11 @@ fun ParentApp(model: ParentModel) {
                 var openChildId by remember { mutableStateOf<String?>(null) }
                 var showAdd by remember { mutableStateOf(false) }
 
+                // System swipe back from another tab returns to the children page.
+                BackHandler(enabled = tab != ParentTab.CHILDREN && !showAdd) {
+                    tab = ParentTab.CHILDREN
+                }
+
                 // Children check for changes every 15 seconds while the app is open.
                 LaunchedEffect(state.token) {
                     while (true) {
@@ -748,7 +753,7 @@ private fun ChildDetailScreen(
     }
 
     Dialog(
-        onDismissRequest = onClose,
+        onDismissRequest = { if (showApps) showApps = false else onClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         if (showApps) {
@@ -1539,5 +1544,6 @@ private fun eventSymbol(event: ChildEvent): ImageVector = when (event.kind) {
     "pin" -> Icons.Rounded.Key
     "setting" -> Icons.Rounded.Edit
     "tamper" -> Icons.Rounded.Warning
+    "request" -> Icons.Rounded.Edit
     else -> Icons.Rounded.Notifications
 }

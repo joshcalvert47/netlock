@@ -20,6 +20,7 @@ final class ParentModel {
 
     private enum Key {
         static let token = "parentToken"
+        static let acceptedRequests = "acceptedRequests"
         static func seen(_ childId: String) -> String { "seenEvents.\(childId)" }
         static func viewed(_ childId: String) -> String { "viewedEvents.\(childId)" }
     }
@@ -148,6 +149,20 @@ final class ParentModel {
             .sorted { $0.event.at > $1.event.at }
     }
 
+    /// Checks a child request from the parent side: the request row shows as
+    /// accepted and stays that way.
+    func isAccepted(_ eventId: String) -> Bool {
+        let ids = defaults.stringArray(forKey: Key.acceptedRequests) ?? []
+        return ids.contains(eventId)
+    }
+
+    func acceptRequest(_ eventId: String) {
+        var ids = defaults.stringArray(forKey: Key.acceptedRequests) ?? []
+        guard !ids.contains(eventId) else { return }
+        ids.append(eventId)
+        defaults.set(Array(ids.suffix(60)), forKey: Key.acceptedRequests)
+    }
+
     /// True when a child has an event this phone has not shown before.
     func hasUnseenEvents(_ child: ChildRecord) -> Bool {
         let viewed = Set(defaults.stringArray(forKey: Key.viewed(child.childId)) ?? [])
@@ -191,7 +206,10 @@ final class ParentModel {
             for event in fresh {
                 ParentNotifier.post(
                     title: "\(child.name): \(event.title)",
-                    body: event.detail
+                    body: event.detail,
+                    childId: child.childId,
+                    eventId: event.id,
+                    isRequest: event.kind == "request"
                 )
                 updated.append(event.id)
             }

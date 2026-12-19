@@ -39,20 +39,27 @@ struct PINPromptView: View {
     @State private var shake: CGFloat = 0
     @State private var unlocked = false
     @State private var showRecovery = false
+    @State private var requested = false
+
+    private var canAskParent: Bool {
+        FamilyLinkController.shared.linked && !unlocked && !requested
+    }
 
     var body: some View {
         PINEntryScreen(
             label: "Parent PIN",
             icon: "lock.shield.fill",
             prompt: title,
-            caption: "Only a parent can change protection.",
+            caption: requested ? "Request sent to your parent." : "Only a parent can change protection.",
             digits: digits,
             error: error,
             success: unlocked ? "Unlocked" : nil,
             shake: shake,
-            isEnabled: !unlocked && !PINStore.shared.isLockedOut,
-            recoveryTitle: PINStore.shared.hasRecovery && !unlocked ? "Use authenticator code" : nil,
+            isEnabled: !unlocked && !requested && !PINStore.shared.isLockedOut,
+            recoveryTitle: PINStore.shared.hasRecovery && !unlocked && !requested ? "Use authenticator code" : nil,
             onRecovery: { showRecovery = true },
+            askParentTitle: canAskParent ? "Ask parent" : nil,
+            onAskParent: askParent,
             onDigit: append,
             onDelete: delete,
             onCancel: { dismiss() }
@@ -110,6 +117,18 @@ struct PINPromptView: View {
     private func delete() {
         guard !digits.isEmpty else { return }
         digits.removeLast()
+    }
+
+    /// Sends the change to the parent phone instead of entering the PIN.
+    private func askParent() {
+        guard !requested else { return }
+        requested = true
+        error = nil
+        FamilyLinkController.shared.report(kind: "request", detail: title)
+        Task {
+            try? await Task.sleep(for: .milliseconds(900))
+            dismiss()
+        }
     }
 
     /// Keeps the pad disabled while locked out and counts down on screen. The
@@ -392,6 +411,8 @@ private struct PINEntryScreen: View {
     let isEnabled: Bool
     var recoveryTitle: String? = nil
     var onRecovery: (() -> Void)? = nil
+    var askParentTitle: String? = nil
+    var onAskParent: (() -> Void)? = nil
     let onDigit: (Int) -> Void
     let onDelete: () -> Void
     let onCancel: () -> Void
@@ -442,6 +463,12 @@ private struct PINEntryScreen: View {
                     Button(recoveryTitle, action: onRecovery)
                         .font(.subheadline.weight(.semibold))
                         .padding(.top, 4)
+                }
+
+                if let askParentTitle, let onAskParent {
+                    Button(askParentTitle, action: onAskParent)
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.top, recoveryTitle == nil ? 4 : 0)
                 }
             }
             .padding(.horizontal, 32)

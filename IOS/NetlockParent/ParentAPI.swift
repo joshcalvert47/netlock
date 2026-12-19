@@ -139,6 +139,7 @@ struct ChildEvent: Codable, Equatable, Identifiable {
         case "pin": return "Wrong PIN entered"
         case "setting": return "Setting changed on the child phone"
         case "tamper": return "Protection trouble"
+        case "request": return "Change request from child"
         default: return "Child phone activity"
         }
     }
@@ -148,6 +149,7 @@ struct ChildEvent: Codable, Equatable, Identifiable {
         case "pin": return "key.slash"
         case "setting": return "slider.horizontal.3"
         case "tamper": return "exclamationmark.triangle.fill"
+        case "request": return "questionmark.bubble.fill"
         default: return "bell.fill"
         }
     }

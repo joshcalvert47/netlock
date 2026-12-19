@@ -50,6 +50,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         data class SetScheduleTime(val start: Int, val end: Int) : After
         data class SetScheduleApps(val apps: Set<String>) : After
         data object UnlinkFamily : After
+        data object UnlockParentOnly : After
     }
 
     data class PinDialog(
@@ -89,6 +90,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val selectedApps: List<String> = emptyList(),
         val parentBlockedApps: List<String> = emptyList(),
         val parentOnly: Boolean = false,
+        val parentOnlyUnlocked: Boolean = false,
+        val lockChoice: Boolean = false,
         val appsLocked: Boolean = false,
         val uninstallBlocked: Boolean = false,
         val alwaysOn: Boolean = false,
@@ -224,6 +227,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun unlinkFamilyNow() {
         FamilyLink.unlink(getApplication())
         EventLog.log("family", "Link to parent removed")
+    }
+
+    // MARK: - Parent lock and requests
+
+    /** A locked settings tab was tapped: offer the PIN or asking the parent. */
+    fun openSettingsLock() {
+        _state.update { it.copy(lockChoice = true) }
+    }
+
+    fun dismissLockChoice() {
+        _state.update { it.copy(lockChoice = false) }
+    }
+
+    fun usePinForSettingsLock() {
+        _state.update {
+            it.copy(
+                lockChoice = false,
+                pinDialog = PinDialog(
+                    mode = PinMode.VERIFY,
+                    title = text(R.string.pin_settings_title),
+                    after = After.UnlockParentOnly
+                )
+            )
+        }
+    }
+
+    fun askParentForSettingsLock() {
+        _state.update { it.copy(lockChoice = false) }
+        askParent(text(R.string.parent_request_settings))
+    }
+
+    /** Sends the pending PIN prompt to the parent as a change request. */
+    fun askParentFromPin() {
+        val title = _state.value.pinDialog?.title ?: text(R.string.parent_request_settings)
+        _state.update { it.copy(pinDialog = null) }
+        askParent(title)
+    }
+
+    private fun askParent(detail: String) {
+        if (!_state.value.family.linked) return
+        FamilyLink.report("request", detail)
+        _state.update { it.copy(message = text(R.string.parent_request_sent)) }
     }
 
     // MARK: - Filter
@@ -926,6 +971,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             is After.SetScheduleTime -> setScheduleTimeNow(after.start, after.end)
             is After.SetScheduleApps -> setScheduleAppsNow(after.apps)
             After.UnlinkFamily -> unlinkFamilyNow()
+            After.UnlockParentOnly -> _state.update { it.copy(parentOnlyUnlocked = true) }
         }
     }
 
@@ -972,6 +1018,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun refreshFlags() {
+        val only = Prefs.parentOnly
+        val unlocked = if (only) _state.value.parentOnlyUnlocked else false
         _state.update {
             it.copy(
                 wanted = Prefs.wanted,
@@ -986,7 +1034,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 adultFilter = Prefs.adultFilter,
                 safeSearch = Prefs.safeSearch,
                 allowOtherVPN = Prefs.allowOtherVPN,
-                parentOnly = Prefs.parentOnly,
+                parentOnly = only,
+                parentOnlyUnlocked = unlocked,
                 weekly = Stats.recent(),
                 topHosts = Stats.topHosts(),
                 lastWeekBlocked = Stats.comparison().lastWeek,

@@ -67,10 +67,12 @@ import kotlinx.coroutines.delay
 fun PinDialogScreen(
     dialog: MainViewModel.PinDialog,
     canRecover: Boolean,
+    canAskParent: Boolean,
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit,
     onSubmitRecovery: (String) -> Unit,
-    onStartRecovery: () -> Unit
+    onStartRecovery: () -> Unit,
+    onAskParent: () -> Unit
 ) {
     val p = palette
     val recovery = dialog.mode == MainViewModel.PinMode.RECOVER
@@ -203,6 +205,17 @@ fun PinDialogScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier
                                     .pressable { onStartRecovery() }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                        if (!recovery && canAskParent && dialog.mode == MainViewModel.PinMode.VERIFY && !locked) {
+                            Text(
+                                stringResource(R.string.ask_parent),
+                                color = p.accent,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .pressable { onAskParent() }
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             )
                         }

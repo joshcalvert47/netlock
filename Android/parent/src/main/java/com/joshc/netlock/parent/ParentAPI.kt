@@ -111,6 +111,7 @@ data class ChildEvent(val id: String, val kind: String, val detail: String, val 
         "pin" -> "Wrong PIN entered"
         "setting" -> "Setting changed on the child phone"
         "tamper" -> "Protection trouble"
+        "request" -> "Change request from child"
         else -> "Child phone activity"
     }
 }

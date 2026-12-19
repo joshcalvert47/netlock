@@ -86,6 +86,7 @@ struct ScreenScaffold<Content: View>: View {
         }
         .themeBackdrop()
         .toolbar(.hidden, for: .navigationBar)
+        .swipeToGoBack()
     }
 }
 

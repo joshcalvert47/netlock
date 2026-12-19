@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.activity.compose.BackHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.joshc.netlock.R
 import com.joshc.netlock.data.Totp
@@ -75,13 +76,18 @@ fun NetlockApp(
     onResume: () -> Unit
 ) {
     val state by model.state.collectAsStateWithLifecycle()
-    val settingsLocked = state.parentOnly && state.onboardingDone
+    val settingsLocked = state.parentOnly && !state.parentOnlyUnlocked && state.onboardingDone
 
     NetlockTheme {
         Box(Modifier.fillMaxSize()) {
         var tab by remember { mutableStateOf(AppTab.PROTECTION) }
         var showOnboarding by remember { mutableStateOf(false) }
         var onboardingIncomplete by remember { mutableStateOf(false) }
+
+        // System swipe back from another tab returns to the protection page.
+        BackHandler(enabled = tab != AppTab.PROTECTION && !showOnboarding) {
+            tab = AppTab.PROTECTION
+        }
 
         // First launch opens the setup wizard once, until it is finished.
         LaunchedEffect(state.onboardingDone, state.parentOnly) {
@@ -95,7 +101,7 @@ fun NetlockApp(
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .alpha(if (settingsLocked) 0.4f else 1f)
+                            .alpha(if (settingsLocked && tab != AppTab.PROTECTION) 0.4f else 1f)
                     ) {
                     when (tab) {
                         AppTab.PROTECTION -> ProtectionScreen(
@@ -171,16 +177,18 @@ fun NetlockApp(
                         )
                     }
                     }
-                    if (settingsLocked) {
-                        // A parent phone locked this phone: all controls stay
-                        // visible but greyed out and taps do nothing.
+                    if (settingsLocked && tab != AppTab.PROTECTION) {
+                        // A parent phone locked this phone: controls stay
+                        // visible but greyed out. A tap asks the parent or
+                        // lets someone use the PIN. The protection page stays
+                        // free to view.
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
-                                ) {},
+                                ) { model.openSettingsLock() },
                             contentAlignment = Alignment.TopCenter
                         ) {
                             Text(
@@ -252,6 +260,37 @@ fun NetlockApp(
             )
         }
 
+        if (state.lockChoice) {
+            AlertDialog(
+                onDismissRequest = model::dismissLockChoice,
+                title = { Text(stringResource(R.string.parent_only_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            stringResource(R.string.parent_only_notice),
+                            color = palette.body,
+                            fontSize = 14.sp
+                        )
+                        if (state.pinSet) {
+                            TextButton(onClick = model::usePinForSettingsLock) {
+                                Text(stringResource(R.string.use_pin))
+                            }
+                        }
+                        if (state.family.linked) {
+                            TextButton(onClick = model::askParentForSettingsLock) {
+                                Text(stringResource(R.string.ask_parent))
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = model::dismissLockChoice) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
+            )
+        }
+
         if (state.showFamilyLink) {
             FamilyLinkSheet(
                 family = state.family,
@@ -267,10 +306,12 @@ fun NetlockApp(
             PinDialogScreen(
                 dialog = dialog,
                 canRecover = state.pinSet && state.recoverySet,
+                canAskParent = state.family.linked,
                 onDismiss = model::dismissPin,
                 onSubmit = model::submitPin,
                 onSubmitRecovery = model::submitRecovery,
-                onStartRecovery = model::startRecovery
+                onStartRecovery = model::startRecovery,
+                onAskParent = model::askParentFromPin
             )
         }
 

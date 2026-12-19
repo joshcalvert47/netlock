@@ -1,4 +1,65 @@
 import SwiftUI
+import UIKit
+
+// MARK: - Swipe back
+
+/// Keeps the left-edge swipe-back gesture on when a screen hides the
+/// navigation bar. SwiftUI turns the gesture off with the bar.
+private struct SwipeBackEnabler: UIViewControllerRepresentable {
+    final class Controller: UIViewController {
+        var onReady: (() -> Void)?
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            onReady?()
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            onReady?()
+        }
+    }
+
+    /// Stays alive for the life of the app, so the gesture never falls back
+    /// to its default behaviour on the first screen of a stack.
+    final class Delegate: NSObject, UIGestureRecognizerDelegate {
+        static let shared = Delegate()
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            var responder: UIResponder? = gestureRecognizer.view
+            while let current = responder {
+                if let nav = current as? UINavigationController {
+                    return nav.viewControllers.count > 1
+                }
+                responder = current.next
+            }
+            return false
+        }
+    }
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.onReady = { [weak controller] in
+            guard let controller, let nav = controller.navigationController,
+                  let gesture = nav.interactivePopGestureRecognizer else { return }
+            gesture.delegate = Delegate.shared
+            gesture.isEnabled = true
+        }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.onReady?()
+    }
+}
+
+extension View {
+    /// Lets a swipe from the left edge go back to the previous screen even when
+    /// the navigation bar is hidden.
+    func swipeToGoBack() -> some View {
+        background(SwipeBackEnabler().frame(width: 0, height: 0))
+    }
+}
 
 // MARK: - Motion
 
@@ -371,6 +432,7 @@ struct ScreenScaffold<Content: View>: View {
         }
         .themeBackdrop()
         .toolbar(.hidden, for: .navigationBar)
+        .swipeToGoBack()
     }
 }
 
@@ -450,6 +512,7 @@ struct DetailScaffold<Content: View>: View {
         }
         .themeBackdrop()
         .toolbar(.hidden, for: .navigationBar)
+        .swipeToGoBack()
     }
 }
 

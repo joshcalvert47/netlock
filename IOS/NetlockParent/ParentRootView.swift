@@ -6,6 +6,7 @@ struct NetlockParentApp: App {
     @State private var model: ParentModel
 
     init() {
+        ParentNotifier.setup()
         let model = ParentModel()
         _model = State(initialValue: model)
         ParentBackgroundRefresh.register(model)
@@ -26,6 +27,7 @@ struct ParentRootView: View {
     @State private var tab: ParentTab = .children
     @State private var opened: Set<ParentTab> = [.children]
     @State private var showAdd = false
+    @State private var childrenPath = NavigationPath()
 
     private var hasUnseenAlerts: Bool {
         model.children.contains { model.hasUnseenEvents($0) }
@@ -38,7 +40,7 @@ struct ParentRootView: View {
                     page(.alerts) { ParentAlertsPage() }
                 }
                 if opened.contains(.children) {
-                    page(.children) { ParentChildrenPage(showAdd: $showAdd) }
+                    page(.children) { ParentChildrenPage(showAdd: $showAdd, path: $childrenPath) }
                 }
                 if opened.contains(.settings) {
                     page(.settings) { ParentSettingsView() }
@@ -69,6 +71,10 @@ struct ParentRootView: View {
                 ParentBackgroundRefresh.schedule()
             }
         }
+        .task { consumeRoute() }
+        .onReceive(NotificationCenter.default.publisher(for: .parentOpenChild)) { _ in
+            consumeRoute()
+        }
         .alert(
             "Netlock Parent",
             isPresented: Binding(
@@ -80,6 +86,20 @@ struct ParentRootView: View {
         } message: {
             Text(model.message ?? "")
         }
+    }
+
+    /// Opens the child settings page when a notification or a request row asks
+    /// for it.
+    private func consumeRoute() {
+        if let eventId = ParentRoute.pendingAcceptEventId {
+            model.acceptRequest(eventId)
+            ParentRoute.pendingAcceptEventId = nil
+        }
+        guard let childId = ParentRoute.pendingChildId else { return }
+        ParentRoute.pendingChildId = nil
+        opened.insert(.children)
+        tab = .children
+        childrenPath = NavigationPath([childId])
     }
 
     private func page<Content: View>(
@@ -100,6 +120,7 @@ struct ParentRootView: View {
 struct ParentChildrenPage: View {
     @Environment(ParentModel.self) private var model
     @Binding var showAdd: Bool
+    @Binding var path: NavigationPath
 
     private var subtitle: String {
         if model.token == nil { return "No parent link yet" }
@@ -113,7 +134,7 @@ struct ParentChildrenPage: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScreenScaffold(
                 symbol: "person.2.fill",
                 title: "Netlock Parent",
@@ -129,6 +150,9 @@ struct ParentChildrenPage: View {
                 }
             }
             .refreshable { await model.refresh() }
+            .navigationDestination(for: String.self) { childId in
+                ChildDetailView(childId: childId)
+            }
         }
     }
 
@@ -255,9 +279,7 @@ struct ParentChildrenPage: View {
                 footer: "Tap a child to see its state and change its settings. Children check for changes every few seconds while the app is open."
             ) {
                 ForEach(model.children) { child in
-                    NavigationLink {
-                        ChildDetailView(childId: child.childId)
-                    } label: {
+                    NavigationLink(value: child.childId) {
                         ChildRow(child: child, hasAlert: model.hasUnseenEvents(child))
                     }
                     .buttonStyle(PressableStyle())
@@ -365,7 +387,22 @@ struct ParentAlertsPage: View {
                     ) {
                         let items = Array(alerts.prefix(40))
                         ForEach(items) { item in
-                            AlertRow(child: item.child, event: item.event)
+                            if item.event.kind == "request" {
+                                NavigationLink {
+                                    ChildDetailView(childId: item.child.childId)
+                                        .onAppear { model.acceptRequest(item.event.id) }
+                                } label: {
+                                    AlertRow(
+                                        child: item.child,
+                                        event: item.event,
+                                        accepted: model.isAccepted(item.event.id)
+                                    )
+                                }
+                                .buttonStyle(PressableStyle())
+                                .tint(.primary)
+                            } else {
+                                AlertRow(child: item.child, event: item.event, accepted: false)
+                            }
 
                             if item.id != items.last?.id {
                                 Divider()
@@ -383,11 +420,13 @@ struct ParentAlertsPage: View {
 private struct AlertRow: View {
     let child: ChildRecord
     let event: ChildEvent
+    var accepted: Bool = false
 
     private var tint: Color {
         switch event.kind {
         case "tamper": return Theme.red
         case "pin": return Theme.orange
+        case "request": return Theme.orange
         default: return Theme.accent
         }
     }
@@ -413,6 +452,14 @@ private struct AlertRow: View {
             }
 
             Spacer(minLength: 8)
+
+            if event.kind == "request" {
+                if accepted {
+                    StatusBadge(text: "Accepted", tint: Theme.accent)
+                } else {
+                    StatusBadge(text: "Accept", tint: Theme.orange)
+                }
+            }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
