@@ -452,4 +452,5 @@
     <string name="family_unlink">Unlink from parent</string>
     <string name="family_note">The parent phone can change the adult filter, blocked and allowed sites, quiet hours, the daily limit and app locks. Changes apply on this phone automatically. It cannot see browsing history. The filter keeps working when the phone is offline.</string>
     <string name="pin_family_unlink_title">Enter your parent PIN to unlink this phone.</string>
+    <string name="parent_only_notice">Only your parent phone can change settings.</string>
 </resources>

@@ -87,6 +87,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val owner: Boolean = false,
         val managedApps: List<AdminManager.ManagedApp> = emptyList(),
         val selectedApps: List<String> = emptyList(),
+        val parentBlockedApps: List<String> = emptyList(),
+        val parentOnly: Boolean = false,
         val appsLocked: Boolean = false,
         val uninstallBlocked: Boolean = false,
         val alwaysOn: Boolean = false,
@@ -495,6 +497,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 appLockService = serviceOn && AppLockService.connected.value,
                 managedApps = AdminManager.launchableApps(),
                 selectedApps = AdminManager.selectedApps(),
+                parentBlockedApps = AdminManager.effectiveParentBlockedApps(),
                 appsLocked = AdminManager.appsLocked(),
                 uninstallBlocked = AdminManager.isUninstallBlocked(),
                 alwaysOn = AdminManager.isAlwaysOn()
@@ -584,7 +587,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Picking an app needs the PIN once apps are actually locked. */
     fun toggleLockedApp(packageName: String) {
-        if (_state.value.appsLocked) {
+        if (_state.value.appsLocked || _state.value.parentBlockedApps.isNotEmpty()) {
             requirePin(
                 After.ToggleApp(packageName),
                 text(R.string.pin_change_apps_title)
@@ -595,14 +598,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun toggleLockedAppNow(packageName: String) {
-        val current = _state.value.selectedApps
-        val next = if (packageName in current) current - packageName else current + packageName
-        AdminManager.setSelectedApps(next)
-        EventLog.log(
-            "admin",
-            if (packageName in next) "Selected $packageName" else "Removed $packageName"
-        )
-        _state.update { it.copy(selectedApps = next) }
+        val local = _state.value.selectedApps
+        val parent = AdminManager.effectiveParentBlockedApps()
+        val parentApps = AdminManager.parentBlockedApps()
+        if (packageName in local || packageName in parent) {
+            if (packageName in local) AdminManager.setSelectedApps(local - packageName)
+            if (packageName in parentApps) AdminManager.dismissParentBlockedApps(listOf(packageName))
+            EventLog.log("admin", "Removed $packageName")
+        } else {
+            AdminManager.setSelectedApps(local + packageName)
+            EventLog.log("admin", "Selected $packageName")
+        }
+        _state.update {
+            it.copy(
+                selectedApps = AdminManager.selectedApps(),
+                parentBlockedApps = AdminManager.effectiveParentBlockedApps()
+            )
+        }
     }
 
     /** Locking apps needs no PIN; unlocking them does. */
@@ -622,8 +634,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun setAppsLockedNow(locked: Boolean) {
         AdminManager.setAppsLocked(locked)
+        if (locked) {
+            // Locking apps again brings back the parent's list.
+            AdminManager.clearDismissedParentBlockedApps()
+        } else {
+            // A parent PIN unlocks every app, including parent-chosen apps.
+            AdminManager.dismissParentBlockedApps(AdminManager.effectiveParentBlockedApps())
+        }
         EventLog.log("admin", if (locked) "Apps locked" else "Apps unlocked")
-        _state.update { it.copy(appsLocked = locked) }
+        _state.update {
+            it.copy(
+                appsLocked = locked,
+                selectedApps = AdminManager.selectedApps(),
+                parentBlockedApps = AdminManager.effectiveParentBlockedApps()
+            )
+        }
     }
 
     /** Blocking uninstall needs no PIN; allowing uninstall does. */
@@ -961,6 +986,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 adultFilter = Prefs.adultFilter,
                 safeSearch = Prefs.safeSearch,
                 allowOtherVPN = Prefs.allowOtherVPN,
+                parentOnly = Prefs.parentOnly,
                 weekly = Stats.recent(),
                 topHosts = Stats.topHosts(),
                 lastWeekBlocked = Stats.comparison().lastWeek,

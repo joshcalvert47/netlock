@@ -122,9 +122,11 @@ fun ProtectionScreen(
         state.running -> stringResource(R.string.status_on)
         else -> stringResource(R.string.status_off)
     }
+    val lockedPackages = (state.selectedApps + state.parentBlockedApps).distinct()
+    val lockedOn = state.appsLocked || state.parentBlockedApps.isNotEmpty()
     val lockedStatus = when {
-        state.owner && state.appsLocked && state.selectedApps.isNotEmpty() ->
-            stringResource(R.string.status_locked_count, state.selectedApps.size)
+        lockedOn && lockedPackages.isNotEmpty() ->
+            stringResource(R.string.status_locked_count, lockedPackages.size)
         else -> stringResource(R.string.status_none)
     }
 
@@ -240,7 +242,7 @@ fun ProtectionScreen(
                 if (browsersOn) stringResource(R.string.status_filtered) else stringResource(R.string.status_off),
                 lockedStatus
             )
-            val ons = listOf(adultOn, vpnOn, keywordOn, browsersOn, state.owner && state.appsLocked && state.selectedApps.isNotEmpty())
+            val ons = listOf(adultOn, vpnOn, keywordOn, browsersOn, lockedOn && lockedPackages.isNotEmpty())
             for (row in 0 until 3) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -498,8 +500,10 @@ fun BlockersScreen(
     val limitedApps = remember(state.appLimits) {
         state.appLimits.entries.sortedByDescending { it.value }
     }
+    val lockedPackages = (state.selectedApps + state.parentBlockedApps).distinct()
+    val appsLockOn = state.appsLocked || state.parentBlockedApps.isNotEmpty()
     val controlsOn = listOf(
-        state.appsLocked,
+        appsLockOn,
         state.appLimits.isNotEmpty(),
         state.appScheduleOn
     ).count { it }
@@ -659,10 +663,10 @@ fun BlockersScreen(
             CardRow(
                 symbol = Icons.Rounded.Lock,
                 title = stringResource(R.string.onb_apps_value),
-                value = if (state.selectedApps.isEmpty()) {
+                value = if (lockedPackages.isEmpty()) {
                     stringResource(R.string.apps_none_selected)
                 } else {
-                    stringResource(R.string.apps_selected_count, state.selectedApps.size)
+                    stringResource(R.string.apps_selected_count, lockedPackages.size)
                 },
                 showsChevron = true,
                 onClick = { showPicker = true }
@@ -672,9 +676,9 @@ fun BlockersScreen(
                 symbol = Icons.Rounded.Lock,
                 title = stringResource(R.string.toggle_lock_apps),
                 subtitle = stringResource(R.string.toggle_lock_sub),
-                isOn = state.appsLocked,
+                isOn = appsLockOn,
                 onChange = onAppsLock,
-                isEnabled = state.owner || state.appLockService
+                isEnabled = state.owner || state.appLockService || state.parentBlockedApps.isNotEmpty()
             )
         }
 
@@ -1177,7 +1181,8 @@ fun AppPickerDialog(
                             )
                         } else {
                             state.managedApps.forEachIndexed { index, app ->
-                                val checked = app.packageName in state.selectedApps
+                                val checked = app.packageName in state.selectedApps ||
+                                    app.packageName in state.parentBlockedApps
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()

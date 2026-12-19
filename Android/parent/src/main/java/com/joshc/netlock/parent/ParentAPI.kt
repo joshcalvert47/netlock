@@ -26,6 +26,7 @@ data class ChildSettings(
     val allowOtherVPN: Boolean = false,
     val denyRemoval: Boolean = true,
     val denyInstalls: Boolean = true,
+    val parentOnly: Boolean = false,
     val version: Int = 1,
     val updatedAt: Long? = null
 ) {
@@ -51,6 +52,7 @@ data class ChildSettings(
             .put("allowOtherVPN", allowOtherVPN)
             .put("denyRemoval", denyRemoval)
             .put("denyInstalls", denyInstalls)
+            .put("parentOnly", parentOnly)
             .put("version", version)
             .let { if (updatedAt != null) it.put("updatedAt", updatedAt) else it }
     }
@@ -94,6 +96,7 @@ data class ChildSettings(
                 allowOtherVPN = json.optBoolean("allowOtherVPN", false),
                 denyRemoval = json.optBoolean("denyRemoval", true),
                 denyInstalls = json.optBoolean("denyInstalls", true),
+                parentOnly = json.optBoolean("parentOnly", false),
                 version = json.optInt("version", 1),
                 updatedAt = if (json.has("updatedAt") && !json.isNull("updatedAt")) json.optLong("updatedAt") else null
             )
@@ -103,7 +106,14 @@ data class ChildSettings(
 
 data class InstalledApp(val id: String, val name: String)
 
-data class ChildEvent(val kind: String, val detail: String, val at: Long)
+data class ChildEvent(val id: String, val kind: String, val detail: String, val at: Long) {
+    fun title(): String = when (kind) {
+        "pin" -> "Wrong PIN entered"
+        "setting" -> "Setting changed on the child phone"
+        "tamper" -> "Protection trouble"
+        else -> "Child phone activity"
+    }
+}
 
 data class ChildStatus(
     val running: Boolean = false,
@@ -129,7 +139,12 @@ data class ChildRecord(
     val installedApps: List<InstalledApp>
 )
 
-data class ClaimResult(val token: String, val childId: String)
+data class ClaimResult(
+    val token: String,
+    val childId: String,
+    val child: ChildRecord? = null,
+    val children: List<ChildRecord>? = null
+)
 
 class ParentApiError(val status: Int, message: String) : Exception(message)
 
@@ -139,9 +154,18 @@ object ParentAPI {
     suspend fun claimCode(code: String, parentName: String, token: String?): ClaimResult {
         val body = JSONObject().put("code", code).put("parentName", parentName)
         val data = send("POST", "/pair/claim", token, body)
+        val children = data.optJSONArray("children")?.let { array ->
+            buildList {
+                for (index in 0 until array.length()) {
+                    array.optJSONObject(index)?.let { add(parseChild(it)) }
+                }
+            }
+        }
         return ClaimResult(
             token = data.optString("token").ifEmpty { token.orEmpty() },
-            childId = data.optString("childId")
+            childId = data.optString("childId"),
+            child = data.optJSONObject("child")?.let { parseChild(it) },
+            children = children
         )
     }
 
@@ -175,11 +199,13 @@ object ParentAPI {
         json.optJSONArray("events")?.let { array ->
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
+                val at = item.optLong("at")
                 events.add(
                     ChildEvent(
+                        id = item.optString("id").ifEmpty { "${item.optString("kind")}-$at-${item.optString("detail").hashCode()}" },
                         kind = item.optString("kind"),
                         detail = item.optString("detail"),
-                        at = item.optLong("at")
+                        at = at
                     )
                 )
             }

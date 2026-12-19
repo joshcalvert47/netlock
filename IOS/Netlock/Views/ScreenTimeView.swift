@@ -462,7 +462,7 @@ struct ScreenTimeView: View {
             }
             .refreshable { await model.reload() }
             .sheet(item: $pickerTarget) { target in
-                AppPickerSheet(title: target.title, selection: model.appSelection) {
+                AppPickerSheet(title: target.title, selection: model.appsPickerSelection) {
                     model.saveAppSelection($0)
                 }
             }

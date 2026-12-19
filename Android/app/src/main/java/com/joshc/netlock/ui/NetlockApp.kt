@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Block
@@ -50,10 +53,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -70,6 +75,7 @@ fun NetlockApp(
     onResume: () -> Unit
 ) {
     val state by model.state.collectAsStateWithLifecycle()
+    val settingsLocked = state.parentOnly && state.onboardingDone
 
     NetlockTheme {
         Box(Modifier.fillMaxSize()) {
@@ -78,13 +84,19 @@ fun NetlockApp(
         var onboardingIncomplete by remember { mutableStateOf(false) }
 
         // First launch opens the setup wizard once, until it is finished.
-        LaunchedEffect(state.onboardingDone) {
-            if (!state.onboardingDone) showOnboarding = true
+        LaunchedEffect(state.onboardingDone, state.parentOnly) {
+            if (!state.onboardingDone && !state.parentOnly) showOnboarding = true
+            if (state.parentOnly) showOnboarding = false
         }
 
         NetlockBackdrop {
             Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .alpha(if (settingsLocked) 0.4f else 1f)
+                    ) {
                     when (tab) {
                         AppTab.PROTECTION -> ProtectionScreen(
                             state = state,
@@ -158,11 +170,37 @@ fun NetlockApp(
                             }
                         )
                     }
+                    }
+                    if (settingsLocked) {
+                        // A parent phone locked this phone: all controls stay
+                        // visible but greyed out and taps do nothing.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {},
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            Text(
+                                stringResource(R.string.parent_only_notice),
+                                color = palette.ink,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .padding(top = 16.dp, start = 24.dp, end = 24.dp)
+                                    .background(palette.card, RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
                 }
                 TabBar(current = tab, onSelect = { tab = it })
             }
 
-            if (showOnboarding) {
+            if (showOnboarding && !settingsLocked) {
                 OnboardingScreen(
                     state = state,
                     startAtFirstIncomplete = onboardingIncomplete,
@@ -183,7 +221,7 @@ fun NetlockApp(
 
         }
 
-        if (state.appLockDialog) {
+        if (state.appLockDialog && !settingsLocked) {
             AlertDialog(
                 onDismissRequest = model::dismissAppLockDialog,
                 confirmButton = {

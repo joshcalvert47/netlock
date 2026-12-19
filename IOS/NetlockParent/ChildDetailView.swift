@@ -411,6 +411,18 @@ struct ChildDetailView: View {
                     set: { value in set { $0.denyInstalls = value } }
                 )
             )
+
+            Divider()
+
+            CardToggle(
+                symbol: "lock.slash.fill",
+                title: "Only parent changes settings",
+                subtitle: "Greys out settings on the child phone and turns off its PIN",
+                isOn: Binding(
+                    get: { draft.parentOnly },
+                    set: { value in set { $0.parentOnly = value } }
+                )
+            )
         }
     }
 

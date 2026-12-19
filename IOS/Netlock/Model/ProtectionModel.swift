@@ -23,7 +23,9 @@ final class ProtectionModel {
         static let paused = "filterVPNPaused"
         static let screenTimePasscode = "screenTimePasscodeConfirmed"
         static let allowOtherVPN = "allowOtherVPN"
+        static let parentOnlySettings = "parentOnlySettings"
         static let parentBlockedApps = "parentBlockedAppBundleIDs"
+        static let dismissedParentBlockedApps = "dismissedParentBlockedAppBundleIDs"
     }
 
     private let shields = ShieldController()
@@ -68,6 +70,9 @@ final class ProtectionModel {
     /// Bundle ids a parent chose to block on this phone. The tokens are made
     /// here, because Screen Time tokens cannot be sent from another device.
     var parentBlockedApps: [String] = []
+    /// Parent-chosen apps that were unlocked on this phone with the parent PIN.
+    /// They stay off until the parent changes the blocked app list.
+    var dismissedParentBlockedApps: [String] = []
     var blockedDomains: [String]
     /// Sites a parent allowed, each with an optional end time. An allowed site
     /// wins over the blocklist and the keyword list.
@@ -90,6 +95,9 @@ final class ProtectionModel {
     /// Another VPN is running. It may keep the VPN slot until this time (one
     /// hour after it took over); after that Netlock reconnects its own tunnel.
     var otherVPNUntil: Date?
+    /// True when a parent phone locked settings on this phone. All settings
+    /// are greyed out and only the parent phone can change them.
+    var parentOnlySettings = false
     /// Off by default. When on, another VPN can run for one hour before Netlock
     /// reconnects. When off, Netlock reconnects right away.
     var allowOtherVPN: Bool
@@ -189,7 +197,9 @@ final class ProtectionModel {
             defaults.data(forKey: Key.apps) ?? defaults.data(forKey: "shieldSelection")
         )
         browserSelection = Self.decodeSelection(defaults.data(forKey: Key.browsers))
+        parentOnlySettings = defaults.bool(forKey: Key.parentOnlySettings)
         parentBlockedApps = defaults.stringArray(forKey: Key.parentBlockedApps) ?? []
+        dismissedParentBlockedApps = defaults.stringArray(forKey: Key.dismissedParentBlockedApps) ?? []
         screenTimePasscodeConfirmed = defaults.bool(forKey: Key.screenTimePasscode)
         tamperLog = (try? JSONDecoder().decode(
             [TamperEvent].self,
@@ -463,7 +473,13 @@ final class ProtectionModel {
     var isDNSBypassed: Bool { vpnConnected }
 
     var lockedAppsCount: Int {
-        appSelection.applicationTokens.count + appSelection.categoryTokens.count + parentBlockedApps.count
+        var count = appSelection.applicationTokens.count + appSelection.categoryTokens.count
+        for id in parentBlockedApps {
+            if let token = AppDetector.token(forBundleID: id),
+               appSelection.applicationTokens.contains(token) { continue }
+            count += 1
+        }
+        return count
     }
     var blockedBrowsersCount: Int {
         browserSelection.applicationTokens.count + browserSelection.categoryTokens.count
@@ -799,15 +815,22 @@ final class ProtectionModel {
                     self.appSelection,
                     bundleIDs: Set(self.parentBlockedApps)
                 )
-            } else if self.parentBlockedApps.isEmpty {
-                self.shields.clearApps()
             } else {
-                // Apps chosen by a parent stay locked.
-                self.shields.applyApps(
-                    FamilyActivitySelection(),
-                    bundleIDs: Set(self.parentBlockedApps)
-                )
+                // A parent PIN unlocks every app, including parent-chosen apps.
+                // The parent list comes back only when the parent changes it.
+                self.shields.clearApps()
             }
+        }
+        if !enabled {
+            if !parentBlockedApps.isEmpty {
+                dismissedParentBlockedApps = parentBlockedApps
+                defaults.set(dismissedParentBlockedApps, forKey: Key.dismissedParentBlockedApps)
+                parentBlockedApps = []
+                defaults.removeObject(forKey: Key.parentBlockedApps)
+            }
+        } else if !dismissedParentBlockedApps.isEmpty {
+            dismissedParentBlockedApps = []
+            defaults.removeObject(forKey: Key.dismissedParentBlockedApps)
         }
         appsShielded = shields.areAppsShielded
         if appsShielded != was {
@@ -841,12 +864,42 @@ final class ProtectionModel {
     }
 
     func saveAppSelection(_ selection: FamilyActivitySelection) {
+        // Apps the child removed from a parent-chosen list stay off until the
+        // parent changes the list.
+        var removed: [String] = []
+        for id in parentBlockedApps {
+            if let token = AppDetector.token(forBundleID: id),
+               !selection.applicationTokens.contains(token) {
+                removed.append(id)
+            }
+        }
+        if !removed.isEmpty {
+            parentBlockedApps.removeAll { removed.contains($0) }
+            dismissedParentBlockedApps = Array(Set(dismissedParentBlockedApps).union(removed))
+            defaults.set(parentBlockedApps, forKey: Key.parentBlockedApps)
+            defaults.set(dismissedParentBlockedApps, forKey: Key.dismissedParentBlockedApps)
+        }
         appSelection = selection
         defaults.set(try? PropertyListEncoder().encode(selection), forKey: Key.apps)
         if appsShielded || !parentBlockedApps.isEmpty {
             shields.applyApps(selection, bundleIDs: Set(parentBlockedApps))
             appsShielded = shields.areAppsShielded
         }
+    }
+
+    /// The lock-apps picker selection. Parent-chosen apps are added as tokens
+    /// so they show as selected on this phone.
+    var appsPickerSelection: FamilyActivitySelection {
+        var selection = appSelection
+        let ids = Set(parentBlockedApps).union(dismissedParentBlockedApps)
+        if !ids.isEmpty {
+            for id in ids {
+                if let token = AppDetector.token(forBundleID: id) {
+                    selection.applicationTokens.insert(token)
+                }
+            }
+        }
+        return selection
     }
 
     func saveBrowserSelection(_ selection: FamilyActivitySelection) {
@@ -1450,21 +1503,32 @@ final class ProtectionModel {
         // Parent-chosen apps need Screen Time access to make their tokens.
         // When access is off the list is left for a later sync.
         let blockedApps = Self.normaliseBundleIDs(settings.blockedApps)
-        if isAuthorized, !blockedApps.isEmpty || blockedApps != parentBlockedApps {
-            await AppDetector.refreshTokenCache()
+        let dismissed = Set(dismissedParentBlockedApps)
+        let dismissedByChild = !blockedApps.isEmpty && Set(blockedApps) == dismissed
+        if !dismissedByChild, !dismissed.isEmpty {
+            // The parent changed the list, so the child unlock no longer applies.
+            dismissedParentBlockedApps = []
+            defaults.removeObject(forKey: Key.dismissedParentBlockedApps)
         }
-        if blockedApps != parentBlockedApps, isAuthorized {
-            parentBlockedApps = blockedApps
-            defaults.set(blockedApps, forKey: Key.parentBlockedApps)
-            shields.applyApps(appSelection, bundleIDs: Set(parentBlockedApps))
-            appsShielded = shields.areAppsShielded
-            changed = true
-        } else if isAuthorized, !parentBlockedApps.isEmpty, !shields.areAppsShielded {
-            // The parent list was saved before the app token was known. Apply
-            // it again now that the token cache is filled.
-            shields.applyApps(appSelection, bundleIDs: Set(parentBlockedApps))
-            appsShielded = shields.areAppsShielded
-            changed = true
+        if dismissedByChild {
+            // Kept off on purpose after a parent PIN unlock.
+        } else {
+            if isAuthorized, !blockedApps.isEmpty || blockedApps != parentBlockedApps {
+                await AppDetector.refreshTokenCache()
+            }
+            if blockedApps != parentBlockedApps, isAuthorized {
+                parentBlockedApps = blockedApps
+                defaults.set(blockedApps, forKey: Key.parentBlockedApps)
+                shields.applyApps(appSelection, bundleIDs: Set(parentBlockedApps))
+                appsShielded = shields.areAppsShielded
+                changed = true
+            } else if isAuthorized, !parentBlockedApps.isEmpty, !shields.areAppsShielded {
+                // The parent list was saved before the app token was known. Apply
+                // it again now that the token cache is filled.
+                shields.applyApps(appSelection, bundleIDs: Set(parentBlockedApps))
+                appsShielded = shields.areAppsShielded
+                changed = true
+            }
         }
         let allowed = Self.normaliseAllowedSites(settings.allow)
         if allowed != allowedSites {
@@ -1523,6 +1587,11 @@ final class ProtectionModel {
                 await setAppInstallsBlocked(settings.denyInstalls)
                 changed = true
             }
+        }
+        if settings.parentOnly != parentOnlySettings {
+            parentOnlySettings = settings.parentOnly
+            defaults.set(parentOnlySettings, forKey: Key.parentOnlySettings)
+            changed = true
         }
         if changed {
             NetlockShared.log("parent", "Settings changed by a parent.")

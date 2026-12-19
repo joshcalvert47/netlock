@@ -54,6 +54,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.activity.compose.BackHandler
 import com.joshc.netlock.R
 import com.joshc.netlock.data.PinStore
@@ -121,30 +123,31 @@ fun PinDialogScreen(
         }
     }
 
-    BackHandler(onBack = onDismiss)
-    val blocker = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .zIndex(2f)
-            .clickable(interactionSource = blocker, indication = null) {}
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
-        NetlockBackdrop {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp)
-            ) {
-                // The header scrolls if the screen is short, so the keypad stays
-                // in reach and never gets pushed off the bottom.
+        val blocker = remember { MutableInteractionSource() }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(2f)
+                .clickable(interactionSource = blocker, indication = null) {}
+        ) {
+            NetlockBackdrop {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 24.dp),
                     contentAlignment = Alignment.Center
                 ) {
+                    // The prompt and the keypad are one centered block. On a
+                    // short screen the block scrolls instead of being cut off.
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -203,27 +206,26 @@ fun PinDialogScreen(
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             )
                         }
+
+                        Spacer(Modifier.height(8.dp))
+
+                        PinPad(
+                            isEnabled = !locked && pendingSubmit == null,
+                            onDigit = { digit ->
+                                if (digits.length < length && pendingSubmit == null) {
+                                    haptics.selection()
+                                    digits += digit.toString()
+                                    if (digits.length == length) {
+                                        submitted = true
+                                        pendingSubmit = digits
+                                    }
+                                }
+                            },
+                            onDelete = { digits = digits.dropLast(1) },
+                            onCancel = onDismiss
+                        )
                     }
                 }
-
-                Spacer(Modifier.height(8.dp))
-
-                PinPad(
-                    isEnabled = !locked && pendingSubmit == null,
-                    onDigit = { digit ->
-                        if (digits.length < length && pendingSubmit == null) {
-                            haptics.selection()
-                            digits += digit.toString()
-                            if (digits.length == length) {
-                                submitted = true
-                                pendingSubmit = digits
-                            }
-                        }
-                    },
-                    onDelete = { digits = digits.dropLast(1) },
-                    onCancel = onDismiss
-                )
-                Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -326,15 +328,26 @@ private fun PinPad(
 @Composable
 private fun PinKey(number: Int, letters: String?, isEnabled: Boolean, onClick: () -> Unit) {
     PinKeyButton(isEnabled, onClick) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$number", color = palette.ink, fontSize = 32.sp, fontWeight = FontWeight.Normal)
+        Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
+            Text(
+                "$number",
+                color = palette.ink,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Normal,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center)
+            )
             if (letters != null) {
                 Text(
                     letters,
                     color = palette.body,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.4.sp
+                    letterSpacing = 1.4.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 9.dp)
                 )
             }
         }

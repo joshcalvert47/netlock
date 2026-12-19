@@ -21,6 +21,7 @@ object Prefs {
     const val KEY_SAFE_SEARCH = "safeSearch"
     const val KEY_SKIN_MASK = "skinMaskOn"
     const val KEY_APP_LOCK_WANTED = "appLockServiceWanted"
+    const val KEY_PARENT_ONLY = "parentOnlySettings"
 
     private lateinit var prefs: SharedPreferences
 
@@ -78,6 +79,11 @@ object Prefs {
     var appLockServiceWanted: Boolean
         get() = prefs.getBoolean(KEY_APP_LOCK_WANTED, false)
         set(value) = prefs.edit().putBoolean(KEY_APP_LOCK_WANTED, value).apply()
+
+    /** True when a parent phone locked settings on this phone. */
+    var parentOnly: Boolean
+        get() = prefs.getBoolean(KEY_PARENT_ONLY, false)
+        set(value) = prefs.edit().putBoolean(KEY_PARENT_ONLY, value).apply()
 
     /** True once the setup wizard has been finished, so it opens only once. */
     var onboardingDone: Boolean

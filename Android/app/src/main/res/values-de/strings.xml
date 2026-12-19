@@ -426,4 +426,5 @@
     <string name="onb_perms_sub">Einige Schalter liegen in den Android-Einstellungen. Netlock öffnet dir jeden Bildschirm.</string>
     <string name="onb_encourage_perms">Zwei Minuten hier und jede Ebene kann ihre Aufgabe tun.</string>
     <string name="onb_perms_note">Filter-VPN: prüft jede Anfrage. App-Sperrdienst: sperrt gewählte Apps und Limits. Nutzungszugriff: misst die App-Zeit für Limits. Device Admin: schützt Netlock vor dem Deinstallieren.</string>
+    <string name="parent_only_notice">Nur das Eltern-Telefon kann Einstellungen ändern.</string>
 </resources>

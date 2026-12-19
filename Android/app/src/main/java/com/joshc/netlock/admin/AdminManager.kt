@@ -27,6 +27,7 @@ object AdminManager {
     private const val KEY_UNINSTALL = "adminUninstallBlocked"
     private const val KEY_ALWAYS_ON = "adminAlwaysOn"
     private const val KEY_PARENT_APPS = "adminParentBlockedApps"
+    private const val KEY_PARENT_DISMISSED = "adminParentDismissedApps"
     private const val KEY_PARENT_PAUSED = "adminParentPaused"
     private const val KEY_INSTALLS = "adminInstallsBlocked"
 
@@ -96,7 +97,7 @@ object AdminManager {
         val app = context ?: return false
         if (packageName == app.packageName) return false
         // Apps blocked by the parent phone stay blocked until the parent lifts them.
-        if (!parentRestrictionsPaused() && packageName in parentBlockedApps()) return true
+        if (!parentRestrictionsPaused() && packageName in effectiveParentBlockedApps()) return true
         // Device Owner suspends the picked apps instead of bouncing them.
         if (!isOwner && appsLocked() && packageName in selectedApps()) return true
         return AppRules.blocked(app, packageName)
@@ -105,9 +106,33 @@ object AdminManager {
     /** Package names the parent phone chose to block. */
     fun parentBlockedApps(): List<String> = readList(KEY_PARENT_APPS)
 
+    /** Parent-chosen apps unlocked on this phone with the parent PIN. */
+    fun dismissedParentBlockedApps(): List<String> = readList(KEY_PARENT_DISMISSED)
+
+    /** Parent-chosen apps that are still blocked now. */
+    fun effectiveParentBlockedApps(): List<String> {
+        val dismissed = dismissedParentBlockedApps().toSet()
+        return parentBlockedApps().filter { it !in dismissed }
+    }
+
     /** Replaces the parent's blocked apps and applies the change. */
     fun setParentBlockedApps(packages: List<String>) {
         save(KEY_PARENT_APPS, JSONArray(packages.distinct()).toString())
+        syncLock()
+    }
+
+    /** Keeps the given parent-chosen apps off until the parent changes the list. */
+    fun dismissParentBlockedApps(packages: List<String>) {
+        if (packages.isEmpty()) return
+        val next = (dismissedParentBlockedApps() + packages).distinct()
+        save(KEY_PARENT_DISMISSED, JSONArray(next).toString())
+        syncLock()
+    }
+
+    /** Drops the child unlock, so the parent list applies again. */
+    fun clearDismissedParentBlockedApps() {
+        if (dismissedParentBlockedApps().isEmpty()) return
+        save(KEY_PARENT_DISMISSED, "[]")
         syncLock()
     }
 
@@ -186,7 +211,7 @@ object AdminManager {
      */
     private fun syncLock() {
         val local = if (appsLocked()) selectedApps() else emptyList()
-        val parent = if (!parentRestrictionsPaused()) parentBlockedApps() else emptyList()
+        val parent = if (!parentRestrictionsPaused()) effectiveParentBlockedApps() else emptyList()
         val active = (local + parent).distinct()
         val previous = lockedApps()
         val added = active.filter { it !in previous }

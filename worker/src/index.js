@@ -114,6 +114,7 @@ function defaultSettings() {
     allowOtherVPN: false,
     denyRemoval: true,
     denyInstalls: true,
+    parentOnly: false,
     version: 1,
     updatedAt: Date.now(),
   };
@@ -169,6 +170,7 @@ function sanitiseSettings(body, previous) {
     allowOtherVPN: bool(body.allowOtherVPN, base.allowOtherVPN ?? false),
     denyRemoval: bool(body.denyRemoval, base.denyRemoval ?? true),
     denyInstalls: bool(body.denyInstalls, base.denyInstalls ?? true),
+    parentOnly: bool(body.parentOnly, base.parentOnly ?? false),
     version: Number(previous?.version || 0) + 1,
     updatedAt: Date.now(),
   };

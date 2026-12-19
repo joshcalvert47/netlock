@@ -51,6 +51,7 @@ data class FamilySettings(
     val allowOtherVPN: Boolean = false,
     val denyRemoval: Boolean = true,
     val denyInstalls: Boolean = true,
+    val parentOnly: Boolean = false,
     val version: Int = 1,
     val updatedAt: Long? = null
 ) {
@@ -76,6 +77,7 @@ data class FamilySettings(
             .put("allowOtherVPN", allowOtherVPN)
             .put("denyRemoval", denyRemoval)
             .put("denyInstalls", denyInstalls)
+            .put("parentOnly", parentOnly)
             .put("version", version)
             .let { if (updatedAt != null) it.put("updatedAt", updatedAt) else it }
     }
@@ -119,6 +121,7 @@ data class FamilySettings(
                 allowOtherVPN = json.optBoolean("allowOtherVPN", false),
                 denyRemoval = json.optBoolean("denyRemoval", true),
                 denyInstalls = json.optBoolean("denyInstalls", true),
+                parentOnly = json.optBoolean("parentOnly", false),
                 version = json.optInt("version", 1),
                 updatedAt = if (json.has("updatedAt") && !json.isNull("updatedAt")) json.optLong("updatedAt") else null
             )
@@ -423,6 +426,7 @@ object FamilyLink {
             settings.sites.map { it.lowercase() } == Sites.current() &&
             settings.allow.map { AllowedSite(it.domain, it.until) } == allow &&
             settings.blockedApps.toSet() == AdminManager.parentBlockedApps().toSet() &&
+            settings.parentOnly == Prefs.parentOnly &&
             settings.quietOn == Schedule.enabled &&
             settings.quietStart == Schedule.startMinute &&
             settings.quietEnd == Schedule.endMinute &&
@@ -449,6 +453,7 @@ object FamilyLink {
             allowOtherVPN = Prefs.allowOtherVPN,
             denyRemoval = AdminManager.isUninstallBlocked(),
             denyInstalls = AdminManager.isInstallsBlocked(),
+            parentOnly = Prefs.parentOnly,
             version = 0,
             updatedAt = null
         )
@@ -462,7 +467,14 @@ object FamilyLink {
         Prefs.allowOtherVPN = settings.allowOtherVPN
         Sites.replace(settings.sites)
         Allowlist.replace(settings.allow.map { Allowlist.Entry(it.domain, it.until) })
-        AdminManager.setParentBlockedApps(settings.blockedApps)
+        // Keep a child unlock until the parent changes the blocked app list.
+        val incomingApps = settings.blockedApps.distinct()
+        val previousApps = AdminManager.parentBlockedApps().toSet()
+        if (incomingApps.toSet() != previousApps) {
+            AdminManager.clearDismissedParentBlockedApps()
+        }
+        AdminManager.setParentBlockedApps(incomingApps)
+        Prefs.parentOnly = settings.parentOnly
         AdminManager.setParentRestrictionsPaused(settings.paused)
         AdminManager.setUninstallBlocked(settings.denyRemoval)
         AdminManager.setInstallsBlocked(settings.denyInstalls)

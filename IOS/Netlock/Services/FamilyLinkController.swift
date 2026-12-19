@@ -58,6 +58,7 @@ struct FamilySettings: Codable, Equatable {
     var allowOtherVPN: Bool
     var denyRemoval: Bool
     var denyInstalls: Bool
+    var parentOnly: Bool
     var version: Int
     var updatedAt: Double?
 
@@ -76,6 +77,7 @@ struct FamilySettings: Codable, Equatable {
         allowOtherVPN: Bool,
         denyRemoval: Bool,
         denyInstalls: Bool,
+        parentOnly: Bool,
         version: Int,
         updatedAt: Double?
     ) {
@@ -93,6 +95,7 @@ struct FamilySettings: Codable, Equatable {
         self.allowOtherVPN = allowOtherVPN
         self.denyRemoval = denyRemoval
         self.denyInstalls = denyInstalls
+        self.parentOnly = parentOnly
         self.version = version
         self.updatedAt = updatedAt
     }
@@ -115,6 +118,7 @@ struct FamilySettings: Codable, Equatable {
         allowOtherVPN = try c.decodeIfPresent(Bool.self, forKey: .allowOtherVPN) ?? false
         denyRemoval = try c.decodeIfPresent(Bool.self, forKey: .denyRemoval) ?? true
         denyInstalls = try c.decodeIfPresent(Bool.self, forKey: .denyInstalls) ?? true
+        parentOnly = try c.decodeIfPresent(Bool.self, forKey: .parentOnly) ?? false
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
         updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt)
     }
@@ -279,6 +283,7 @@ final class FamilyLinkController {
             allowOtherVPN: model.allowOtherVPN,
             denyRemoval: model.appRemovalBlocked,
             denyInstalls: model.appInstallsBlocked,
+            parentOnly: model.parentOnlySettings,
             version: 0,
             updatedAt: nil
         )
@@ -416,7 +421,8 @@ final class FamilyLinkController {
             let summary = changeSummary(settings, model: model)
             let needsApply = parentChanged
                 || (settings.adultFilter != model.adultFilterOn && model.isAuthorized)
-                || Set(settings.blockedApps) != Set(model.parentBlockedApps)
+                || (Set(settings.blockedApps) != Set(model.parentBlockedApps)
+                    && Set(settings.blockedApps) != Set(model.dismissedParentBlockedApps))
                 || settings.skinMask != model.skinFilterOn
                 || settings.quietOn != model.bedtimeOn
                 || settings.quietStart != model.bedtimeStart
@@ -427,6 +433,7 @@ final class FamilyLinkController {
                 || settings.allowOtherVPN != model.allowOtherVPN
                 || settings.denyRemoval != model.appRemovalBlocked
                 || settings.denyInstalls != model.appInstallsBlocked
+                || settings.parentOnly != model.parentOnlySettings
             if needsApply {
                 await apply(settings, to: model)
                 appliedVersion = settings.version
@@ -468,7 +475,8 @@ final class FamilyLinkController {
         if settings.allow.count != model.allowedSites.count {
             parts.append("Allowed sites changed")
         }
-        if Set(settings.blockedApps) != Set(model.parentBlockedApps) {
+        if Set(settings.blockedApps) != Set(model.parentBlockedApps),
+           Set(settings.blockedApps) != Set(model.dismissedParentBlockedApps) {
             parts.append("Blocked apps changed")
         }
         if settings.quietOn != model.bedtimeOn
@@ -493,6 +501,9 @@ final class FamilyLinkController {
         }
         if settings.denyInstalls != model.appInstallsBlocked {
             parts.append(settings.denyInstalls ? "New installs blocked" : "New installs allowed")
+        }
+        if settings.parentOnly != model.parentOnlySettings {
+            parts.append(settings.parentOnly ? "Child settings locked" : "Child settings unlocked")
         }
         return parts.prefix(2).joined(separator: ", ")
     }

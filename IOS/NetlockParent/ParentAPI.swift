@@ -32,6 +32,7 @@ struct ChildSettings: Codable, Equatable {
     var allowOtherVPN: Bool
     var denyRemoval: Bool
     var denyInstalls: Bool
+    var parentOnly: Bool
     var version: Int
     var updatedAt: Double?
 
@@ -50,6 +51,7 @@ struct ChildSettings: Codable, Equatable {
         allowOtherVPN: false,
         denyRemoval: true,
         denyInstalls: true,
+        parentOnly: false,
         version: 1,
         updatedAt: nil
     )
@@ -69,6 +71,7 @@ struct ChildSettings: Codable, Equatable {
         allowOtherVPN: Bool,
         denyRemoval: Bool,
         denyInstalls: Bool,
+        parentOnly: Bool,
         version: Int,
         updatedAt: Double?
     ) {
@@ -86,6 +89,7 @@ struct ChildSettings: Codable, Equatable {
         self.allowOtherVPN = allowOtherVPN
         self.denyRemoval = denyRemoval
         self.denyInstalls = denyInstalls
+        self.parentOnly = parentOnly
         self.version = version
         self.updatedAt = updatedAt
     }
@@ -108,6 +112,7 @@ struct ChildSettings: Codable, Equatable {
         allowOtherVPN = try c.decodeIfPresent(Bool.self, forKey: .allowOtherVPN) ?? false
         denyRemoval = try c.decodeIfPresent(Bool.self, forKey: .denyRemoval) ?? true
         denyInstalls = try c.decodeIfPresent(Bool.self, forKey: .denyInstalls) ?? true
+        parentOnly = try c.decodeIfPresent(Bool.self, forKey: .parentOnly) ?? false
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
         updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt)
     }

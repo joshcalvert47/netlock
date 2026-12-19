@@ -54,6 +54,9 @@ struct RootView: View {
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView()
         }
+        .onChange(of: model.parentOnlySettings) { _, locked in
+            if locked { showOnboarding = false }
+        }
         .alert(
             "Netlock",
             // While setup is up it shows its own alert; raising one from this
@@ -96,6 +99,11 @@ struct RootView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay {
+                if model.parentOnlySettings {
+                    ParentOnlyOverlay()
+                }
+            }
 
             tabBar
         }
@@ -176,5 +184,29 @@ struct RootView: View {
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .animation(.snappy(duration: 0.2), value: isSelected)
+    }
+}
+
+/// Covers the settings screens when a parent phone locked them: the screens
+/// stay visible but greyed out, and no tap reaches a control.
+private struct ParentOnlyOverlay: View {
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black.opacity(0.35)
+                .contentShape(Rectangle())
+                .onTapGesture {}
+
+            Text("Only your parent phone can change settings.")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.top, 16)
+                .padding(.horizontal, 24)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
     }
 }

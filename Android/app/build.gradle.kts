@@ -12,8 +12,8 @@ android {
         applicationId = "com.joshc.netlock"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.7"
+        versionCode = 4
+        versionName = "1.8"
     }
 
     buildTypes {
