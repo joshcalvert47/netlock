@@ -65,8 +65,9 @@ class MainActivity : ComponentActivity() {
     private fun handleNotificationTap(intent: Intent?) {
         val childId = intent?.getStringExtra("childId")
         val eventId = intent?.getStringExtra("eventId")
+        val kind = intent?.getStringExtra("kind")
         if (childId != null || eventId != null) {
-            model.onNotificationTap(childId, eventId)
+            model.onNotificationTap(childId, eventId, kind)
         }
     }
 }

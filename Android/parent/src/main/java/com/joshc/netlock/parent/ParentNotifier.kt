@@ -32,7 +32,8 @@ object ParentNotifier {
         title: String,
         body: String,
         childId: String? = null,
-        eventId: String? = null
+        eventId: String? = null,
+        kind: String? = null
     ) {
         createChannel(context)
         val manager = NotificationManagerCompat.from(context)
@@ -41,6 +42,7 @@ object ParentNotifier {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             if (childId != null) putExtra("childId", childId)
             if (eventId != null) putExtra("eventId", eventId)
+            if (kind != null) putExtra("kind", kind)
         }
         val pending = PendingIntent.getActivity(
             context,

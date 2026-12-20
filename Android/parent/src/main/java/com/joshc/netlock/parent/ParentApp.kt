@@ -105,10 +105,10 @@ fun ParentApp(model: ParentModel) {
                 var openChildId by remember { mutableStateOf<String?>(null) }
                 var showAdd by remember { mutableStateOf(false) }
 
-                // Tapping a push notification opens that child.
-                LaunchedEffect(state.pendingChildId) {
+                // Tapping a push notification opens that child, or the request screen.
+                LaunchedEffect(state.pendingChildId, state.pendingRequestId) {
                     val target = state.pendingChildId
-                    if (target != null) {
+                    if (target != null && state.pendingRequestId == null) {
                         openChildId = target
                         model.clearPendingChild()
                     }
@@ -150,7 +150,8 @@ fun ParentApp(model: ParentModel) {
                                     state = state,
                                     onRefresh = { model.refresh(silent = state.children.isNotEmpty()) },
                                     onViewed = model::markAllViewed,
-                                    onUnlink = model::unlink
+                                    onUnlink = model::unlink,
+                                    onReviewRequest = model::reviewRequest
                                 )
 
                                 ParentTab.SETTINGS -> SettingsPage(
@@ -171,6 +172,21 @@ fun ParentApp(model: ParentModel) {
                             onSelect = { tab = it }
                         )
                     }
+                }
+
+                val reviewChildId = state.pendingChildId
+                val reviewRequestId = state.pendingRequestId
+                if (reviewChildId != null && reviewRequestId != null) {
+                    RequestReviewScreen(
+                        model = model,
+                        state = state,
+                        childId = reviewChildId,
+                        requestId = reviewRequestId,
+                        onClose = {
+                            model.clearPendingRequest()
+                            model.clearPendingChild()
+                        }
+                    )
                 }
 
                 val openChild = state.children.firstOrNull { it.childId == openChildId }
@@ -505,7 +521,8 @@ private fun AlertsPage(
     state: ParentModel.State,
     onRefresh: () -> Unit,
     onViewed: () -> Unit,
-    onUnlink: (String) -> Unit
+    onUnlink: (String) -> Unit,
+    onReviewRequest: (String, String) -> Unit
 ) {
     val alerts = state.alerts
     var confirmUnlink by remember { mutableStateOf<AlertItem?>(null) }
@@ -542,6 +559,9 @@ private fun AlertsPage(
                         event = item.event,
                         onUnlink = if (item.event.kind == "unlink") {
                             { confirmUnlink = item }
+                        } else null,
+                        onOpen = if (item.event.kind == "request") {
+                            { onReviewRequest(item.child.childId, item.event.id) }
                         } else null
                     )
                     if (index != items.lastIndex) ParentDivider()
@@ -570,11 +590,16 @@ private fun AlertsPage(
 }
 
 @Composable
-private fun AlertRow(child: ChildRecord, event: ChildEvent, onUnlink: (() -> Unit)? = null) {
+private fun AlertRow(
+    child: ChildRecord,
+    event: ChildEvent,
+    onUnlink: (() -> Unit)? = null,
+    onOpen: (() -> Unit)? = null
+) {
     val p = palette
     val tint = eventTint(event)
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().clickable(enabled = onOpen != null) { onOpen?.invoke() },
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top
     ) {
@@ -987,7 +1012,7 @@ private fun ChildDetailScreen(
     }
 
     // Opened from a site request notification: show allow or deny at once.
-    val promptRequest = state.pendingRequestId?.let { id ->
+    val promptRequest = state.pendingRequestId?.takeIf { state.pendingChildId == child.childId }?.let { id ->
         child.requests.firstOrNull { it.id == id && it.isOpen }
     }
     if (promptRequest != null) {
@@ -1882,4 +1907,138 @@ private fun eventSymbol(event: ChildEvent): ImageVector = when (event.kind) {
     "unlink" -> Icons.Rounded.Link
     "parent" -> Icons.Rounded.Edit
     else -> Icons.Rounded.Notifications
+}
+
+// MARK: - Site request screen
+
+/**
+ * A site request on its own screen, opened from a notification or an alert row.
+ * The parent picks an allow time or denies it. The answer is sent at once, and
+ * the child phone gets the new allow list on its next sync or push.
+ */
+@Composable
+private fun RequestReviewScreen(
+    model: ParentModel,
+    state: ParentModel.State,
+    childId: String,
+    requestId: String,
+    onClose: () -> Unit
+) {
+    val p = palette
+    val child = state.children.firstOrNull { it.childId == childId }
+    val request = child?.requests?.firstOrNull { it.id == requestId }
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    var localError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(requestId) { model.refresh(silent = true) }
+    LaunchedEffect(request?.state, busy) {
+        if (busy && request != null && !request.isOpen) {
+            busy = false
+            result = if (request.wasAllowed) "${request.domain} is now allowed" else "${request.domain} was denied"
+        }
+    }
+    LaunchedEffect(state.error, busy) {
+        val error = state.error
+        if (busy && error != null) {
+            busy = false
+            localError = error
+            model.dismissMessage()
+        }
+    }
+    BackHandler(onBack = onClose)
+
+    fun answer(allow: Boolean, minutes: Long?) {
+        val target = request ?: return
+        if (busy) return
+        busy = true
+        localError = null
+        model.answerRequest(childId, target.id, allow, minutes)
+    }
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        ParentDetailScreen(
+            symbol = Icons.Rounded.Public,
+            title = "Site request",
+            subtitle = child?.name ?: "Child phone",
+            isBusy = state.isLoading || busy,
+            onBack = onClose,
+            onReload = { model.refresh(silent = true) }
+        ) {
+            if (request == null) {
+                SectionCard {
+                    NoticeCard(
+                        symbol = Icons.Rounded.Public,
+                        title = "Request not found",
+                        message = "This request may already be answered or the child phone is no longer linked.",
+                        tint = p.orange
+                    )
+                    GlassButton(text = "Close", onClick = onClose, prominent = false)
+                }
+            } else {
+                SectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SymbolTile(Icons.Rounded.Public, if (result == null) p.orange else p.accent)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(request.domain, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = p.ink)
+                            Text(timeText(request.at), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+                        }
+                    }
+                    if (request.note.isNotBlank()) {
+                        Text(
+                            "“${request.note}”",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.body
+                        )
+                    }
+                }
+
+                val done = result
+                when {
+                    done != null -> SectionCard {
+                        NoticeCard(
+                            symbol = Icons.Rounded.CheckCircle,
+                            title = done,
+                            message = "The child phone gets the change on its next sync or push.",
+                            tint = p.accent
+                        )
+                        GlassButton(text = "Done", onClick = onClose)
+                    }
+                    request.isOpen -> CardGroup(
+                        title = "Your answer",
+                        footer = "Allowing adds this site to the child's allow list for the time you pick. Denying keeps it blocked."
+                    ) {
+                        AnswerChip("Allow 30 minutes", Modifier.fillMaxWidth()) { answer(true, 30L) }
+                        AnswerChip("Allow 1 hour", Modifier.fillMaxWidth()) { answer(true, 60L) }
+                        AnswerChip("Allow 1 day", Modifier.fillMaxWidth()) { answer(true, 24L * 60L) }
+                        AnswerChip("Allow 1 week", Modifier.fillMaxWidth()) { answer(true, 7L * 24L * 60L) }
+                        AnswerChip("Allow always", Modifier.fillMaxWidth()) { answer(true, null) }
+                        AnswerChip("Deny", Modifier.fillMaxWidth(), danger = true) { answer(false, null) }
+                    }
+                    else -> SectionCard {
+                        StatusBadge(
+                            text = if (request.wasAllowed) "Allowed · ${expiryText(request.until)}" else "Denied",
+                            tint = if (request.wasAllowed) p.accent else p.red
+                        )
+                        GlassButton(text = "Done", onClick = onClose)
+                    }
+                }
+
+                val message = localError ?: state.error
+                if (message != null) {
+                    SectionCard {
+                        Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.red)
+                    }
+                }
+            }
+        }
+    }
 }

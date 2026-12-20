@@ -43,9 +43,10 @@ class ParentPushService : FirebaseMessagingService() {
             ?: "Open Netlock Parent to see what changed."
         val childId = data["childId"]
         val eventId = data["eventId"]
+        val kind = data["kind"]
         // In the foreground the system does not show the notification itself.
         if (message.notification != null || data.isNotEmpty()) {
-            ParentNotifier.post(applicationContext, title, body, childId, eventId)
+            ParentNotifier.post(applicationContext, title, body, childId, eventId, kind)
         }
         sendBroadcast(
             Intent(ACTION_REFRESH).setPackage(packageName)

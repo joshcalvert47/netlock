@@ -188,15 +188,24 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Called when the parent taps a push notification. */
-    fun onNotificationTap(childId: String?, eventId: String?) {
+    fun onNotificationTap(childId: String?, eventId: String?, kind: String? = null) {
         _state.update {
             it.copy(
                 pendingChildId = childId?.takeIf { value -> value.isNotBlank() } ?: it.pendingChildId,
-                // A request event id opens the allow or deny prompt on the child page.
-                pendingRequestId = eventId?.takeIf { value -> value.isNotBlank() } ?: it.pendingRequestId
+                // A site request opens the allow or deny screen at once.
+                pendingRequestId = if (kind == "request") {
+                    eventId?.takeIf { value -> value.isNotBlank() } ?: it.pendingRequestId
+                } else {
+                    it.pendingRequestId
+                }
             )
         }
         refresh(silent = true)
+    }
+
+    /** Opens the allow or deny screen for one site request. */
+    fun reviewRequest(childId: String, requestId: String) {
+        _state.update { it.copy(pendingChildId = childId, pendingRequestId = requestId) }
     }
 
     fun clearPendingChild() {
@@ -233,7 +242,8 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                     "${child.name}: ${event.title()}",
                     event.detail,
                     childId = child.childId,
-                    eventId = event.id
+                    eventId = event.id,
+                    kind = event.kind
                 )
                 updated = updated + event.id
             }

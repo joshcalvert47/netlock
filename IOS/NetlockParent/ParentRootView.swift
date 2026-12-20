@@ -29,6 +29,7 @@ struct ParentRootView: View {
     @State private var opened: Set<ParentTab> = [.children]
     @State private var showAdd = false
     @State private var childrenPath = NavigationPath()
+    @State private var reviewTarget: RequestTarget?
 
     private var hasUnseenAlerts: Bool {
         model.children.contains { model.hasUnseenEvents($0) }
@@ -57,6 +58,9 @@ struct ParentRootView: View {
         }
         .sheet(isPresented: $showAdd) {
             AddChildView()
+        }
+        .fullScreenCover(item: $reviewTarget) { target in
+            RequestReviewView(childId: target.childId, requestId: target.requestId)
         }
         .task {
             await model.refresh()
@@ -103,6 +107,13 @@ struct ParentRootView: View {
         ParentRoute.pendingChildId = nil
         opened.insert(.children)
         tab = .children
+        // A site request notification opens the allow or deny screen at once.
+        if let requestId = ParentRoute.pendingRequestId {
+            ParentRoute.pendingRequestId = nil
+            childrenPath = NavigationPath()
+            reviewTarget = RequestTarget(childId: childId, requestId: requestId)
+            return
+        }
         childrenPath = NavigationPath([childId])
     }
 
@@ -372,6 +383,7 @@ private struct ChildRow: View {
 
 struct ParentAlertsPage: View {
     @Environment(ParentModel.self) private var model
+    @State private var reviewTarget: RequestTarget?
 
     private var alerts: [ChildAlert] { model.alerts }
 
@@ -407,15 +419,27 @@ struct ParentAlertsPage: View {
                     ) {
                         let items = Array(alerts.prefix(40))
                         ForEach(items) { item in
-                            if item.event.kind == "request" || item.event.kind == "unlink" {
-                                NavigationLink {
-                                    ChildDetailView(childId: item.child.childId)
-                                        .onAppear { model.acceptRequest(item.event.id) }
+                            if item.event.kind == "request" {
+                                Button {
+                                    model.acceptRequest(item.event.id)
+                                    reviewTarget = RequestTarget(childId: item.child.childId, requestId: item.event.id)
                                 } label: {
                                     AlertRow(
                                         child: item.child,
                                         event: item.event,
                                         accepted: model.isAccepted(item.event.id)
+                                    )
+                                }
+                                .buttonStyle(PressableStyle())
+                                .tint(.primary)
+                            } else if item.event.kind == "unlink" {
+                                NavigationLink {
+                                    ChildDetailView(childId: item.child.childId)
+                                } label: {
+                                    AlertRow(
+                                        child: item.child,
+                                        event: item.event,
+                                        accepted: false
                                     )
                                 }
                                 .buttonStyle(PressableStyle())
@@ -433,6 +457,9 @@ struct ParentAlertsPage: View {
             }
             .refreshable { await model.refresh() }
             .onAppear { model.markAllViewed() }
+            .fullScreenCover(item: $reviewTarget) { target in
+                RequestReviewView(childId: target.childId, requestId: target.requestId)
+            }
         }
     }
 }

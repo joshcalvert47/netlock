@@ -1,5 +1,13 @@
 import SwiftUI
 
+/// A site request to review on its own screen, opened from a notification or
+/// an alert row.
+struct RequestTarget: Identifiable, Equatable {
+    let childId: String
+    let requestId: String
+    var id: String { childId + "|" + requestId }
+}
+
 enum AllowDuration: String, CaseIterable, Identifiable {
     case thirtyMinutes
     case oneHour
@@ -913,5 +921,182 @@ struct ChildDetailView: View {
     private func dateText(_ milliseconds: Double) -> String {
         Date(timeIntervalSince1970: milliseconds / 1000)
             .formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+// MARK: - Site request screen
+
+/// A site request on its own screen. The parent picks an allow time or denies
+/// it. The answer is sent to the server at once, and the child phone gets the
+/// new allow list on its next sync or push.
+struct RequestReviewView: View {
+    @Environment(ParentModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    let childId: String
+    let requestId: String
+
+    @State private var busy = false
+    @State private var result: String?
+    @State private var errorText: String?
+
+    private var child: ChildRecord? { model.child(childId) }
+    private var request: ChildRequest? { child?.requestList.first(where: { $0.id == requestId }) }
+
+    private let choices: [(label: String, minutes: Double?)] = [
+        ("Allow for 30 minutes", 30),
+        ("Allow for 1 hour", 60),
+        ("Allow for 1 day", 24 * 60),
+        ("Allow for 1 week", 7 * 24 * 60),
+        ("Allow always", nil),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            ScreenScaffold(
+                symbol: "questionmark.bubble.fill",
+                title: "Site request",
+                subtitle: child?.name ?? "Child phone",
+                tint: Theme.orange,
+                isRefreshing: busy,
+                onRefresh: { Task { await model.refresh(silent: true) } }
+            ) {
+                if let request {
+                    Card {
+                        HStack(spacing: 12) {
+                            SymbolTile(symbol: "globe", tint: result == nil ? Theme.orange : Theme.accent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(request.domain)
+                                    .font(.system(size: 20, weight: .bold))
+                                    .foregroundStyle(Theme.ink)
+                                Text(request.timeText)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Theme.body)
+                            }
+                        }
+                        if let note = request.note, !note.isEmpty {
+                            Text("\"\(note)\"")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.body)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
+                    if let result {
+                        Card {
+                            NoticeCard(
+                                symbol: "checkmark.circle.fill",
+                                tint: Theme.accent,
+                                title: result,
+                                message: "The child phone gets the change on its next sync or push."
+                            )
+                            Button {
+                                dismiss()
+                            } label: {
+                                Text("Done")
+                            }
+                            .buttonStyle(GlassButtonStyle())
+                        }
+                    } else if request.isOpen {
+                        CardGroup(
+                            title: "Your answer",
+                            footer: "Allowing adds this site to the child's allow list for the time you pick. Denying keeps it blocked."
+                        ) {
+                            ForEach(choices, id: \.label) { choice in
+                                Button {
+                                    answer(request, allow: true, minutes: choice.minutes)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "checkmark.circle.fill")
+                                        Text(choice.label)
+                                        Spacer(minLength: 0)
+                                    }
+                                }
+                                .buttonStyle(GlassButtonStyle(prominent: false))
+                                .disabled(busy)
+                            }
+
+                            Divider()
+
+                            Button {
+                                answer(request, allow: false, minutes: nil)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "xmark.circle.fill")
+                                    Text("Deny")
+                                    Spacer(minLength: 0)
+                                }
+                                .foregroundStyle(Theme.red)
+                            }
+                            .buttonStyle(GlassButtonStyle(prominent: false))
+                            .disabled(busy)
+                        }
+                    } else {
+                        Card {
+                            StatusBadge(
+                                text: request.stateText,
+                                tint: request.state == "allowed" ? Theme.accent : Theme.red
+                            )
+                            Button {
+                                dismiss()
+                            } label: {
+                                Text("Done")
+                            }
+                            .buttonStyle(GlassButtonStyle())
+                        }
+                    }
+
+                    if let text = errorText ?? model.message {
+                        Card {
+                            Text(text)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Theme.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                } else {
+                    Card {
+                        NoticeCard(
+                            symbol: "questionmark.bubble",
+                            tint: Theme.orange,
+                            title: "Request not found",
+                            message: "This request may already be answered or the child phone is no longer linked."
+                        )
+                        Button {
+                            dismiss()
+                        } label: {
+                            Text("Close")
+                        }
+                        .buttonStyle(GlassButtonStyle())
+                    }
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Close") { dismiss() }
+                        .font(.system(size: 16, weight: .semibold))
+                }
+            }
+        }
+        .task {
+            await model.refresh(silent: true)
+            if model.child(childId) == nil { errorText = nil }
+        }
+    }
+
+    private func answer(_ request: ChildRequest, allow: Bool, minutes: Double?) {
+        guard !busy else { return }
+        busy = true
+        errorText = nil
+        Task {
+            let ok = await model.answerRequest(childId: childId, requestId: request.id, allow: allow, minutes: minutes)
+            busy = false
+            if ok {
+                result = allow ? "\(request.domain) is now allowed" : "\(request.domain) was denied"
+            } else if let message = model.message {
+                errorText = message
+                model.message = nil
+            }
+        }
     }
 }
