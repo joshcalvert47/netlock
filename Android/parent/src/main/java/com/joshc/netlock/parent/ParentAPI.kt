@@ -112,8 +112,24 @@ data class ChildEvent(val id: String, val kind: String, val detail: String, val 
         "setting" -> "Setting changed on the child phone"
         "tamper" -> "Protection trouble"
         "request" -> "Change request from child"
+        "unlink" -> "Unlink request from child"
+        "parent" -> "Settings changed by a parent"
         else -> "Child phone activity"
     }
+}
+
+/** One site request the child phone sent to the parent. */
+data class SiteRequest(
+    val id: String,
+    val domain: String,
+    val note: String,
+    val state: String,
+    val at: Long,
+    val decidedAt: Long?,
+    val until: Long?
+) {
+    val isOpen: Boolean get() = state == "open"
+    val wasAllowed: Boolean get() = state == "allowed"
 }
 
 data class ChildStatus(
@@ -137,47 +153,69 @@ data class ChildRecord(
     val settings: ChildSettings,
     val status: ChildStatus,
     val events: List<ChildEvent>,
+    val requests: List<SiteRequest> = emptyList(),
     val installedApps: List<InstalledApp>
+)
+
+data class ChildrenPage(
+    val children: List<ChildRecord>,
+    val expiresAt: Long = 0,
+    val renewSoon: Boolean = false
 )
 
 data class ClaimResult(
     val token: String,
+    val expiresAt: Long = 0,
     val childId: String,
     val child: ChildRecord? = null,
     val children: List<ChildRecord>? = null
 )
 
-class ParentApiError(val status: Int, message: String) : Exception(message)
+data class TokenResult(val token: String, val expiresAt: Long, val familyId: String)
+
+data class InviteResult(val code: String, val expiresIn: Int)
+
+data class AnswerResult(val request: SiteRequest?, val settings: ChildSettings?)
+
+class ParentApiError(
+    val status: Int,
+    message: String,
+    val body: JSONObject? = null
+) : Exception(message)
 
 object ParentAPI {
-    const val BASE = "https://netlock.jcalv.workers.dev"
+    const val DEFAULT_BASE = "https://netlock.jcalv.workers.dev"
+
+    /** Set from the app's server URL setting. The default is the public Worker. */
+    @Volatile
+    var baseUrl: String = DEFAULT_BASE
+
+    fun configure(url: String?) {
+        val cleaned = url?.trim()?.trimEnd('/').orEmpty()
+        baseUrl = if (cleaned.startsWith("https://") || cleaned.startsWith("http://")) cleaned else DEFAULT_BASE
+    }
 
     suspend fun claimCode(code: String, parentName: String, token: String?): ClaimResult {
         val body = JSONObject().put("code", code).put("parentName", parentName)
         val data = send("POST", "/pair/claim", token, body)
-        val children = data.optJSONArray("children")?.let { array ->
-            buildList {
-                for (index in 0 until array.length()) {
-                    array.optJSONObject(index)?.let { add(parseChild(it)) }
-                }
-            }
-        }
+        val children = data.optJSONArray("children")?.let(::parseChildren)
         return ClaimResult(
             token = data.optString("token").ifEmpty { token.orEmpty() },
+            expiresAt = data.optLong("expiresAt", 0),
             childId = data.optString("childId"),
             child = data.optJSONObject("child")?.let { parseChild(it) },
             children = children
         )
     }
 
-    suspend fun children(token: String): List<ChildRecord> {
+    suspend fun children(token: String): ChildrenPage {
         val data = send("GET", "/children", token, null)
         val array = data.optJSONArray("children") ?: JSONArray()
-        return buildList {
-            for (index in 0 until array.length()) {
-                array.optJSONObject(index)?.let { add(parseChild(it)) }
-            }
-        }
+        return ChildrenPage(
+            children = parseChildren(array),
+            expiresAt = data.optLong("expiresAt", 0),
+            renewSoon = data.optBoolean("renewSoon", false)
+        )
     }
 
     suspend fun updateSettings(token: String, childId: String, settings: ChildSettings): ChildSettings {
@@ -194,6 +232,84 @@ object ParentAPI {
         send("POST", "/child/$childId/unlink", token, null)
     }
 
+    /** Answers a site request from the child phone. */
+    suspend fun answerRequest(
+        token: String,
+        childId: String,
+        requestId: String,
+        allow: Boolean,
+        minutes: Long?
+    ): AnswerResult {
+        val body = JSONObject().put("id", requestId).put("allow", allow)
+        if (minutes != null) body.put("minutes", minutes) else body.put("minutes", JSONObject.NULL)
+        val data = send("POST", "/child/$childId/request", token, body)
+        return AnswerResult(
+            request = data.optJSONObject("request")?.let(::parseRequest),
+            settings = data.optJSONObject("settings")?.let { ChildSettings.fromJson(it) }
+        )
+    }
+
+    suspend fun registerPush(token: String, pushToken: String) {
+        send("POST", "/parent/push", token, JSONObject().put("platform", "android").put("token", pushToken))
+    }
+
+    suspend fun removePush(token: String) {
+        send("DELETE", "/parent/push", token, null)
+    }
+
+    suspend fun refreshToken(token: String): TokenResult {
+        val data = send("POST", "/parent/refresh", token, JSONObject())
+        return TokenResult(
+            token = data.optString("token"),
+            expiresAt = data.optLong("expiresAt", 0),
+            familyId = data.optString("familyId")
+        )
+    }
+
+    suspend fun revoke(token: String) {
+        send("POST", "/parent/revoke", token, JSONObject())
+    }
+
+    suspend fun invite(token: String): InviteResult {
+        val data = send("POST", "/family/invite", token, JSONObject())
+        return InviteResult(
+            code = data.optString("code"),
+            expiresIn = data.optInt("expiresIn", 600)
+        )
+    }
+
+    suspend fun joinFamily(code: String, parentName: String): ClaimResult {
+        val body = JSONObject().put("code", code).put("parentName", parentName)
+        val data = send("POST", "/family/join", null, body)
+        return ClaimResult(
+            token = data.optString("token"),
+            expiresAt = data.optLong("expiresAt", 0),
+            childId = "",
+            child = null,
+            children = data.optJSONArray("children")?.let(::parseChildren) ?: emptyList()
+        )
+    }
+
+    suspend fun deleteFamily(token: String) {
+        send("POST", "/family/delete", token, JSONObject())
+    }
+
+    private fun parseChildren(array: JSONArray): List<ChildRecord> = buildList {
+        for (index in 0 until array.length()) {
+            array.optJSONObject(index)?.let { add(parseChild(it)) }
+        }
+    }
+
+    private fun parseRequest(item: JSONObject): SiteRequest = SiteRequest(
+        id = item.optString("id"),
+        domain = item.optString("domain"),
+        note = item.optString("note"),
+        state = item.optString("state").ifEmpty { "open" },
+        at = item.optLong("at"),
+        decidedAt = if (item.has("decidedAt") && !item.isNull("decidedAt")) item.optLong("decidedAt") else null,
+        until = if (item.has("until") && !item.isNull("until")) item.optLong("until").takeIf { it > 0 } else null
+    )
+
     private fun parseChild(json: JSONObject): ChildRecord {
         val statusJson = json.optJSONObject("status") ?: JSONObject()
         val events = ArrayList<ChildEvent>()
@@ -209,6 +325,12 @@ object ParentAPI {
                         at = at
                     )
                 )
+            }
+        }
+        val requests = ArrayList<SiteRequest>()
+        json.optJSONArray("requests")?.let { array ->
+            for (index in 0 until array.length()) {
+                array.optJSONObject(index)?.let { requests.add(parseRequest(it)) }
             }
         }
         val apps = ArrayList<InstalledApp>()
@@ -238,6 +360,7 @@ object ParentAPI {
                 lastSeen = statusJson.optLong("lastSeen", 0)
             ),
             events = events,
+            requests = requests,
             installedApps = apps
         )
     }
@@ -248,7 +371,7 @@ object ParentAPI {
         token: String?,
         body: JSONObject?
     ): JSONObject = withContext(Dispatchers.IO) {
-        val connection = (URL(BASE + path).openConnection() as HttpURLConnection).apply {
+        val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 15_000
             readTimeout = 20_000
@@ -274,7 +397,7 @@ object ParentAPI {
             if (status !in 200..299) {
                 val message = json.optString("error").takeIf { it.isNotEmpty() }
                     ?: "The family server answered with an error ($status)."
-                throw ParentApiError(status, message)
+                throw ParentApiError(status, message, json)
             }
             json
         } catch (error: ParentApiError) {

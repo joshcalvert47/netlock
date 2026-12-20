@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Netlock Parent</string>
+    <!-- Family link server. Change this to point at your own Worker if you deploy one. -->
+    <string name="family_server_url" translatable="false">https://netlock.jcalv.workers.dev</string>
 </resources>

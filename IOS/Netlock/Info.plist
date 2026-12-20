@@ -41,6 +41,8 @@
 		<string>speedify</string>
 		<string>psiphon</string>
 	</array>
+	<key>FamilyServerURL</key>
+	<string></string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

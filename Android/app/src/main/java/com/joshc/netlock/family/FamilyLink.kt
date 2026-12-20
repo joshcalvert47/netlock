@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
 import android.provider.Settings
+import com.joshc.netlock.R
 import com.joshc.netlock.admin.AdminManager
 import com.joshc.netlock.data.Allowlist
 import com.joshc.netlock.data.AppRules
@@ -30,10 +31,43 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 
 /** A site the parent allowed, with an optional end time in milliseconds. */
 data class AllowedSite(val domain: String, val until: Long? = null)
+
+/** A site request the child phone sent to a parent. */
+data class SiteRequest(
+    val id: String,
+    val domain: String,
+    val note: String = "",
+    val state: String = "open",
+    val at: Long = 0,
+    val decidedAt: Long? = null,
+    val until: Long? = null
+) {
+    fun fromJson(json: JSONObject): SiteRequest = SiteRequest(
+        id = json.optString("id"),
+        domain = json.optString("domain"),
+        note = json.optString("note"),
+        state = json.optString("state").ifEmpty { "open" },
+        at = json.optLong("at", 0),
+        decidedAt = if (json.has("decidedAt") && !json.isNull("decidedAt")) json.optLong("decidedAt") else null,
+        until = if (json.has("until") && !json.isNull("until")) json.optLong("until").takeIf { it > 0 } else null
+    )
+
+    companion object {
+        fun listFromJson(array: JSONArray?): List<SiteRequest> {
+            if (array == null) return emptyList()
+            val out = ArrayList<SiteRequest>()
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val request = SiteRequest("", "").fromJson(item)
+                if (request.id.isNotEmpty() && request.domain.isNotEmpty()) out.add(request)
+            }
+            return out
+        }
+    }
+}
 
 /** The settings a parent phone can change on this phone. */
 data class FamilySettings(
@@ -152,6 +186,9 @@ object FamilyLink {
         val lastError: String? = null,
         val isPairing: Boolean = false,
         val isSyncing: Boolean = false,
+        val isRequesting: Boolean = false,
+        /** Site requests sent to the parent, newest first. */
+        val requests: List<SiteRequest> = emptyList(),
         /** Changes each time settings from the parent are applied, so UI refreshes. */
         val revision: Int = 0
     )
@@ -168,6 +205,7 @@ object FamilyLink {
     private const val KEY_SENT_APPS = "familySentApps"
     private const val KEY_LAST_TICK = "familyLastTick"
     private const val KEY_LAST_STATUS = "familyLastStatus"
+    private const val KEY_PUSH_TOKEN = "familyPushToken"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(State())
@@ -197,6 +235,7 @@ object FamilyLink {
         initialized = true
         if (_state.value.linked) {
             FamilySyncReceiver.schedule(context)
+            requestPushRegistration(context)
         }
     }
 
@@ -284,7 +323,8 @@ object FamilyLink {
             return false
         }
         return try {
-            val data = request(context, "GET", "/sync", query = childQuery(childId, secret))
+            val data = request(context, "GET", "/sync", headers = childHeaders(childId, secret))
+            val requests = SiteRequest.listFromJson(data.optJSONArray("requests"))
             if (data.optBoolean("linked", false)) {
                 val parentName = data.optString("parentName").takeIf { it.isNotEmpty() }
                 val settings = FamilySettings.fromJson(data.optJSONObject("settings") ?: JSONObject())
@@ -303,15 +343,18 @@ object FamilyLink {
                         codeExpiresAt = 0L,
                         lastError = null,
                         lastSyncAt = System.currentTimeMillis(),
-                        lastSyncMessage = "Linked and synced with parent"
+                        lastSyncMessage = "Linked and synced with parent",
+                        requests = requests
                     )
                 }
                 apply(context, settings)
                 FamilySyncReceiver.schedule(context)
+                requestPushRegistration(context)
                 postStatus(context, force = true)
                 postApps(context)
                 false
             } else {
+                update { it.copy(requests = requests) }
                 true
             }
         } catch (error: ApiError) {
@@ -354,7 +397,8 @@ object FamilyLink {
             try {
                 val childId = _state.value.childId ?: return@launch
                 val secret = prefs.getString(KEY_SECRET, null) ?: return@launch
-                val data = request(ctx, "GET", "/sync", query = childQuery(childId, secret))
+                val data = request(ctx, "GET", "/sync", headers = childHeaders(childId, secret))
+                val requests = SiteRequest.listFromJson(data.optJSONArray("requests"))
                 if (!data.optBoolean("linked", false)) {
                     clearStoredCredentials()
                     update {
@@ -364,6 +408,7 @@ object FamilyLink {
                             parentName = null,
                             lastError = "A parent unlinked this phone.",
                             isSyncing = false,
+                            requests = emptyList(),
                             revision = it.revision + 1
                         )
                     }
@@ -379,7 +424,8 @@ object FamilyLink {
                     it.copy(
                         parentName = parentName,
                         lastSyncAt = System.currentTimeMillis(),
-                        lastError = null
+                        lastError = null,
+                        requests = requests
                     )
                 }
                 if (needsApply) {
@@ -394,6 +440,7 @@ object FamilyLink {
                         }
                     }
                 }
+                requestPushRegistration(ctx)
                 postStatus(ctx, force = force)
                 postApps(ctx)
             } catch (error: ApiError) {
@@ -405,6 +452,7 @@ object FamilyLink {
                             linked = false,
                             parentName = null,
                             lastError = "A parent unlinked this phone.",
+                            requests = emptyList(),
                             revision = it.revision + 1
                         )
                     }
@@ -512,7 +560,7 @@ object FamilyLink {
                     ctx,
                     "POST",
                     "/event",
-                    query = childQuery(childId, secret),
+                    headers = childHeaders(childId, secret),
                     body = JSONObject().put("kind", kind).put("detail", detail)
                 )
             } catch (error: Exception) {
@@ -534,7 +582,7 @@ object FamilyLink {
                 context,
                 "POST",
                 "/apps",
-                query = childQuery(childId, secret),
+                headers = childHeaders(childId, secret),
                 body = JSONObject().put("apps", array)
             )
             prefs.edit().putString(KEY_SENT_APPS, text).apply()
@@ -559,7 +607,7 @@ object FamilyLink {
             .put("canary", "unknown")
             .put("appVersion", appVersion(context))
         try {
-            request(context, "POST", "/status", query = childQuery(childId, secret), body = payload)
+            request(context, "POST", "/status", headers = childHeaders(childId, secret), body = payload)
         } catch (error: Exception) {
             // A failed status report must never disturb the filter.
         }
@@ -573,23 +621,133 @@ object FamilyLink {
         }
     }
 
+    // MARK: - Site requests
+
+    /** Asks a parent to allow a site. The answer arrives on the next sync. */
+    fun requestSite(context: Context, rawDomain: String, note: String) {
+        if (_state.value.isRequesting) return
+        val domain = normaliseDomain(rawDomain)
+        if (domain == null) {
+            update { it.copy(lastError = "Enter a site name like example.com.") }
+            return
+        }
+        val childId = _state.value.childId
+        val secret = prefs.getString(KEY_SECRET, null)
+        if (childId == null || secret == null || !_state.value.linked) return
+        update { it.copy(isRequesting = true, lastError = null) }
+        val ctx = context.applicationContext
+        scope.launch {
+            try {
+                val body = JSONObject().put("domain", domain).put("note", note.trim().take(140))
+                val data = request(ctx, "POST", "/request", headers = childHeaders(childId, secret), body = body)
+                val request = data.optJSONObject("request")?.let { SiteRequest("", "").fromJson(it) }
+                update { state ->
+                    state.copy(
+                        isRequesting = false,
+                        requests = if (request != null) listOf(request) + state.requests.filterNot { it.id == request.id } else state.requests,
+                        lastError = null,
+                        lastSyncMessage = if (request != null) "Request sent to a parent for ${request.domain}" else state.lastSyncMessage
+                    )
+                }
+            } catch (error: ApiError) {
+                update { it.copy(isRequesting = false, lastError = error.message) }
+            } catch (error: Exception) {
+                update { it.copy(isRequesting = false, lastError = "Could not send the request. Check the connection.") }
+            }
+        }
+    }
+
+    private fun normaliseDomain(raw: String): String? {
+        var name = raw.trim().lowercase()
+            .removePrefix("https://")
+            .removePrefix("http://")
+        name = name.substringBefore('/')
+        name = name.removeSuffix(".")
+        if (!name.contains(".") || name.contains(" ") || name.length > 253) return null
+        if (name.contains("..") || !name.all { it.isLetterOrDigit() || it == '.' || it == '-' }) return null
+        return name
+    }
+
+    // MARK: - Push
+
+    /** Stores the FCM token and sends it to the server when this phone is linked. */
+    fun registerPushToken(context: Context, token: String) {
+        val clean = token.trim()
+        if (clean.isEmpty() || clean.length > 512) return
+        if (!::prefs.isInitialized) return
+        prefs.edit().putString(KEY_PUSH_TOKEN, clean).apply()
+        val childId = _state.value.childId ?: return
+        val secret = prefs.getString(KEY_SECRET, null) ?: return
+        if (!_state.value.linked) return
+        val ctx = context.applicationContext
+        scope.launch {
+            try {
+                request(
+                    ctx,
+                    "POST",
+                    "/push",
+                    headers = childHeaders(childId, secret),
+                    body = JSONObject().put("platform", "android").put("token", clean)
+                )
+            } catch (error: Exception) {
+                // Best effort. Push is optional; polling still works.
+            }
+        }
+    }
+
+    /**
+     * Asks Firebase for this phone's push token. Without a google-services.json
+     * the Firebase app does not start, so this quietly does nothing and the
+     * link keeps working by polling.
+     */
+    fun requestPushRegistration(context: Context) {
+        if (!::prefs.isInitialized) return
+        val ctx = context.applicationContext
+        try {
+            if (com.google.firebase.FirebaseApp.getApps(ctx).isEmpty()) return
+            com.google.firebase.messaging.FirebaseMessaging.getInstance().token
+                .addOnSuccessListener { token -> registerPushToken(ctx, token) }
+                .addOnFailureListener { /* Push stays off. Polling still works. */ }
+        } catch (error: Throwable) {
+            // Firebase classes are missing or the app is not configured.
+        }
+    }
+
     // MARK: - Unlink
 
+    /**
+     * Asks the parent to unlink this phone. The link stays until a parent
+     * confirms from the parent app, so a child phone cannot silently drop off
+     * the family. The saved credentials clear when /sync reports the unlink.
+     */
     fun unlink(context: Context) {
         val childId = _state.value.childId
         val secret = prefs.getString(KEY_SECRET, null)
+        val ctx = context.applicationContext
         scope.launch {
             if (childId != null && secret != null) {
                 try {
-                    request(context, "POST", "/unlink", query = childQuery(childId, secret))
+                    request(ctx, "POST", "/unlink", headers = childHeaders(childId, secret))
+                    update {
+                        it.copy(
+                            lastError = null,
+                            lastSyncMessage = "Unlink request sent. A parent must confirm it on the parent phone."
+                        )
+                    }
+                } catch (error: ApiError) {
+                    if (error.status == 401 || error.status == 404) {
+                        clearStoredCredentials()
+                        update { State(revision = it.revision + 1) }
+                    } else {
+                        update { it.copy(lastError = error.message) }
+                    }
                 } catch (error: Exception) {
-                    // Best effort. Clear this phone either way.
+                    update { it.copy(lastError = "Could not reach the family server. Check the connection.") }
                 }
+            } else {
+                clearStoredCredentials()
+                update { State(revision = it.revision + 1) }
             }
-        }
-        clearStoredCredentials()
-        update {
-            State(revision = it.revision + 1)
         }
     }
 
@@ -615,26 +773,35 @@ object FamilyLink {
 
     // MARK: - Networking
 
-    private fun childQuery(childId: String, secret: String): String {
-        val id = URLEncoder.encode(childId, "UTF-8")
-        val key = URLEncoder.encode(secret, "UTF-8")
-        return "childId=$id&secret=$key"
+    /** The child secret goes in headers, never in the URL, so it stays out of logs. */
+    private fun childHeaders(childId: String, secret: String): Map<String, String> = mapOf(
+        "Authorization" to "Bearer $secret",
+        "X-Child-Id" to childId
+    )
+
+    /** Default server, with an optional override from the family_server_url resource. */
+    private fun serverUrl(context: Context): String {
+        return try {
+            val raw = context.getString(R.string.family_server_url).trim()
+            if (raw.startsWith("https://") || raw.startsWith("http://")) raw.trimEnd('/') else SERVER
+        } catch (error: Exception) {
+            SERVER
+        }
     }
 
     private suspend fun request(
         context: Context,
         method: String,
         path: String,
-        query: String? = null,
+        headers: Map<String, String> = emptyMap(),
         body: JSONObject? = null
     ): JSONObject = withContext(Dispatchers.IO) {
-        var url = SERVER + path
-        if (!query.isNullOrEmpty()) url += "?$query"
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        val connection = (URL(serverUrl(context) + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 15_000
             readTimeout = 20_000
             setRequestProperty("Accept", "application/json")
+            for ((name, value) in headers) setRequestProperty(name, value)
             if (body != null) {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")

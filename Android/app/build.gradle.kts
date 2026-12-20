@@ -55,6 +55,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.core:core-ktx:1.13.1")
+    // Push from the family Worker. Works only when google-services.json is added.
+    implementation("com.google.firebase:firebase-messaging:24.1.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

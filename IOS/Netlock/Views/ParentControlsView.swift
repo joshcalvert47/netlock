@@ -161,15 +161,17 @@ struct SettingsView: View {
                     Divider()
 
                     Button(role: .destructive) {
-                        let unlink = {
-                            Task { await model.family.unlink() }
+                        let ask = {
+                            Task {
+                                await model.family.unlink()
+                            }
                         }
                         guard model.pinSet else {
-                            unlink()
+                            ask()
                             return
                         }
                         pinRequest = PINRequest(
-                            title: "Enter your parent PIN to unlink this phone from the parent phone."
+                            title: "Enter your parent PIN to ask a parent to unlink this phone."
                         ) {
                             await model.family.unlink()
                         }
@@ -177,7 +179,7 @@ struct SettingsView: View {
                         CardRow(
                             symbol: "link.badge.plus",
                             tint: Theme.red,
-                            title: "Unlink from Parent",
+                            title: "Ask Parent to Unlink",
                             valueTint: Theme.red,
                             showsChevron: false
                         )

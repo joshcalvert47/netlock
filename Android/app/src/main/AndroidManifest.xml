@@ -103,6 +103,20 @@
             android:enabled="true"
             android:exported="false" />
 
+        <!-- Push from the family Worker through FCM. Optional: without
+             google-services.json the Firebase app does not start and the
+             link keeps working by polling. -->
+        <service
+            android:name=".family.NetlockPushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="family_link" />
+
         <receiver
             android:name=".vpn.BootReceiver"
             android:enabled="true"

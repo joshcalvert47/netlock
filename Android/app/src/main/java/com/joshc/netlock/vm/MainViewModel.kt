@@ -226,7 +226,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun unlinkFamilyNow() {
         FamilyLink.unlink(getApplication())
-        EventLog.log("family", "Link to parent removed")
+        EventLog.log("family", "Asked a parent to unlink this phone")
+    }
+
+    /** Sends a site request to the parent phone. */
+    fun requestSite(domain: String, note: String) {
+        FamilyLink.requestSite(getApplication(), domain, note)
     }
 
     // MARK: - Parent lock and requests

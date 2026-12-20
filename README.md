@@ -239,25 +239,32 @@ plain keyword patterns so they stay inside Safari's regex subset (no `{n,m}`, no
 
 ## Parent app and family link
 
-**NetlockParent** is a separate iPhone app for the parent. It has no VPN, no
-Screen Time and no extensions. It talks to a small Cloudflare Worker (`worker/`)
-that keeps one family per parent phone and up to 10 children. It uses the same
+**NetlockParent** is a separate app for the parent (iPhone, and an Android
+build under `Android/parent`). It has no VPN, no Screen Time and no extensions.
+It talks to a small Cloudflare Worker (`worker/`) that keeps one family per
+parent phone with up to 5 parent phones and up to 10 children. It uses the same
 card, tab bar and colour design as the child app, and its app icon is the same
 shield-and-lock icon with a parent head badge in the corner.
 
 Setup:
 
 1. The Worker is public and shared by every family at
-   `https://netlock.jcalv.workers.dev`. Both apps use this fixed address; it
-   cannot be changed. The deploy steps are in `worker/README.md`.
-2. On the child iPhone: Netlock → Settings → Family link → Link to a Parent.
+   `https://netlock.jcalv.workers.dev` by default. Set `FamilyServerURL` in the
+   iOS Info.plist or the Android `family_server_url` string to use your own
+   deployment. The deploy steps are in `worker/README.md`.
+2. On the child iPhone: Netlock -> Settings -> Family link -> Link to a Parent.
+   (Android: Netlock -> Settings -> Family link.)
    Tap **Get Link Code**. The phone shows an 8-character code for 10 minutes.
 3. On the parent iPhone: Netlock Parent → **+** → type the code → **Add Child**.
    Repeat for each child; every code adds to the same family.
 4. The child phone shows **Linked to <parent name>**. It checks for changes
-automatically every few seconds while the app is open, and on each background
-refresh. When a parent change is applied, the child phone shows a **Synced with
-parent** notification and a matching line in the family link sheet.
+automatically while the app is open, on each background refresh, and at once
+when a push arrives from the family server. When a parent change is applied,
+the child phone shows a **Synced with parent** notification and a matching
+line in the family link sheet. Without push it still works by polling.
+5. A second parent phone can join the same family: **Settings -> Add Another
+   Parent** shows an 8-character invite code, and **Join a Family** on the other
+   parent phone joins with that code.
 
 What the parent app can see and change for each child:
 
@@ -277,26 +284,62 @@ What the parent app can see and change for each child:
 - Blocked sites (up to 50) and allowed sites with an optional end time
   (30 minutes, 1 hour, 1 day, 1 week or always). An allowed site wins over the
   blocklist and the keyword list, in the filter VPN and in the adult filter.
-- Rename the child, or unlink it.
-- A list of child activity, and a local notification when a child phone changes
-  a setting, enters a wrong PIN, or loses protection. The parent app also uses
-  background refresh to check for new events while it is closed.
+- **Site requests.** The child phone lists blocked sites and a small form in
+  **Link to a Parent -> Ask a parent for a site**. The parent phone gets a push
+  and sees the request in the child page (and in Alerts). The parent picks
+  Allow 30 min, 1 hour, 1 day, 1 week, Always, or Deny. Allowing adds the site
+  to the child's allowed list at once and the child phone applies it on the next
+  sync or push. Up to 5 open requests per child.
+- Rename the child, or unlink it. A child phone cannot end the link by itself:
+  **Ask parent to unlink** sends a request, and a parent confirms with **Unlink
+  This Child** in the parent app.
+- A list of child activity, and a notification when a child phone changes a
+  setting, enters a wrong PIN, loses protection, or asks to unlink. A parent
+  settings change also appears in the list. The parent app uses push when the
+  server has push keys, and background refresh as the fallback.
+- **Delete Family Data** in Settings deletes the family, its children, tokens and
+  push devices from the server.
+- The parent token renews itself when fewer than 30 days are left. **Disconnect
+  This Parent Phone** also revokes the token on the server.
 
 Per-app time limits and the child-side lock list are chosen on the child phone.
 Parents pick blocked apps from the child's installed-app list instead. On iOS
 older than 26.4, or without the app-and-website-usage data access, that list
 only holds the browsers Netlock can detect.
 
-Each family has its own parent token. A parent phone can only see and change
-its own children. A child phone can only read and write its own record with
-its own `childId` and `secret`.
+Each parent phone has its own token. A parent phone can only see and change
+its own children. A child phone can only read and write its own record with its
+own `childId` and `secret`, sent in request headers (not in the URL). Parent
+tokens and child secrets are stored hashed on the server, and the apps keep them
+in the Keychain on iOS. The server address defaults to
+`https://netlock.jcalv.workers.dev`; set `FamilyServerURL` in the iOS Info.plist
+(or the `family_server_url` string on Android) to point at your own Worker.
 
-The child can unlink from the same Settings section (PIN-gated when a PIN is
-set). The filter keeps working with the last settings when the server is
-unreachable. The Worker stores link data, settings, the small status record and
-the newest 20 child events only; it never stores browsing history. Remote push
-notifications (APNs) and site requests are not part of this version; the apps
-use local notifications and background refresh instead.
+### Push setup (APNs and FCM)
+
+Push is optional. Without the secrets the apps compile and poll instead.
+
+- **iOS (APNs).** Enable Push Notifications on the `com.joshc.Netlock` and
+  `com.joshc.Netlock.Parent` App IDs. Create an APNs `.p8` key in the Apple
+  developer account. Set these Worker secrets (see `worker/README.md`):
+  `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC_PARENT`,
+  `APNS_TOPIC_CHILD`, and `APNS_ENV=sandbox` for debug builds. Both apps already
+  have the `aps-environment` entitlement. The apps register their device token
+  with the Worker; no Firebase SDK is needed on iOS.
+- **Android (FCM).** Create a Firebase project, add both Android apps
+  (`com.joshc.netlock` and `com.joshc.netlock.parent`), put
+  `google-services.json` in `Android/app/` and `Android/parent/`, and set the
+  Worker secret `FCM_SERVICE_ACCOUNT` to the service account JSON. The Gradle
+  google-services plugin only runs when `google-services.json` is present, so a
+  build without it still works.
+- Wrangler example: `wrangler secret put APNS_KEY_P8` and so on. Do not commit
+  any key or `google-services.json` to git.
+
+The child can ask to unlink from the same Settings section (PIN-gated when a
+PIN is set); a parent confirms the unlink in the parent app. The filter keeps
+working with the last settings when the server is unreachable. The Worker stores
+link data, settings, the small status record, the newest 20 child events and the
+newest 20 site requests only; it never stores browsing history.
 
 ## Parent PIN
 

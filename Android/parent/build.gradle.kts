@@ -54,6 +54,13 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("com.google.firebase:firebase-messaging:24.1.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+// Push needs google-services.json from your Firebase project (Google Services).
+// Without that file the app still builds and runs and uses local notifications only.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
 }

@@ -12,6 +12,7 @@ import com.joshc.netlock.data.Schedule
 import com.joshc.netlock.data.Sites
 import com.joshc.netlock.data.Stats
 import com.joshc.netlock.family.FamilyLink
+import com.joshc.netlock.family.NetlockPushService
 import com.joshc.netlock.vpn.FilterState
 
 class NetlockApp : Application() {
@@ -29,5 +30,6 @@ class NetlockApp : Application() {
         AdminManager.init(this)
         FilterState.init(this)
         FamilyLink.init(this)
+        NetlockPushService.createChannel(this)
     }
 }

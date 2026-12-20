@@ -3,6 +3,7 @@ import UIKit
 
 @main
 struct NetlockParentApp: App {
+    @UIApplicationDelegateAdaptor(ParentAppDelegate.self) private var appDelegate
     @State private var model: ParentModel
 
     init() {
@@ -75,6 +76,9 @@ struct ParentRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .parentOpenChild)) { _ in
             consumeRoute()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .parentPushReceived)) { _ in
+            Task { await model.refresh(silent: true) }
+        }
         .alert(
             "Netlock Parent",
             isPresented: Binding(
@@ -121,6 +125,7 @@ struct ParentChildrenPage: View {
     @Environment(ParentModel.self) private var model
     @Binding var showAdd: Bool
     @Binding var path: NavigationPath
+    @State private var showJoin = false
 
     private var subtitle: String {
         if model.token == nil { return "No parent link yet" }
@@ -153,6 +158,9 @@ struct ParentChildrenPage: View {
             .navigationDestination(for: String.self) { childId in
                 ChildDetailView(childId: childId)
             }
+            .sheet(isPresented: $showJoin) {
+                JoinFamilyView()
+            }
         }
     }
 
@@ -176,6 +184,18 @@ struct ParentChildrenPage: View {
                 Text("Add a Child")
             }
             .buttonStyle(GlassButtonStyle())
+
+            Button {
+                showJoin = true
+            } label: {
+                Text("Join a Family")
+            }
+            .buttonStyle(GlassButtonStyle(prominent: false))
+
+            Text("Join a family when another parent phone already linked the children. That phone shows an 8-character invite code under Settings.")
+                .font(.footnote)
+                .foregroundStyle(Theme.body)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -387,7 +407,7 @@ struct ParentAlertsPage: View {
                     ) {
                         let items = Array(alerts.prefix(40))
                         ForEach(items) { item in
-                            if item.event.kind == "request" {
+                            if item.event.kind == "request" || item.event.kind == "unlink" {
                                 NavigationLink {
                                     ChildDetailView(childId: item.child.childId)
                                         .onAppear { model.acceptRequest(item.event.id) }
@@ -426,7 +446,7 @@ private struct AlertRow: View {
         switch event.kind {
         case "tamper": return Theme.red
         case "pin": return Theme.orange
-        case "request": return Theme.orange
+        case "request", "unlink": return Theme.orange
         default: return Theme.accent
         }
     }
@@ -455,10 +475,12 @@ private struct AlertRow: View {
 
             if event.kind == "request" {
                 if accepted {
-                    StatusBadge(text: "Accepted", tint: Theme.accent)
+                    StatusBadge(text: "Reviewed", tint: Theme.accent)
                 } else {
-                    StatusBadge(text: "Accept", tint: Theme.orange)
+                    StatusBadge(text: "Review", tint: Theme.orange)
                 }
+            } else if event.kind == "unlink" {
+                StatusBadge(text: "Review", tint: Theme.orange)
             }
         }
         .padding(.vertical, 2)
@@ -553,6 +575,108 @@ struct AddChildView: View {
                             Image(systemName: "checkmark")
                         }
                         Text(isWorking ? "Adding…" : "Add Child")
+                    }
+                }
+                .buttonStyle(GlassButtonStyle())
+                .disabled(code.count != 8 || isWorking)
+            }
+            .padding(20)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .themeBackdrop()
+        .presentationDetents([.large])
+    }
+}
+
+
+// MARK: - Join a family
+
+struct JoinFamilyView: View {
+    @Environment(ParentModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var code = ""
+    @State private var parentName = UIDevice.current.name
+    @State private var isWorking = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(spacing: 12) {
+                    Button("Cancel") { dismiss() }
+                        .font(.system(size: 16, weight: .semibold))
+                    Spacer(minLength: 0)
+                }
+
+                HStack(spacing: 12) {
+                    SymbolTile(symbol: "person.2.badge.gearshape", tint: Theme.accent)
+                    Text("Join a Family")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+                }
+
+                CardGroup(title: "Invite code from the other parent phone") {
+                    Text("On the parent phone that is already linked, open Settings, tap Add Another Parent, and type the 8-character code here.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.body)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Divider()
+
+                    TextField("ABCD2345", text: $code)
+                        .font(.system(size: 28, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.ink)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity)
+                        .background(
+                            Theme.accent.opacity(0.10),
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        )
+                        .onChange(of: code) { _, value in
+                            let cleaned = value.uppercased().filter { $0.isLetter || $0.isNumber }
+                            code = String(cleaned.prefix(8))
+                        }
+                }
+
+                CardGroup(title: "This parent phone") {
+                    CardField(
+                        symbol: "iphone",
+                        placeholder: "Parent name",
+                        text: $parentName,
+                        capitalization: .words,
+                        keyboardType: .default
+                    )
+                }
+
+                if let message = model.message {
+                    Card {
+                        Text(message)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                Button {
+                    Task {
+                        isWorking = true
+                        let ok = await model.join(code: code, parentName: parentName)
+                        isWorking = false
+                        if ok { dismiss() }
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        if isWorking {
+                            ProgressView()
+                                .tint(.white)
+                        } else {
+                            Image(systemName: "checkmark")
+                        }
+                        Text(isWorking ? "Joining…" : "Join Family")
                     }
                 }
                 .buttonStyle(GlassButtonStyle())

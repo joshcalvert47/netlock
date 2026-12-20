@@ -139,7 +139,9 @@ struct ChildEvent: Codable, Equatable, Identifiable {
         case "pin": return "Wrong PIN entered"
         case "setting": return "Setting changed on the child phone"
         case "tamper": return "Protection trouble"
-        case "request": return "Change request from child"
+        case "request": return "Site request"
+        case "unlink": return "Child asks to unlink"
+        case "parent": return "Settings changed by a parent"
         default: return "Child phone activity"
         }
     }
@@ -150,6 +152,8 @@ struct ChildEvent: Codable, Equatable, Identifiable {
         case "setting": return "slider.horizontal.3"
         case "tamper": return "exclamationmark.triangle.fill"
         case "request": return "questionmark.bubble.fill"
+        case "unlink": return "link.badge.plus"
+        case "parent": return "slider.horizontal.3"
         default: return "bell.fill"
         }
     }
@@ -160,6 +164,39 @@ struct ChildEvent: Codable, Equatable, Identifiable {
         if seconds < 3600 { return "\(Int(seconds / 60)) min ago" }
         if seconds < 86_400 { return "\(Int(seconds / 3600)) h ago" }
         return date.formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+/// A blocked site the child phone asked its parent to allow.
+struct ChildRequest: Codable, Equatable, Identifiable {
+    let id: String
+    var domain: String
+    var note: String?
+    var state: String
+    var at: Double
+    var decidedAt: Double?
+    var until: Double?
+
+    var isOpen: Bool { state == "open" }
+
+    var stateText: String {
+        switch state {
+        case "allowed":
+            guard let until else { return "Allowed always" }
+            let date = Date(timeIntervalSince1970: until / 1000)
+            if date <= .now { return "Allowed, expired" }
+            return "Allowed until \(date.formatted(date: .abbreviated, time: .shortened))"
+        case "denied": return "Denied"
+        default: return "Waiting for an answer"
+        }
+    }
+
+    var timeText: String {
+        let seconds = Date().timeIntervalSince(Date(timeIntervalSince1970: at / 1000))
+        if seconds < 60 { return "Just now" }
+        if seconds < 3600 { return "\(Int(seconds / 60)) min ago" }
+        if seconds < 86_400 { return "\(Int(seconds / 3600)) h ago" }
+        return Date(timeIntervalSince1970: at / 1000).formatted(date: .abbreviated, time: .shortened)
     }
 }
 
@@ -214,11 +251,16 @@ struct ChildRecord: Codable, Identifiable, Equatable {
     var settings: ChildSettings
     var status: ChildStatus
     var events: [ChildEvent]?
+    var requests: [ChildRequest]?
     var installedApps: [InstalledApp]?
 
     var id: String { childId }
 
     var eventList: [ChildEvent] { events ?? [] }
+
+    var requestList: [ChildRequest] { requests ?? [] }
+
+    var openRequestList: [ChildRequest] { requestList.filter(\.isOpen) }
 
     var installedAppList: [InstalledApp] { installedApps ?? [] }
 
@@ -236,6 +278,7 @@ struct ChildRecord: Codable, Identifiable, Equatable {
 
 struct ClaimResponse: Codable {
     let token: String
+    let expiresAt: Double?
     let familyId: String?
     let childId: String
     let child: ChildRecord?
@@ -244,7 +287,32 @@ struct ClaimResponse: Codable {
 
 struct ChildrenResponse: Codable {
     let familyId: String?
+    let expiresAt: Double?
+    let renewSoon: Bool?
     let children: [ChildRecord]
+}
+
+struct InviteResponse: Codable {
+    let code: String
+    let expiresIn: Int
+}
+
+struct JoinResponse: Codable {
+    let token: String
+    let expiresAt: Double?
+    let familyId: String?
+    let children: [ChildRecord]?
+}
+
+struct RefreshResponse: Codable {
+    let token: String
+    let expiresAt: Double?
+    let familyId: String?
+}
+
+struct RequestAnswerResponse: Codable {
+    let request: ChildRequest
+    let settings: ChildSettings
 }
 
 struct ChildResponse: Codable {
@@ -266,6 +334,15 @@ private struct ErrorBody: Codable {
 struct ParentAPIError: LocalizedError {
     let status: Int
     let message: String
+    /// Raw answer body, so callers can read a 409 that carries fresh settings.
+    let body: Data?
+
+    init(status: Int, message: String, body: Data? = nil) {
+        self.status = status
+        self.message = message
+        self.body = body
+    }
+
     var errorDescription: String? { message }
 }
 
@@ -295,9 +372,56 @@ struct ParentAPI {
         return try JSONDecoder().decode(ClaimResponse.self, from: data)
     }
 
-    func children(token: String) async throws -> [ChildRecord] {
+    func children(token: String) async throws -> ChildrenResponse {
         let data = try await send("GET", "/children", token: token)
-        return try JSONDecoder().decode(ChildrenResponse.self, from: data).children
+        return try JSONDecoder().decode(ChildrenResponse.self, from: data)
+    }
+
+    func refreshToken(token: String) async throws -> RefreshResponse {
+        let data = try await send("POST", "/parent/refresh", token: token)
+        return try JSONDecoder().decode(RefreshResponse.self, from: data)
+    }
+
+    func revoke(token: String) async throws {
+        _ = try await send("POST", "/parent/revoke", token: token)
+    }
+
+    func invite(token: String) async throws -> InviteResponse {
+        let data = try await send("POST", "/family/invite", token: token)
+        return try JSONDecoder().decode(InviteResponse.self, from: data)
+    }
+
+    func join(code: String, parentName: String) async throws -> JoinResponse {
+        let data = try await send("POST", "/family/join", body: ["code": code, "parentName": parentName])
+        return try JSONDecoder().decode(JoinResponse.self, from: data)
+    }
+
+    func deleteFamily(token: String) async throws {
+        _ = try await send("POST", "/family/delete", token: token)
+    }
+
+    func registerPush(token: String, deviceToken: String) async throws {
+        _ = try await send("POST", "/parent/push", token: token, body: ["platform": "ios", "token": deviceToken])
+    }
+
+    func removePush(token: String) async throws {
+        _ = try await send("DELETE", "/parent/push", token: token)
+    }
+
+    func answerRequest(
+        token: String,
+        childId: String,
+        requestId: String,
+        allow: Bool,
+        minutes: Double?
+    ) async throws -> RequestAnswerResponse {
+        let body: [String: Any] = [
+            "id": requestId,
+            "allow": allow,
+            "minutes": minutes.map { $0 as Any } ?? NSNull(),
+        ]
+        let data = try await send("POST", "/child/\(childId)/request", token: token, body: body)
+        return try JSONDecoder().decode(RequestAnswerResponse.self, from: data)
     }
 
     func child(token: String, childId: String) async throws -> ChildRecord {
@@ -366,7 +490,7 @@ struct ParentAPI {
         guard (200..<300).contains(status) else {
             let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
                 ?? "The family server answered with an error (\(status))."
-            throw ParentAPIError(status: status, message: message)
+            throw ParentAPIError(status: status, message: message, body: data)
         }
         return data
     }

@@ -74,38 +74,83 @@ method.
 5. The child phone shows **Linked to <parent name>** and applies the settings
    the parent phone sends.
 
+## Push (APNs and FCM)
+
+Push is optional. Without the secrets below the Worker still accepts tokens and
+does nothing else; the apps then use polling. Set them with
+`wrangler secret put NAME` (or in the Cloudflare dashboard under
+Settings, Variables and Secrets):
+
+| Secret | Used for |
+|---|---|
+| `APNS_KEY_P8` | The `.p8` key from the Apple developer account (whole text, newlines may be literal `\n`) |
+| `APNS_KEY_ID` | Key ID of the APNs key |
+| `APNS_TEAM_ID` | Apple team ID |
+| `APNS_TOPIC_PARENT` | Parent bundle id (default `com.joshc.Netlock.Parent`) |
+| `APNS_TOPIC_CHILD` | Child bundle id (default `com.joshc.Netlock`) |
+| `APNS_ENV` | `sandbox` for debug builds, unset or `production` for release |
+| `FCM_SERVICE_ACCOUNT` | The whole Firebase service account JSON as one string (project with the Android apps) |
+| `CORS_ORIGIN` | Optional. Only set it if a web page must call the API |
+
+APNs needs `@main`/AppDelegate remote notification registration (already in
+both iOS apps) and the `aps-environment` entitlement (already set to
+`development`; change it to `production` for App Store builds or let Xcode
+switch it). The Apple developer portal App IDs need Push Notifications enabled.
+
+The Worker signs an APNs ES256 token and a Google OAuth token itself and caches
+them in memory. Tokens that APNs (410/400) or FCM (404) report as dead are
+removed from KV.
+
+Push arrives for:
+- a new child event (`pin`, `setting`, `tamper`, `request`, `unlink`) -> all
+  parent phones of the family,
+- a new site request -> all parent phones,
+- a parent settings change, request answer, or unlink -> the child phone.
+
 ## Endpoints
 
 Parent routes need `Authorization: Bearer <token>`. Child routes need
-`childId` and `secret` as query parameters.
+`Authorization: Bearer <secret>` and `X-Child-Id: <childId>`. The old
+`?childId=&secret=` query form is accepted for older app builds only.
 
-- `POST /pair/start` — child starts linking. Body: `{ name, platform, model,
-  settings? }`. Returns `{ childId, secret, code, expiresIn }`.
-- `POST /pair/claim` — parent sends `{ code, parentName }`. With no token it
-  creates a family and returns `{ token, familyId, childId, child, children }`.
-  With a token it adds the child to that family.
-- `GET /children` — parent lists every linked child with settings and status.
-- `GET /child/{childId}` — parent reads one child.
-- `POST /child/{childId}/settings` — parent writes settings. The server bumps
-  `version` and returns the saved record.
-- `POST /child/{childId}/name` — parent renames a child.
-- `POST /child/{childId}/unlink` — parent removes the child and deletes its
-  records.
-- `GET /sync?childId=...&secret=...` — child reads link state, parent name and
-  settings.
-- `POST /status?childId=...&secret=...` — child reports filter state, counts,
-  leak check, app version and last seen. Writes are limited to one per 20
-  seconds per child.
-- `POST /apps?childId=...&secret=...` — child sends the apps on the phone.
-  Body: `{ apps: [{ id, name }] }`, where `id` is the bundle id. The Worker
-  cleans and dedupes the list (max 300) and includes it as `installedApps` in
-  `/children` and `/child/{childId}`.
-- `POST /event?childId=...&secret=...` — child reports something the parent
-  should know about. Body: `{ kind, detail }` (`kind` is `pin`, `setting` or
-  `tamper`). The Worker keeps the newest 20 events per child and drops repeats
-  of the same event within one minute. The parent reads them through `/children`
-  and `/child/{childId}`.
-- `POST /unlink?childId=...&secret=...` — child ends the link itself.
+- `POST /pair/start` - child starts linking. Body `{ name, platform, model, settings? }`.
+  Returns `{ childId, secret, code, expiresIn }`. Limited to 10 per IP per hour.
+  Unclaimed records expire after 24 hours.
+- `POST /pair/claim` - parent sends `{ code, parentName }` (optional bearer to add
+  to an existing family). Returns `{ token, expiresAt, familyId, childId, child, children }`.
+  5 guesses per code, 20 wrong codes per IP per hour, 409 if another claim holds the code.
+- `GET /children` - parent lists every linked child, also returns `expiresAt`
+  and `renewSoon`.
+- `GET /child/{childId}` - parent reads one child.
+- `POST /child/{childId}/settings` - parent writes settings. The server bumps
+  `version`. If the body carries a `version` older than the stored one it answers
+  409 with the current `settings`. A change records a `parent` event and pushes
+  the child phone.
+- `POST /child/{childId}/name` - parent renames a child.
+- `POST /child/{childId}/request` - parent answers a site request. Body
+  `{ id, allow, minutes }` (`minutes` null = always). Allowing adds the site to
+  the child's `allow` list and bumps the settings version. Returns `{ request, settings }`.
+- `POST /child/{childId}/unlink` - parent removes the child and deletes its records.
+- `POST /parent/push` - parent registers its push token `{ platform, token }`.
+  `DELETE /parent/push` removes it.
+- `POST /parent/refresh` - rotates the parent token; the old token stays valid
+  for 1 day. Returns `{ token, expiresAt, familyId }`.
+- `POST /parent/revoke` - ends this parent phone's link on the server.
+- `POST /family/invite` - makes an 8-character code for a second parent phone.
+- `POST /family/join` - body `{ code, parentName }`. Joins that parent phone to
+  the family. Returns `{ token, expiresAt, familyId, children }`.
+- `POST /family/delete` - deletes the family, all children, tokens and push devices.
+- `GET /sync` - child reads link state, parent name, settings and `requests`.
+- `POST /status` - child reports filter state, counts, leak check, app version
+  and last seen. Writes are limited to one per 20 seconds per child.
+- `POST /apps` - child sends the apps on the phone. Body `{ apps: [{ id, name }] }`.
+- `POST /push` - child registers its push token `{ platform, token }`.
+  `DELETE /push` removes it.
+- `POST /request` - child asks for a blocked site. Body `{ domain, note? }`.
+  Returns `{ request }`. One open request per domain, at most 5 open.
+- `POST /event` - child reports an event. Body `{ kind, detail }`.
+- `POST /unlink` - child asks to end the link. It does not end it: the server
+  records an `unlink` event and pushes the parent, who confirms from the parent app.
 
 ## Settings record
 
@@ -139,7 +184,7 @@ Parent routes need `Authorization: Bearer <token>`. Child routes need
   midnight.
 - `paused` pauses Screen Time restrictions until the parent turns it off.
 - `dailyLimit` is the whole-device daily screen time limit in minutes. `0` is
-  off. When on, it is clamped to 15–720 minutes.
+  off. When on, it is clamped to 15-720 minutes.
 - `keepEssentials` keeps Phone, FaceTime and Messages usable during quiet hours
   and lockdown.
 - `allowOtherVPN` lets another VPN run for 1 hour before Netlock reconnects.
@@ -149,32 +194,38 @@ Parent routes need `Authorization: Bearer <token>`. Child routes need
 ## Limits and safety
 
 - The server is public and shared by every family. Each family has its own
-  parent token. A parent can only list, read and change the children in its
+  parent tokens. A parent can only list, read and change the children in its
   own family. A child phone can only read and write its own record with its
-  own `childId` and `secret`.
-- One parent token belongs to one family. A family holds up to 10 children.
-- A code works once and expires after 10 minutes.
-- 5 wrong codes per IP address per hour, then a 1-hour wait.
-- A child cannot read or write settings without the parent token. A parent
-  cannot read or change a child in another family.
+  own `childId` and `secret`. Parent tokens and child secrets are stored hashed.
+- One family has up to 5 parent phones and up to 10 children.
+- A pair code works once and expires after 10 minutes. A code gets 5 guesses,
+  then it is dead. 20 wrong codes per IP address per hour, then a wait.
+- `POST /pair/start` is limited to 10 per IP per hour.
 - A child that links to a new family is removed from the old one.
 - Settings and status live in separate keys, so a child status write cannot
   overwrite parent settings.
+- A settings write with an old `version` gets 409 instead of overwriting a
+  newer change from another parent phone.
 - KV is eventually consistent and has no transactions. A change can take up to
   about a minute to show on the other phone. Two claims of the same code at the
-  same instant are not atomic; the code is deleted on the first claim.
-- The parent token lasts 400 days. If it expires, the parent app asks to add a
-  child again.
+  same instant are narrowed by a short claim lock, not a true transaction.
+- The parent token lasts 400 days. The parent app renews it with
+  `/parent/refresh` when fewer than 30 days are left.
 
 ## Data stored
 
-- `parent:{token}` — family id and expiry.
-- `family:{familyId}` — parent name and creation time.
-- `family:{familyId}:child:{childId}` — membership marker.
-- `child:{childId}:meta` — child name, platform, model, secret, family id.
-- `child:{childId}:settings` — the settings record above.
-- `child:{childId}:status` — last reported state.
-- `child:{childId}:events` — newest 20 child events for the parent alerts.
-- `child:{childId}:apps` — apps installed on the child phone, as `{ id, name }`.
-- `pair:{code}` — one-time code, 10-minute expiry.
-- `claimfail:{ip}` — wrong-code counter, 1-hour expiry.
+- `parent:{sha256(token)}` - family id and expiry.
+- `family:{familyId}` - parent name and creation time.
+- `family:{familyId}:child:{childId}` - membership marker.
+- `family:{familyId}:parent:{deviceId}` - parent phone marker.
+- `family:{familyId}:push:{deviceId}` - parent push token.
+- `invite:{code}` - 10-minute invite code for a second parent.
+- `child:{childId}:meta` - child name, platform, model, secret hash, family id.
+- `child:{childId}:settings` - the settings record above.
+- `child:{childId}:status` - last reported state.
+- `child:{childId}:events` - newest 20 child events for the parent alerts.
+- `child:{childId}:apps` - apps installed on the child phone, as `{ id, name }`.
+- `child:{childId}:requests` - newest 20 site requests.
+- `child:{childId}:push` - child push token.
+- `pair:{code}` - one-time code, 10-minute expiry.
+- `claimfail:{ip}`, `startfail:{ip}`, `pairtries:{code}` - short-lived limits.

@@ -1,38 +1,63 @@
 // Netlock family link API. Stores only link data and settings, never browsing history.
 // Bind a KV namespace named NETLOCK in wrangler.toml.
 //
-// One parent phone has one family and up to 10 children. Data is split across
-// small keys so that a child phone writing status never overwrites settings a
-// parent phone is writing (KV has no transactions).
+// One family has up to 5 parent phones and up to 10 children. Data is split
+// across small keys so that a child phone writing status never overwrites
+// settings a parent phone is writing (KV has no transactions).
+//
+// Push (optional): set these Worker secrets to turn on remote push.
+//   APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID, APNS_TOPIC_PARENT, APNS_TOPIC_CHILD,
+//   APNS_ENV ("sandbox" for debug builds)
+//   FCM_SERVICE_ACCOUNT (the whole service account JSON as one string)
+// Without them the apps still work and fall back to polling.
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LIFE_MS = 10 * 60 * 1000;
 const TOKEN_LIFE_MS = 400 * 24 * 60 * 60 * 1000;
+const TOKEN_RENEW_BEFORE_MS = 30 * 24 * 60 * 60 * 1000;
+const UNCLAIMED_LIFE_SECONDS = 24 * 60 * 60;
 const MAX_CHILDREN = 10;
-const CLAIM_LIMIT = 5;
+const MAX_PARENTS = 5;
+const CLAIM_LIMIT = 20;
 const CLAIM_WINDOW_SECONDS = 3600;
+const CODE_TRIES = 5;
+const START_LIMIT = 10;
+const START_WINDOW_SECONDS = 3600;
 const MAX_SITES = 50;
 const MAX_ALLOW = 50;
 const MAX_BLOCKED_APPS = 100;
 const MAX_INSTALLED_APPS = 300;
 const MAX_NAME = 60;
 const MAX_EVENTS = 20;
+const MAX_REQUESTS = 20;
+const MAX_OPEN_REQUESTS = 5;
+const MAX_PARENT_DEVICES = 10;
 const EVENT_DEDUPE_MS = 60 * 1000;
 
-const CORS_HEADERS = {
-  "access-control-allow-origin": "*",
-  "access-control-allow-headers": "authorization,content-type",
-  "access-control-allow-methods": "GET,POST,OPTIONS",
-};
+// MARK: - Small helpers
 
-function json(data, status = 200) {
+function securityHeaders(env, request) {
+  const headers = {
+    "content-type": "application/json",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  };
+  // Apps do not need CORS. Only answer a browser when an allowed origin is set.
+  const allowed = env.CORS_ORIGIN;
+  const origin = request && request.headers.get("origin");
+  if (allowed && origin && allowed === origin) {
+    headers["access-control-allow-origin"] = allowed;
+    headers["access-control-allow-headers"] = "authorization,content-type,x-child-id";
+    headers["access-control-allow-methods"] = "GET,POST,DELETE,OPTIONS";
+    headers["vary"] = "Origin";
+  }
+  return headers;
+}
+
+function json(data, status = 200, env = {}, request = null) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: {
-      "content-type": "application/json",
-      "cache-control": "no-store",
-      ...CORS_HEADERS,
-    },
+    headers: securityHeaders(env, request),
   });
 }
 
@@ -48,6 +73,11 @@ function randomToken() {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function sha256(text) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(text)));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 async function readJson(request) {
@@ -231,15 +261,25 @@ function sanitiseStatus(body) {
 
 // MARK: - Keys
 
-const keyParent = (token) => `parent:${token}`;
+const keyParent = (tokenHash) => `parent:${tokenHash}`;
 const keyFamily = (familyId) => `family:${familyId}`;
 const keyMember = (familyId, childId) => `family:${familyId}:child:${childId}`;
+const keyParentMember = (familyId, deviceId) => `family:${familyId}:parent:${deviceId}`;
+const keyParentPush = (familyId, deviceId) => `family:${familyId}:push:${deviceId}`;
+const keyInvite = (code) => `invite:${code}`;
 const keyMeta = (childId) => `child:${childId}:meta`;
 const keySettings = (childId) => `child:${childId}:settings`;
 const keyStatus = (childId) => `child:${childId}:status`;
 const keyEvents = (childId) => `child:${childId}:events`;
 const keyApps = (childId) => `child:${childId}:apps`;
+const keyRequests = (childId) => `child:${childId}:requests`;
+const keyChildPush = (childId) => `child:${childId}:push`;
 const keyPair = (code) => `pair:${code}`;
+const keyPairLock = (code) => `pairlock:${code}`;
+const keyPairTries = (code) => `pairtries:${code}`;
+const keyClaimFail = (ip) => `claimfail:${ip}`;
+const keyStartFail = (ip) => `startfail:${ip}`;
+const pushDeviceId = (token) => sha256(token).then((hash) => hash.slice(0, 16));
 
 // MARK: - Auth
 
@@ -247,21 +287,82 @@ async function parentSession(env, request) {
   const header = request.headers.get("authorization") || "";
   const token = header.replace(/^Bearer\s+/i, "").trim();
   if (!token) return null;
-  const entry = await env.NETLOCK.get(keyParent(token), "json");
+  const hash = await sha256(token);
+  // New tokens are stored hashed. Try the legacy plain key too, so links made
+  // before this change keep working.
+  let entry = await env.NETLOCK.get(keyParent(hash), "json");
+  if (!entry) entry = await env.NETLOCK.get(`parent:${token}`, "json");
   if (!entry || !entry.familyId || entry.expiresAt < Date.now()) return null;
-  return { token, familyId: entry.familyId };
+  return { token, familyId: entry.familyId, expiresAt: entry.expiresAt };
 }
 
-async function childAuth(env, url) {
-  const childId = url.searchParams.get("childId") || "";
-  const secret = url.searchParams.get("secret") || "";
+/// Child auth. The secret is read from headers. The query string fallback is
+/// only for older app builds; new builds never put the secret in a URL.
+async function childAuth(env, request, url) {
+  const header = request.headers.get("authorization") || "";
+  let secret = header.replace(/^Bearer\s+/i, "").trim();
+  let childId = (request.headers.get("x-child-id") || "").trim();
+  if (!secret || !childId) {
+    childId = childId || url.searchParams.get("childId") || "";
+    secret = secret || url.searchParams.get("secret") || "";
+  }
   if (!childId || !secret) return null;
   const meta = await env.NETLOCK.get(keyMeta(childId), "json");
-  if (!meta || meta.secret !== secret) return null;
+  if (!meta) return null;
+  const hash = await sha256(secret);
+  const ok = meta.secretHash ? meta.secretHash === hash : meta.secret === secret;
+  if (!ok) return null;
   return { childId, meta };
 }
 
+// MARK: - Rate limits
+
+async function bumpCounter(env, key, limitSeconds, windowMs) {
+  const current = await env.NETLOCK.get(key, "json");
+  const now = Date.now();
+  const fresh = current && current.expiresAt > now ? current : { count: 0, expiresAt: now + windowMs };
+  fresh.count += 1;
+  await env.NETLOCK.put(key, JSON.stringify(fresh), {
+    expirationTtl: Math.max(60, Math.ceil((fresh.expiresAt - now) / 1000)),
+  });
+  return fresh.count;
+}
+
+async function counterOver(env, key, limit) {
+  const record = await env.NETLOCK.get(key, "json");
+  return !!record && record.expiresAt > Date.now() && record.count >= limit;
+}
+
 // MARK: - Records
+
+function summariseChild(childId, meta, settings, status, events, apps, requests) {
+  return {
+    childId,
+    name: meta.name,
+    platform: meta.platform || "unknown",
+    model: meta.model || "",
+    linkedAt: meta.linkedAt || 0,
+    settings: fullSettings(settings),
+    status: status || {},
+    events: Array.isArray(events) ? events : [],
+    requests: Array.isArray(requests) ? requests : [],
+    installedApps: Array.isArray(apps && apps.apps) ? apps.apps : [],
+  };
+}
+
+async function loadChild(env, familyId, childId) {
+  if (!(await env.NETLOCK.get(keyMember(familyId, childId), "json"))) return null;
+  const [meta, settings, status, events, apps, requests] = await Promise.all([
+    env.NETLOCK.get(keyMeta(childId), "json"),
+    env.NETLOCK.get(keySettings(childId), "json"),
+    env.NETLOCK.get(keyStatus(childId), "json"),
+    env.NETLOCK.get(keyEvents(childId), "json"),
+    env.NETLOCK.get(keyApps(childId), "json"),
+    env.NETLOCK.get(keyRequests(childId), "json"),
+  ]);
+  if (!meta) return null;
+  return summariseChild(childId, meta, settings, status, events, apps, requests);
+}
 
 async function listChildren(env, familyId) {
   const ids = [];
@@ -281,56 +382,19 @@ async function listChildren(env, familyId) {
 
   const records = await Promise.all(
     ids.map(async (childId) => {
-      const [meta, settings, status, events, apps] = await Promise.all([
+      const [meta, settings, status, events, apps, requests] = await Promise.all([
         env.NETLOCK.get(keyMeta(childId), "json"),
         env.NETLOCK.get(keySettings(childId), "json"),
         env.NETLOCK.get(keyStatus(childId), "json"),
         env.NETLOCK.get(keyEvents(childId), "json"),
         env.NETLOCK.get(keyApps(childId), "json"),
+        env.NETLOCK.get(keyRequests(childId), "json"),
       ]);
       if (!meta) return null;
-      return {
-        childId,
-        name: meta.name,
-        platform: meta.platform || "unknown",
-        model: meta.model || "",
-        linkedAt: meta.linkedAt || 0,
-        settings: fullSettings(settings),
-        status: status || {},
-        events: Array.isArray(events) ? events : [],
-        installedApps: Array.isArray(apps && apps.apps) ? apps.apps : [],
-      };
+      return summariseChild(childId, meta, settings, status, events, apps, requests);
     })
   );
   return records.filter(Boolean).sort((a, b) => (a.linkedAt || 0) - (b.linkedAt || 0));
-}
-
-async function isMember(env, familyId, childId) {
-  const entry = await env.NETLOCK.get(keyMember(familyId, childId), "json");
-  return !!entry;
-}
-
-async function loadChild(env, familyId, childId) {
-  if (!(await isMember(env, familyId, childId))) return null;
-  const [meta, settings, status, events, apps] = await Promise.all([
-    env.NETLOCK.get(keyMeta(childId), "json"),
-    env.NETLOCK.get(keySettings(childId), "json"),
-    env.NETLOCK.get(keyStatus(childId), "json"),
-    env.NETLOCK.get(keyEvents(childId), "json"),
-    env.NETLOCK.get(keyApps(childId), "json"),
-  ]);
-  if (!meta) return null;
-  return {
-    childId,
-    name: meta.name,
-    platform: meta.platform || "unknown",
-    model: meta.model || "",
-    linkedAt: meta.linkedAt || 0,
-    settings: fullSettings(settings),
-    status: status || {},
-    events: Array.isArray(events) ? events : [],
-    installedApps: Array.isArray(apps && apps.apps) ? apps.apps : [],
-  };
 }
 
 async function deleteChild(env, childId) {
@@ -340,45 +404,274 @@ async function deleteChild(env, childId) {
     env.NETLOCK.delete(keyStatus(childId)),
     env.NETLOCK.delete(keyEvents(childId)),
     env.NETLOCK.delete(keyApps(childId)),
+    env.NETLOCK.delete(keyRequests(childId)),
+    env.NETLOCK.delete(keyChildPush(childId)),
   ]);
 }
 
-async function recordClaimFailure(env, ip) {
-  const key = `claimfail:${ip}`;
-  const current = (await env.NETLOCK.get(key, "json")) || { count: 0, expiresAt: 0 };
-  const now = Date.now();
-  const fresh = current.expiresAt > now ? current : { count: 0, expiresAt: now + CLAIM_WINDOW_SECONDS * 1000 };
-  fresh.count += 1;
-  await env.NETLOCK.put(key, JSON.stringify(fresh), {
-    expirationTtl: Math.max(60, Math.ceil((fresh.expiresAt - now) / 1000)),
-  });
+async function listKeys(env, prefix) {
+  const names = [];
+  let cursor;
+  do {
+    const page = await env.NETLOCK.list({ prefix, cursor, limit: 1000 });
+    for (const key of page.keys || []) names.push(key.name);
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  return names;
 }
 
-function claimLimited(record, now) {
-  return !!record && record.expiresAt > now && record.count >= CLAIM_LIMIT;
+async function parentCount(env, familyId) {
+  const keys = await listKeys(env, `family:${familyId}:parent:`);
+  return keys.length;
+}
+
+/// Creates a parent token for a family, hashed at rest.
+async function createParentToken(env, familyId) {
+  const token = randomToken();
+  const hash = await sha256(token);
+  const expiresAt = Date.now() + TOKEN_LIFE_MS;
+  const deviceId = hash.slice(0, 16);
+  await Promise.all([
+    env.NETLOCK.put(keyParent(hash), JSON.stringify({ familyId, expiresAt, deviceId })),
+    env.NETLOCK.put(keyParentMember(familyId, deviceId), JSON.stringify({ at: Date.now(), hash })),
+  ]);
+  return { token, hash, expiresAt, deviceId };
+}
+
+async function loadRequests(env, childId) {
+  const stored = await env.NETLOCK.get(keyRequests(childId), "json");
+  return Array.isArray(stored) ? stored : [];
+}
+
+async function appendEvent(env, childId, event) {
+  const existing = await env.NETLOCK.get(keyEvents(childId), "json");
+  const events = Array.isArray(existing) ? existing : [];
+  const latest = events[0];
+  if (latest && latest.kind === event.kind && latest.detail === event.detail && event.at - latest.at < EVENT_DEDUPE_MS) {
+    return { event: latest, deduped: true };
+  }
+  const next = [event, ...events].slice(0, MAX_EVENTS);
+  await env.NETLOCK.put(keyEvents(childId), JSON.stringify(next));
+  return { event, deduped: false };
+}
+
+function background(ctx, promise) {
+  const safe = Promise.resolve(promise).catch(() => {});
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(safe);
+  return safe;
+}
+
+// MARK: - Push (APNs and FCM)
+
+let cachedApns = null;
+let cachedGoogle = null;
+
+function base64Url(bytes) {
+  let binary = "";
+  const view = new Uint8Array(bytes);
+  for (let i = 0; i < view.length; i += 0x8000) {
+    binary += String.fromCharCode(...view.subarray(i, i + 0x8000));
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function pemToDer(pem) {
+  const body = String(pem).replace(/\\n/g, "\n").replace(/-----(BEGIN|END)[^-]+-----/g, "").replace(/\s+/g, "");
+  const binary = atob(body);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function apnsToken(env) {
+  const now = Math.floor(Date.now() / 1000);
+  if (cachedApns && cachedApns.expiresAt > now + 60 && cachedApns.key === env.APNS_KEY_P8) {
+    return cachedApns.token;
+  }
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    pemToDer(env.APNS_KEY_P8),
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["sign"]
+  );
+  const header = base64Url(new TextEncoder().encode(JSON.stringify({ alg: "ES256", kid: env.APNS_KEY_ID })));
+  const payload = base64Url(new TextEncoder().encode(JSON.stringify({ iss: env.APNS_TEAM_ID, iat: now })));
+  const input = new TextEncoder().encode(`${header}.${payload}`);
+  // WebCrypto returns the raw r||s pair, which is what ES256 JWT expects.
+  const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, input);
+  const token = `${header}.${payload}.${base64Url(signature)}`;
+  cachedApns = { token, expiresAt: now + 50 * 60, key: env.APNS_KEY_P8 };
+  return token;
+}
+
+async function sendApns(env, token, topic, message) {
+  const jwt = await apnsToken(env);
+  const host = env.APNS_ENV === "sandbox" ? "api.sandbox.push.apple.com" : "api.push.apple.com";
+  const payload = {
+    aps: {
+      alert: { title: message.title, body: message.body },
+      sound: "default",
+      ...(message.category ? { category: message.category } : {}),
+    },
+    ...(message.data || {}),
+  };
+  const response = await fetch(`https://${host}/3/device/${encodeURIComponent(token)}`, {
+    method: "POST",
+    headers: {
+      authorization: `bearer ${jwt}`,
+      "apns-topic": topic,
+      "apns-push-type": "alert",
+      "apns-priority": "10",
+    },
+    body: JSON.stringify(payload),
+  });
+  return { ok: response.ok, status: response.status, gone: response.status === 410 || response.status === 400 };
+}
+
+async function googleAccessToken(env) {
+  const now = Math.floor(Date.now() / 1000);
+  if (cachedGoogle && cachedGoogle.expiresAt > now + 60 && cachedGoogle.key === env.FCM_SERVICE_ACCOUNT) {
+    return cachedGoogle;
+  }
+  const account = JSON.parse(env.FCM_SERVICE_ACCOUNT);
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    pemToDer(account.private_key),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const header = base64Url(new TextEncoder().encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
+  const claims = {
+    iss: account.client_email,
+    scope: "https://www.googleapis.com/auth/firebase.messaging",
+    aud: "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600,
+  };
+  const payload = base64Url(new TextEncoder().encode(JSON.stringify(claims)));
+  const input = new TextEncoder().encode(`${header}.${payload}`);
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, input);
+  const assertion = `${header}.${payload}.${base64Url(signature)}`;
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${encodeURIComponent(assertion)}`,
+  });
+  if (!response.ok) throw new Error(`Google token failed: ${response.status}`);
+  const data = await response.json();
+  const expiresAt = now + Math.max(60, (Number(data.expires_in) || 3600) - 120);
+  cachedGoogle = { token: data.access_token, projectId: account.project_id, expiresAt, key: env.FCM_SERVICE_ACCOUNT };
+  return cachedGoogle;
+}
+
+async function sendFcm(env, token, message) {
+  const access = await googleAccessToken(env);
+  const data = {};
+  for (const [name, value] of Object.entries(message.data || {})) {
+    if (value !== undefined && value !== null) data[name] = String(value);
+  }
+  const response = await fetch(`https://fcm.googleapis.com/v1/projects/${access.projectId}/messages:send`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${access.token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      message: {
+        token,
+        notification: { title: message.title, body: message.body },
+        data,
+        android: {
+          priority: "HIGH",
+          notification: {
+            channel_id: message.channel || "child_alerts",
+            sound: "default",
+          },
+        },
+      },
+    }),
+  });
+  return { ok: response.ok, status: response.status, gone: response.status === 404 };
+}
+
+/// Sends one push to one device. Returns true when it was delivered, and
+/// `gone` when the token is dead and should be removed.
+async function pushDevice(env, platform, token, message) {
+  try {
+    if (platform === "ios") {
+      if (!env.APNS_KEY_P8 || !env.APNS_KEY_ID || !env.APNS_TEAM_ID) return { sent: false };
+      const topic = message.parent ? (env.APNS_TOPIC_PARENT || "com.joshc.Netlock.Parent") : (env.APNS_TOPIC_CHILD || "com.joshc.Netlock");
+      const result = await sendApns(env, token, topic, message);
+      return { sent: result.ok, gone: result.gone && !result.ok };
+    }
+    if (platform === "android") {
+      if (!env.FCM_SERVICE_ACCOUNT) return { sent: false };
+      const result = await sendFcm(env, token, message);
+      return { sent: result.ok, gone: result.gone && !result.ok };
+    }
+  } catch {
+    // A push failure never fails the request that caused it.
+  }
+  return { sent: false };
+}
+
+async function notifyParents(env, ctx, familyId, message) {
+  if (!env.NETLOCK) return;
+  const send = async () => {
+    const keys = await listKeys(env, `family:${familyId}:push:`);
+    await Promise.all(
+      keys.map(async (key) => {
+        const device = await env.NETLOCK.get(key, "json");
+        if (!device || !device.token || !device.platform) return;
+        const result = await pushDevice(env, device.platform, device.token, { ...message, parent: true });
+        if (result.gone) await env.NETLOCK.delete(key);
+      })
+    );
+  };
+  await background(ctx, send());
+}
+
+async function notifyChild(env, ctx, childId, message) {
+  const send = async () => {
+    const device = await env.NETLOCK.get(keyChildPush(childId), "json");
+    if (!device || !device.token || !device.platform) return;
+    const result = await pushDevice(env, device.platform, device.token, { ...message, parent: false, channel: "family_link" });
+    if (result.gone) await env.NETLOCK.delete(keyChildPush(childId));
+  };
+  await background(ctx, send());
 }
 
 // MARK: - Routes
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     const method = request.method;
+    const ok = (data, status = 200) => json(data, status, env, request);
+    const fail = (error, status) => json({ error }, status, env, request);
 
     if (method === "OPTIONS") {
-      return new Response(null, { headers: CORS_HEADERS });
+      return new Response(null, { status: 204, headers: securityHeaders(env, request) });
     }
 
     // Child starts a link. The child phone keeps childId and secret; the
     // parent only ever sees the 8-character code.
     if (path === "/pair/start" && method === "POST") {
+      const ip = request.headers.get("cf-connecting-ip") || "unknown";
+      if (await counterOver(env, keyStartFail(ip), START_LIMIT)) {
+        return fail("Too many link codes requested. Try again later.", 429);
+      }
+      await bumpCounter(env, keyStartFail(ip), START_LIMIT, START_WINDOW_SECONDS * 1000);
       const body = await readJson(request);
       const childId = randomToken().slice(0, 16);
       const secret = randomToken();
+      const secretHash = await sha256(secret);
       const code = randomText(8);
       const meta = {
-        secret,
+        secretHash,
         name: cleanName(body.name, "Child phone"),
         platform: ["ios", "android"].includes(body.platform) ? body.platform : "unknown",
         model: cleanName(body.model, ""),
@@ -392,13 +685,18 @@ export default {
         body.settings && typeof body.settings === "object" ? body.settings : {},
         null
       );
-      await env.NETLOCK.put(keyMeta(childId), JSON.stringify(meta));
-      await env.NETLOCK.put(keySettings(childId), JSON.stringify(initial));
-      await env.NETLOCK.put(keyStatus(childId), JSON.stringify({}));
-      await env.NETLOCK.put(keyPair(code), JSON.stringify({ childId, expiresAt: Date.now() + CODE_LIFE_MS }), {
-        expirationTtl: Math.ceil(CODE_LIFE_MS / 1000),
-      });
-      return json({
+      // Unclaimed link records expire by themselves, so abandoned codes cannot
+      // pile up in the KV store.
+      const ttl = { expirationTtl: UNCLAIMED_LIFE_SECONDS };
+      await Promise.all([
+        env.NETLOCK.put(keyMeta(childId), JSON.stringify(meta), ttl),
+        env.NETLOCK.put(keySettings(childId), JSON.stringify(initial), ttl),
+        env.NETLOCK.put(keyStatus(childId), JSON.stringify({}), ttl),
+        env.NETLOCK.put(keyPair(code), JSON.stringify({ childId, expiresAt: Date.now() + CODE_LIFE_MS }), {
+          expirationTtl: Math.ceil(CODE_LIFE_MS / 1000),
+        }),
+      ]);
+      return ok({
         childId,
         secret,
         code,
@@ -410,44 +708,63 @@ export default {
     // token it adds the child to the same family.
     if (path === "/pair/claim" && method === "POST") {
       const ip = request.headers.get("cf-connecting-ip") || "unknown";
-      const failKey = `claimfail:${ip}`;
-      const fails = await env.NETLOCK.get(failKey, "json");
-      if (claimLimited(fails, Date.now())) {
-        return json({ error: "Too many wrong codes. Try again in an hour." }, 429);
+      if (await counterOver(env, keyClaimFail(ip), CLAIM_LIMIT)) {
+        return fail("Too many wrong codes. Try again later.", 429);
       }
 
       const body = await readJson(request);
       const code = normaliseCode(body.code);
       if (code.length !== 8) {
-        await recordClaimFailure(env, ip);
-        return json({ error: "Enter the 8-character code shown on the child phone." }, 400);
+        await bumpCounter(env, keyClaimFail(ip), CLAIM_LIMIT, CLAIM_WINDOW_SECONDS * 1000);
+        return fail("Enter the 8-character code shown on the child phone.", 400);
+      }
+      // A single code gets only 5 guesses, wherever the guesses come from. The
+      // per-IP limit is looser so families behind one shared address do not
+      // lock each other out.
+      if (await counterOver(env, keyPairTries(code), CODE_TRIES)) {
+        return fail("Too many tries for this code. Get a new code on the child phone.", 429);
       }
 
       const pair = await env.NETLOCK.get(keyPair(code), "json");
       if (!pair || pair.expiresAt < Date.now()) {
-        await recordClaimFailure(env, ip);
-        return json({ error: "That code is wrong or has expired." }, 404);
+        await Promise.all([
+          bumpCounter(env, keyClaimFail(ip), CLAIM_LIMIT, CLAIM_WINDOW_SECONDS * 1000),
+          bumpCounter(env, keyPairTries(code), CODE_TRIES, CODE_LIFE_MS),
+        ]);
+        return fail("That code is wrong or has expired.", 404);
       }
 
       const header = request.headers.get("authorization") || "";
-      const hasToken = header.trim().length > 0;
       let session = null;
-      if (hasToken) {
+      if (header.trim().length > 0) {
         session = await parentSession(env, request);
         if (!session) {
-          return json({ error: "This parent link has expired. Pair this child again." }, 401);
+          return fail("This parent link has expired. Pair this child again.", 401);
         }
+      }
+
+      // Claim lock: KV has no transactions, so a second claim is refused once
+      // the first one has taken the code. The code is deleted before any
+      // membership is written and re-checked under the lock.
+      if (await env.NETLOCK.get(keyPairLock(code), "json")) {
+        return fail("This code is already being used. Get a new code on the child phone.", 409);
+      }
+      await env.NETLOCK.put(keyPairLock(code), JSON.stringify({ at: Date.now() }), { expirationTtl: 60 });
+      const again = await env.NETLOCK.get(keyPair(code), "json");
+      if (!again || again.childId !== pair.childId || again.expiresAt < Date.now()) {
+        return fail("That code is wrong or has expired.", 404);
       }
 
       const childId = pair.childId;
       const meta = await env.NETLOCK.get(keyMeta(childId), "json");
       if (!meta) {
         await env.NETLOCK.delete(keyPair(code));
-        return json({ error: "That child phone is no longer waiting." }, 404);
+        return fail("That child phone is no longer waiting.", 404);
       }
 
       let familyId = session?.familyId;
       let token = session?.token;
+      let expiresAt = session?.expiresAt;
       if (!familyId) {
         familyId = randomToken().slice(0, 16);
         await env.NETLOCK.put(
@@ -457,24 +774,26 @@ export default {
             createdAt: Date.now(),
           })
         );
-        token = randomToken();
-        await env.NETLOCK.put(
-          keyParent(token),
-          JSON.stringify({ familyId, expiresAt: Date.now() + TOKEN_LIFE_MS })
-        );
+        const created = await createParentToken(env, familyId);
+        token = created.token;
+        expiresAt = created.expiresAt;
       }
 
-      const already = await isMember(env, familyId, childId);
+      const already = await env.NETLOCK.get(keyMember(familyId, childId), "json");
       if (!already) {
         const children = await listChildren(env, familyId);
         if (children.length >= MAX_CHILDREN) {
-          return json({ error: `This parent phone already has ${MAX_CHILDREN} children.` }, 409);
+          await env.NETLOCK.delete(keyPairLock(code));
+          return fail(`This parent phone already has ${MAX_CHILDREN} children.`, 409);
         }
-        await env.NETLOCK.put(
-          keyMember(familyId, childId),
-          JSON.stringify({ childId, name: meta.name, linkedAt: Date.now() })
-        );
       }
+
+      // Consume the code first, so a parallel claim fails the re-check above.
+      await env.NETLOCK.delete(keyPair(code));
+      await env.NETLOCK.put(
+        keyMember(familyId, childId),
+        JSON.stringify({ childId, name: meta.name, linkedAt: Date.now() })
+      );
 
       // A child that was linked to another family before must leave that
       // family, or the old parent phone could still read and change it.
@@ -483,46 +802,204 @@ export default {
       }
       meta.familyId = familyId;
       meta.linkedAt = meta.linkedAt || Date.now();
+      // Re-save without the unclaimed TTL.
       await env.NETLOCK.put(keyMeta(childId), JSON.stringify(meta));
-      await env.NETLOCK.delete(keyPair(code));
-      await env.NETLOCK.delete(failKey);
+      const [settings, status] = await Promise.all([
+        env.NETLOCK.get(keySettings(childId), "json"),
+        env.NETLOCK.get(keyStatus(childId), "json"),
+      ]);
+      if (settings) await env.NETLOCK.put(keySettings(childId), JSON.stringify(settings));
+      if (status) await env.NETLOCK.put(keyStatus(childId), JSON.stringify(status));
+      await env.NETLOCK.delete(keyPairTries(code));
+      await env.NETLOCK.delete(keyClaimFail(ip));
+      await env.NETLOCK.delete(keyPairLock(code));
 
-      const child = await loadChild(env, familyId, childId);
-      const children = await listChildren(env, familyId);
-      return json({ token, familyId, childId, child, children });
+      const [child, children] = await Promise.all([
+        loadChild(env, familyId, childId),
+        listChildren(env, familyId),
+      ]);
+      return ok({ token, expiresAt, familyId, childId, child, children });
     }
 
     // Parent: list every linked child.
     if (path === "/children" && method === "GET") {
       const session = await parentSession(env, request);
-      if (!session) return json({ error: "This parent link has expired. Pair a child again." }, 401);
+      if (!session) return fail("This parent link has expired. Pair a child again.", 401);
       const children = await listChildren(env, session.familyId);
-      return json({ familyId: session.familyId, children });
+      return ok({
+        familyId: session.familyId,
+        expiresAt: session.expiresAt,
+        renewSoon: session.expiresAt - Date.now() < TOKEN_RENEW_BEFORE_MS,
+        children,
+      });
+    }
+
+    // Parent: rotate the token for this family. Extends the link and lets the
+    // app replace a token that is close to expiry.
+    if (path === "/parent/refresh" && method === "POST") {
+      const session = await parentSession(env, request);
+      if (!session) return fail("This parent link has expired. Pair a child again.", 401);
+      const hash = await sha256(session.token);
+      const deviceId = hash.slice(0, 16);
+      const oldPush = await env.NETLOCK.get(keyParentPush(session.familyId, deviceId), "json");
+      const created = await createParentToken(env, session.familyId);
+      // Keep the old token valid for a day so a phone that loses the response
+      // (for example a network drop) can retry the refresh.
+      await env.NETLOCK.put(
+        keyParent(hash),
+        JSON.stringify({ familyId: session.familyId, expiresAt: Date.now() + 24 * 60 * 60 * 1000, deviceId })
+      );
+      await env.NETLOCK.delete(keyParentMember(session.familyId, deviceId));
+      if (oldPush) {
+        await env.NETLOCK.put(keyParentPush(session.familyId, created.deviceId), JSON.stringify(oldPush));
+      }
+      await env.NETLOCK.delete(keyParentPush(session.familyId, deviceId));
+      return ok({ token: created.token, expiresAt: created.expiresAt, familyId: session.familyId });
+    }
+
+    // Parent: end this phone's link on the server and forget its push device.
+    if (path === "/parent/revoke" && method === "POST") {
+      const session = await parentSession(env, request);
+      if (!session) return fail("This parent link has expired.", 401);
+      const hash = await sha256(session.token);
+      const deviceId = hash.slice(0, 16);
+      const keys = [`parent:${hash}`, `parent:${session.token}`, keyParentMember(session.familyId, deviceId), keyParentPush(session.familyId, deviceId)];
+      await Promise.all(keys.map((key) => env.NETLOCK.delete(key)));
+      return ok({ ok: true });
+    }
+
+    // Parent: register or remove the push device for this phone.
+    if (path === "/parent/push" && method === "POST") {
+      const session = await parentSession(env, request);
+      if (!session) return fail("This parent link has expired. Pair a child again.", 401);
+      const body = await readJson(request);
+      const platform = ["ios", "android"].includes(body.platform) ? body.platform : "";
+      const token = String(body.token ?? "").trim().slice(0, 512);
+      if (!platform || !token) return fail("Send platform and push token.", 400);
+      const deviceId = await pushDeviceId(session.token);
+      const existing = await listKeys(env, `family:${session.familyId}:push:`);
+      const others = existing.filter((key) => key !== keyParentPush(session.familyId, deviceId));
+      if (others.length >= MAX_PARENT_DEVICES) {
+        // Drop the oldest device so a family can never grow without bound.
+        const records = await Promise.all(
+          others.map(async (key) => ({ key, at: (await env.NETLOCK.get(key, "json"))?.at || 0 }))
+        );
+        records.sort((a, b) => a.at - b.at);
+        await env.NETLOCK.delete(records[0].key);
+      }
+      await env.NETLOCK.put(
+        keyParentPush(session.familyId, deviceId),
+        JSON.stringify({ platform, token, at: Date.now() })
+      );
+      return ok({ ok: true });
+    }
+    if (path === "/parent/push" && method === "DELETE") {
+      const session = await parentSession(env, request);
+      if (!session) return fail("This parent link has expired.", 401);
+      const deviceId = await pushDeviceId(session.token);
+      await env.NETLOCK.delete(keyParentPush(session.familyId, deviceId));
+      return ok({ ok: true });
+    }
+
+    // Parent: second parent phone. An invite code joins another parent phone to
+    // this same family without touching the children.
+    if (path === "/family/invite" && method === "POST") {
+      const session = await parentSession(env, request);
+      if (!session) return fail("This parent link has expired. Pair a child again.", 401);
+      if ((await parentCount(env, session.familyId)) >= MAX_PARENTS) {
+        return fail(`This family already has ${MAX_PARENTS} parent phones.`, 409);
+      }
+      const code = randomText(8);
+      await env.NETLOCK.put(keyInvite(code), JSON.stringify({ familyId: session.familyId, expiresAt: Date.now() + CODE_LIFE_MS }), {
+        expirationTtl: Math.ceil(CODE_LIFE_MS / 1000),
+      });
+      return ok({ code, expiresIn: Math.floor(CODE_LIFE_MS / 1000) });
+    }
+
+    if (path === "/family/join" && method === "POST") {
+      const ip = request.headers.get("cf-connecting-ip") || "unknown";
+      if (await counterOver(env, keyClaimFail(ip), CLAIM_LIMIT)) {
+        return fail("Too many wrong codes. Try again later.", 429);
+      }
+      const body = await readJson(request);
+      const code = normaliseCode(body.code);
+      if (code.length !== 8) {
+        await bumpCounter(env, keyClaimFail(ip), CLAIM_LIMIT, CLAIM_WINDOW_SECONDS * 1000);
+        return fail("Enter the 8-character invite code shown on the parent phone.", 400);
+      }
+      if (await counterOver(env, keyPairTries(code), CODE_TRIES)) {
+        return fail("Too many tries for this code. Get a new invite code.", 429);
+      }
+      const invite = await env.NETLOCK.get(keyInvite(code), "json");
+      if (!invite || invite.expiresAt < Date.now()) {
+        await Promise.all([
+          bumpCounter(env, keyClaimFail(ip), CLAIM_LIMIT, CLAIM_WINDOW_SECONDS * 1000),
+          bumpCounter(env, keyPairTries(code), CODE_TRIES, CODE_LIFE_MS),
+        ]);
+        return fail("That invite code is wrong or has expired.", 404);
+      }
+      if (await env.NETLOCK.get(keyPairLock(code), "json")) {
+        return fail("This invite code is already being used.", 409);
+      }
+      await env.NETLOCK.put(keyPairLock(code), JSON.stringify({ at: Date.now() }), { expirationTtl: 60 });
+      if ((await parentCount(env, invite.familyId)) >= MAX_PARENTS) {
+        await env.NETLOCK.delete(keyPairLock(code));
+        return fail(`This family already has ${MAX_PARENTS} parent phones.`, 409);
+      }
+      await env.NETLOCK.delete(keyInvite(code));
+      const created = await createParentToken(env, invite.familyId);
+      const children = await listChildren(env, invite.familyId);
+      await Promise.all([env.NETLOCK.delete(keyPairTries(code)), env.NETLOCK.delete(keyClaimFail(ip)), env.NETLOCK.delete(keyPairLock(code))]);
+      return ok({ token: created.token, expiresAt: created.expiresAt, familyId: invite.familyId, children });
+    }
+
+    // Parent: delete the whole family and everything stored for it.
+    if (path === "/family/delete" && method === "POST") {
+      const session = await parentSession(env, request);
+      if (!session) return fail("This parent link has expired. Pair a child again.", 401);
+      const childKeys = await listKeys(env, `family:${session.familyId}:child:`);
+      for (const key of childKeys) {
+        const childId = key.slice(`family:${session.familyId}:child:`.length);
+        await Promise.all([deleteChild(env, childId), env.NETLOCK.delete(key)]);
+      }
+      const memberKeys = await listKeys(env, `family:${session.familyId}:parent:`);
+      const pushKeys = await listKeys(env, `family:${session.familyId}:push:`);
+      for (const key of memberKeys) {
+        const deviceId = key.slice(`family:${session.familyId}:parent:`.length);
+        const marker = await env.NETLOCK.get(key, "json");
+        if (marker && marker.hash) await env.NETLOCK.delete(keyParent(marker.hash));
+        await env.NETLOCK.delete(key);
+        await env.NETLOCK.delete(keyParentPush(session.familyId, deviceId));
+      }
+      for (const key of pushKeys) await env.NETLOCK.delete(key);
+      await env.NETLOCK.delete(`parent:${session.token}`);
+      await env.NETLOCK.delete(keyFamily(session.familyId));
+      return ok({ ok: true });
     }
 
     // Parent routes for one child.
-    const childMatch = path.match(/^\/child\/([A-Za-z0-9]+)(?:\/(name|settings|unlink))?$/);
+    const childMatch = path.match(/^\/child\/([A-Za-z0-9]+)(?:\/(name|settings|unlink|request))?$/);
     if (childMatch) {
       const session = await parentSession(env, request);
-      if (!session) return json({ error: "This parent link has expired. Pair a child again." }, 401);
+      if (!session) return fail("This parent link has expired. Pair a child again.", 401);
       const childId = childMatch[1];
       const action = childMatch[2] || "";
-      if (!(await isMember(env, session.familyId, childId))) {
-        return json({ error: "That child is not linked to this parent phone." }, 404);
+      if (!(await env.NETLOCK.get(keyMember(session.familyId, childId), "json"))) {
+        return fail("That child is not linked to this parent phone.", 404);
       }
 
       if (action === "" && method === "GET") {
         const child = await loadChild(env, session.familyId, childId);
-        if (!child) return json({ error: "Child phone not found." }, 404);
-        return json({ child });
+        if (!child) return fail("Child phone not found.", 404);
+        return ok({ child });
       }
 
       if (action === "name" && method === "POST") {
         const body = await readJson(request);
         const name = cleanName(body.name, "");
-        if (!name) return json({ error: "Enter a name." }, 400);
+        if (!name) return fail("Enter a name.", 400);
         const meta = await env.NETLOCK.get(keyMeta(childId), "json");
-        if (!meta) return json({ error: "Child phone not found." }, 404);
+        if (!meta) return fail("Child phone not found.", 404);
         meta.name = name;
         await env.NETLOCK.put(keyMeta(childId), JSON.stringify(meta));
         const member = await env.NETLOCK.get(keyMember(session.familyId, childId), "json");
@@ -530,77 +1007,154 @@ export default {
           member.name = name;
           await env.NETLOCK.put(keyMember(session.familyId, childId), JSON.stringify(member));
         }
-        return json({ name });
+        return ok({ name });
       }
 
       if (action === "settings") {
         const existing = await env.NETLOCK.get(keySettings(childId), "json");
         if (method === "GET") {
-          return json({ settings: fullSettings(existing) });
+          return ok({ settings: fullSettings(existing) });
         }
         if (method === "POST") {
           const body = await readJson(request);
+          // Optimistic check: a parent phone that edited an old copy must not
+          // silently overwrite a newer change.
+          if (typeof body.version === "number" && body.version > 0 && existing && existing.version && body.version !== existing.version) {
+            return json(
+              { error: "These settings changed on another parent phone. Refresh and try again.", settings: fullSettings(existing) },
+              409,
+              env,
+              request
+            );
+          }
           const settings = sanitiseSettings(body, existing);
           await env.NETLOCK.put(keySettings(childId), JSON.stringify(settings));
-          return json({ settings });
+          const event = sanitiseEvent({ kind: "parent", detail: "Settings changed by a parent." });
+          if (event) await appendEvent(env, childId, event);
+          await notifyChild(env, ctx, childId, {
+            title: "Settings changed by a parent",
+            body: "Open Netlock to apply the new settings.",
+            data: { kind: "settings", childId },
+          });
+          return ok({ settings });
         }
+      }
+
+      if (action === "request" && method === "POST") {
+        const body = await readJson(request);
+        const requests = await loadRequests(env, childId);
+        const index = requests.findIndex((item) => item && item.id === String(body.id ?? ""));
+        if (index < 0) return fail("That request was not found.", 404);
+        const siteRequest = requests[index];
+        if (siteRequest.state !== "open") {
+          return json({ error: "This request was already answered.", request: siteRequest }, 409, env, request);
+        }
+        const allow = body.allow === true;
+        let settings = null;
+        if (allow) {
+          const existing = await env.NETLOCK.get(keySettings(childId), "json");
+          const current = fullSettings(existing);
+          const domain = normaliseDomain(siteRequest.domain);
+          if (!domain) return fail("That request has no valid site.", 400);
+          const minutes = Number(body.minutes);
+          let until = null;
+          if (body.minutes !== null && body.minutes !== undefined) {
+            if (!Number.isFinite(minutes) || minutes <= 0) return fail("Send a positive number of minutes, or null for always.", 400);
+            until = Date.now() + Math.floor(minutes) * 60 * 1000;
+          }
+          const allowList = current.allow.filter((entry) => entry.domain !== domain);
+          if (allowList.length >= MAX_ALLOW) allowList.shift();
+          allowList.push({ domain, until });
+          settings = {
+            ...current,
+            allow: allowList,
+            version: (Number(existing?.version) || 0) + 1,
+            updatedAt: Date.now(),
+          };
+          await env.NETLOCK.put(keySettings(childId), JSON.stringify(settings));
+          siteRequest.state = "allowed";
+          siteRequest.until = until;
+        } else {
+          siteRequest.state = "denied";
+          siteRequest.until = null;
+        }
+        siteRequest.decidedAt = Date.now();
+        requests[index] = siteRequest;
+        await env.NETLOCK.put(keyRequests(childId), JSON.stringify(requests));
+        const event = sanitiseEvent({
+          kind: "request",
+          detail: allow ? `${siteRequest.domain} was allowed by a parent.` : `${siteRequest.domain} was denied by a parent.`,
+        });
+        if (event) await appendEvent(env, childId, event);
+        await notifyChild(env, ctx, childId, {
+          title: allow ? "Site allowed" : "Site request denied",
+          body: allow ? `${siteRequest.domain} is now allowed on this phone.` : `${siteRequest.domain} was not allowed.`,
+          data: { kind: "request", childId },
+        });
+        return ok({ request: siteRequest, settings: settings || fullSettings(await env.NETLOCK.get(keySettings(childId), "json")) });
       }
 
       if (action === "unlink" && method === "POST") {
         await env.NETLOCK.delete(keyMember(session.familyId, childId));
         await deleteChild(env, childId);
-        return json({ ok: true });
+        await notifyChild(env, ctx, childId, {
+          title: "Unlinked from parent",
+          body: "A parent removed this phone from the family link.",
+          data: { kind: "unlink", childId },
+        });
+        return ok({ ok: true });
       }
 
-      return json({ error: "Not found." }, 404);
+      return fail("Not found.", 404);
     }
 
     // Child phone pulls its link state and settings.
     if (path === "/sync" && method === "GET") {
-      const auth = await childAuth(env, url);
-      if (!auth) return json({ error: "This link is not valid any more." }, 401);
+      const auth = await childAuth(env, request, url);
+      if (!auth) return fail("This link is not valid any more.", 401);
       const { childId, meta } = auth;
       const familyId = meta.familyId;
-      const linked = !!familyId && (await isMember(env, familyId, childId));
-      const settings = fullSettings(await env.NETLOCK.get(keySettings(childId), "json"));
-      let parentName = null;
-      if (linked) {
-        const family = await env.NETLOCK.get(keyFamily(familyId), "json");
-        parentName = family?.name || "Parent phone";
-      }
-      return json({
+      const linked = !!familyId && !!(await env.NETLOCK.get(keyMember(familyId, childId), "json"));
+      const [settingsRaw, requestsRaw, family] = await Promise.all([
+        env.NETLOCK.get(keySettings(childId), "json"),
+        loadRequests(env, childId),
+        linked ? env.NETLOCK.get(keyFamily(familyId), "json") : Promise.resolve(null),
+      ]);
+      const settings = fullSettings(settingsRaw);
+      return ok({
         linked,
         name: meta.name,
-        parentName,
+        parentName: linked ? family?.name || "Parent phone" : null,
         linkedAt: meta.linkedAt || 0,
         settings,
         settingsVersion: settings.version || 0,
+        requests: requestsRaw,
         serverTime: Date.now(),
       });
     }
 
     // Child phone reports its current state.
     if (path === "/status" && method === "POST") {
-      const auth = await childAuth(env, url);
-      if (!auth) return json({ error: "This link is not valid any more." }, 401);
+      const auth = await childAuth(env, request, url);
+      if (!auth) return fail("This link is not valid any more.", 401);
       const { childId } = auth;
       const existing = await env.NETLOCK.get(keyStatus(childId), "json");
       // Limit writes to one per 20 seconds per child so a retry loop cannot
       // use up the KV write allowance.
       if (existing && existing.lastSeen && Date.now() - existing.lastSeen < 20_000) {
-        return json({ ok: true, throttled: true });
+        return ok({ ok: true, throttled: true });
       }
       const body = await readJson(request);
       await env.NETLOCK.put(keyStatus(childId), JSON.stringify(sanitiseStatus(body)));
-      return json({ ok: true });
+      return ok({ ok: true });
     }
 
     // Child phone reports the apps installed on it, so the parent can choose
     // which ones to block. The parent never sends Screen Time tokens: it sends
     // bundle ids back, and the child phone makes the tokens itself.
     if (path === "/apps" && method === "POST") {
-      const auth = await childAuth(env, url);
-      if (!auth) return json({ error: "This link is not valid any more." }, 401);
+      const auth = await childAuth(env, request, url);
+      if (!auth) return fail("This link is not valid any more.", 401);
       const body = await readJson(request);
       const apps = sanitiseInstalledApps(body.apps);
       const existing = await env.NETLOCK.get(keyApps(auth.childId), "json");
@@ -608,42 +1162,123 @@ export default {
       if (!same) {
         await env.NETLOCK.put(keyApps(auth.childId), JSON.stringify({ apps, at: Date.now() }));
       }
-      return json({ ok: true, count: apps.length });
+      return ok({ ok: true, count: apps.length });
+    }
+
+    // Child phone registers its push token.
+    if (path === "/push" && method === "POST") {
+      const auth = await childAuth(env, request, url);
+      if (!auth) return fail("This link is not valid any more.", 401);
+      const body = await readJson(request);
+      const platform = ["ios", "android"].includes(body.platform) ? body.platform : "";
+      const token = String(body.token ?? "").trim().slice(0, 512);
+      if (!platform || !token) return fail("Send platform and push token.", 400);
+      await env.NETLOCK.put(keyChildPush(auth.childId), JSON.stringify({ platform, token, at: Date.now() }));
+      return ok({ ok: true });
+    }
+    if (path === "/push" && method === "DELETE") {
+      const auth = await childAuth(env, request, url);
+      if (!auth) return fail("This link is not valid any more.", 401);
+      await env.NETLOCK.delete(keyChildPush(auth.childId));
+      return ok({ ok: true });
+    }
+
+    // Child phone asks its parent for a blocked site.
+    if (path === "/request" && method === "POST") {
+      const auth = await childAuth(env, request, url);
+      if (!auth) return fail("This link is not valid any more.", 401);
+      const { childId, meta } = auth;
+      if (!meta.familyId || !(await env.NETLOCK.get(keyMember(meta.familyId, childId), "json"))) {
+        return fail("This child is not linked.", 404);
+      }
+      const body = await readJson(request);
+      const domain = normaliseDomain(body.domain);
+      if (!domain) return fail("Enter a site name like example.com.", 400);
+      const note = String(body.note ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 140);
+      const requests = await loadRequests(env, childId);
+      const open = requests.filter((item) => item && item.state === "open");
+      if (open.length >= MAX_OPEN_REQUESTS) {
+        return fail("You already have open requests. Wait for a parent to answer.", 429);
+      }
+      if (open.some((item) => item.domain === domain)) {
+        return fail("You already asked for that site.", 409);
+      }
+      const siteRequest = {
+        id: randomToken().slice(0, 12),
+        domain,
+        note,
+        state: "open",
+        at: Date.now(),
+        decidedAt: null,
+        until: null,
+      };
+      const next = [siteRequest, ...requests].slice(0, MAX_REQUESTS);
+      await env.NETLOCK.put(keyRequests(childId), JSON.stringify(next));
+      await notifyParents(env, ctx, meta.familyId, {
+        title: `${meta.name} asks for ${domain}`,
+        body: note || "Tap to allow or deny this site.",
+        data: { kind: "request", childId, eventId: siteRequest.id },
+        category: "NETLOCK_REQUEST",
+      });
+      return ok({ request: siteRequest });
     }
 
     // Child phone reports something the parent should know about: a change
     // done on the child phone, a wrong PIN, or protection trouble.
     if (path === "/event" && method === "POST") {
-      const auth = await childAuth(env, url);
-      if (!auth) return json({ error: "This link is not valid any more." }, 401);
+      const auth = await childAuth(env, request, url);
+      if (!auth) return fail("This link is not valid any more.", 401);
       const { childId, meta } = auth;
-      if (!meta.familyId) return json({ error: "This child is not linked." }, 404);
+      if (!meta.familyId) return fail("This child is not linked.", 404);
       const body = await readJson(request);
       const event = sanitiseEvent(body);
-      if (!event) return json({ error: "Enter an event detail." }, 400);
-      const existing = await env.NETLOCK.get(keyEvents(childId), "json");
-      const events = Array.isArray(existing) ? existing : [];
-      const latest = events[0];
-      if (latest && latest.kind === event.kind && latest.detail === event.detail && event.at - latest.at < EVENT_DEDUPE_MS) {
-        return json({ ok: true, deduped: true });
+      if (!event) return fail("Enter an event detail.", 400);
+      const result = await appendEvent(env, childId, event);
+      if (!result.deduped) {
+        const titleByKind = {
+          pin: "Wrong PIN entered",
+          setting: "Setting changed on the child phone",
+          tamper: "Protection trouble",
+          request: "Change request from child",
+          unlink: "Unlink request from child",
+          parent: "Settings changed by a parent",
+        };
+        await notifyParents(env, ctx, meta.familyId, {
+          title: `${meta.name}: ${titleByKind[event.kind] || "Child phone activity"}`,
+          body: event.detail,
+          data: { kind: event.kind, childId, eventId: event.id },
+          category: event.kind === "request" || event.kind === "unlink" ? "NETLOCK_REQUEST" : undefined,
+        });
       }
-      const next = [event, ...events].slice(0, MAX_EVENTS);
-      await env.NETLOCK.put(keyEvents(childId), JSON.stringify(next));
-      return json({ ok: true, event });
+      return ok({ ok: true, event: result.event, deduped: result.deduped || undefined });
     }
 
-    // Child phone ends the link itself.
+    // Child phone asks to end the link. The parent phone confirms from its own
+    // app, so a child phone cannot silently drop off the family.
     if (path === "/unlink" && method === "POST") {
-      const auth = await childAuth(env, url);
-      if (!auth) return json({ error: "This link is not valid any more." }, 401);
+      const auth = await childAuth(env, request, url);
+      if (!auth) return fail("This link is not valid any more.", 401);
       const { childId, meta } = auth;
-      if (meta.familyId) {
-        await env.NETLOCK.delete(keyMember(meta.familyId, childId));
+      if (!meta.familyId || !(await env.NETLOCK.get(keyMember(meta.familyId, childId), "json"))) {
+        return fail("This child is not linked.", 404);
       }
-      await deleteChild(env, childId);
-      return json({ ok: true });
+      const event = sanitiseEvent({
+        kind: "unlink",
+        detail: `${meta.name} asked to end the family link. Open the parent app to confirm.`,
+      });
+      let deduped = false;
+      if (event) deduped = (await appendEvent(env, childId, event)).deduped;
+      if (!deduped) {
+        await notifyParents(env, ctx, meta.familyId, {
+          title: `${meta.name} asks to unlink`,
+          body: "Open Netlock Parent to confirm or keep the link.",
+          data: { kind: "unlink", childId, eventId: event ? event.id : "" },
+          category: "NETLOCK_REQUEST",
+        });
+      }
+      return ok({ ok: true, pending: true });
     }
 
-    return json({ error: "Not found." }, 404);
+    return fail("Not found.", 404);
   },
 };

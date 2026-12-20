@@ -2,14 +2,16 @@ package com.joshc.netlock.parent
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
-/** Local notifications for child alerts. No push server is needed. */
+/** Notifications for child alerts: local events and remote push from the Worker. */
 object ParentNotifier {
-    private const val CHANNEL = "child_alerts"
+    const val CHANNEL = "child_alerts"
 
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -18,23 +20,42 @@ object ParentNotifier {
         val channel = NotificationChannel(
             CHANNEL,
             "Child alerts",
-            NotificationManager.IMPORTANCE_DEFAULT
+            NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Alerts when a child phone changes a setting, enters a wrong PIN, or loses protection."
+            description = "Alerts when a child phone changes a setting, asks for a site, enters a wrong PIN, or loses protection."
         }
         manager.createNotificationChannel(channel)
     }
 
-    fun post(context: Context, title: String, body: String) {
+    fun post(
+        context: Context,
+        title: String,
+        body: String,
+        childId: String? = null,
+        eventId: String? = null
+    ) {
+        createChannel(context)
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (childId != null) putExtra("childId", childId)
+            if (eventId != null) putExtra("eventId", eventId)
+        }
+        val pending = PendingIntent.getActivity(
+            context,
+            (System.currentTimeMillis() % Int.MAX_VALUE).toInt(),
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(pending)
             .build()
         try {
             manager.notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), notification)

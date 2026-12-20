@@ -1,10 +1,15 @@
 import SwiftUI
 
 /// The sheet a parent uses on the child phone to link it to their own phone.
-/// It shows the 8-character code and a live countdown.
+/// It shows the 8-character code and a live countdown. Once linked, the child
+/// can also ask a parent to allow a blocked site.
 struct FamilyLinkSheet: View {
     @Environment(ProtectionModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+
+    @State private var siteDomain = ""
+    @State private var siteNote = ""
+    @State private var isSending = false
 
     private var family: FamilyLinkController { model.family }
 
@@ -26,6 +31,8 @@ struct FamilyLinkSheet: View {
 
                 if family.linked {
                     linkedCard
+                    askParentCard
+                    requestListCard
                 } else if family.linkCode != nil {
                     codeCard
                 } else {
@@ -165,6 +172,140 @@ struct FamilyLinkSheet: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .sectionCard()
+    }
+
+    // MARK: - Ask a parent for a site
+
+    private var askParentCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Ask a parent for a site")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.ink)
+
+            Text("Type a blocked site or pick one below. Your parent gets a notification and can allow it for a time or say no.")
+                .font(.footnote)
+                .foregroundStyle(Theme.body)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if !model.blockedDomains.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(model.blockedDomains.prefix(12), id: \.self) { site in
+                            Button {
+                                siteDomain = site
+                            } label: {
+                                Text(site)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Theme.accent)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(Theme.accent.opacity(0.12), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+
+            TextField("Site, like mathsisfun.com", text: $siteDomain)
+                .font(.system(size: 15, weight: .semibold))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Theme.track.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            TextField("Note for your parent (optional)", text: $siteNote)
+                .font(.system(size: 14, weight: .semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Theme.track.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            Button {
+                Task {
+                    isSending = true
+                    let sent = await family.requestSite(domain: siteDomain, note: siteNote)
+                    isSending = false
+                    if sent {
+                        siteDomain = ""
+                        siteNote = ""
+                    }
+                }
+            } label: {
+                Text(isSending || family.isRequesting ? "Sending…" : "Send Request")
+            }
+            .buttonStyle(GlassButtonStyle(prominent: false))
+            .disabled(
+                isSending
+                    || family.isRequesting
+                    || siteDomain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || family.openRequestCount >= 5
+            )
+
+            if family.openRequestCount >= 5 {
+                Text("You already have 5 open requests. Wait for a parent to answer.")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.body)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sectionCard()
+    }
+
+    private var requestListCard: some View {
+        let items = Array(family.requests.prefix(10))
+        return Group {
+            if !items.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Your site requests")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+
+                    ForEach(items) { request in
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: symbol(for: request.state))
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(tint(for: request.state))
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(request.domain)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(Theme.ink)
+                                    .lineLimit(1)
+                                Text(request.stateText)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Theme.body)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        if request.id != items.last?.id {
+                            Divider()
+                        }
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .sectionCard()
+            }
+        }
+    }
+
+    private func tint(for state: String) -> Color {
+        switch state {
+        case "allowed": return Theme.accent
+        case "denied": return Theme.red
+        default: return Theme.orange
+        }
+    }
+
+    private func symbol(for state: String) -> String {
+        switch state {
+        case "allowed": return "checkmark.circle.fill"
+        case "denied": return "xmark.circle.fill"
+        default: return "clock.fill"
+        }
     }
 
     private func spacedCode(_ code: String) -> String {

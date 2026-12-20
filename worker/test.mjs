@@ -42,6 +42,8 @@ class MemoryKV {
 
 const env = { NETLOCK: new MemoryKV() };
 let failures = 0;
+const pending = [];
+const ctx = { waitUntil(promise) { pending.push(promise); } };
 
 function check(name, condition, detail = "") {
   if (condition) {
@@ -52,23 +54,35 @@ function check(name, condition, detail = "") {
   }
 }
 
-async function call(method, path, { body, token, ip = "1.1.1.1" } = {}) {
-  const headers = { "cf-connecting-ip": ip };
-  if (body !== undefined) headers["content-type"] = "application/json";
-  if (token) headers.authorization = `Bearer ${token}`;
+async function call(method, path, { body, token, headers = {}, ip = "1.1.1.1" } = {}) {
+  const all = { "cf-connecting-ip": ip, ...headers };
+  if (body !== undefined) all["content-type"] = "application/json";
+  if (token) all.authorization = `Bearer ${token}`;
   const request = new Request(`https://worker.test${path}`, {
     method,
-    headers,
+    headers: all,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const response = await worker.fetch(request, env);
+  const response = await worker.fetch(request, env, ctx);
   const data = await response.json().catch(() => ({}));
-  return { status: response.status, data };
+  await Promise.all(pending.splice(0));
+  return { status: response.status, data, headers: response.headers };
 }
 
+function childHeaders(child) {
+  return { authorization: `Bearer ${child.secret}`, "x-child-id": child.childId };
+}
+
+async function childCall(method, path, child, body, extra = {}) {
+  return call(method, path, { body, headers: childHeaders(child), ...extra });
+}
+
+let startIpCounter = 0;
 async function startChild(name) {
+  startIpCounter += 1;
   const res = await call("POST", "/pair/start", {
     body: { name, platform: "ios", model: "iPhone" },
+    ip: `10.0.0.${startIpCounter}`,
   });
   return res.data;
 }
@@ -85,6 +99,7 @@ const claimA = await call("POST", "/pair/claim", {
   ip: "2.2.2.2",
 });
 check("first claim returns token and child", claimA.status === 200 && !!claimA.data.token && claimA.data.children.length === 1);
+check("claim returns token expiry", claimA.data.expiresAt > Date.now());
 const token = claimA.data.token;
 
 const reuse = await call("POST", "/pair/claim", { body: { code: childA.code }, ip: "2.2.2.2" });
@@ -106,11 +121,18 @@ check("third child joins the family", claimC.status === 200 && claimC.data.child
 const list = await call("GET", "/children", { token });
 check("children list has all three", list.status === 200 && list.data.children.length === 3);
 check("children list has no secrets", !JSON.stringify(list.data).includes(childA.secret));
+check("children list carries token expiry", list.data.expiresAt > Date.now() && list.data.renewSoon === false);
+check("no CORS wildcard by default", !list.headers.get("access-control-allow-origin"));
 
-// 3. Child sync sees the link and the parent name.
-const syncA = await call("GET", `/sync?childId=${childA.childId}&secret=${childA.secret}`);
-check("child sync is linked", syncA.status === 200 && syncA.data.linked === true && syncA.data.parentName === "Mum's iPhone");
+// 3. Child sync sees the link and the parent name. Header auth is the new way.
+const syncA = await childCall("GET", "/sync", childA);
+check("child sync works with header auth", syncA.status === 200 && syncA.data.linked === true && syncA.data.parentName === "Mum's iPhone");
 check("child sync has default settings", syncA.data.settings.adultFilter === true && syncA.data.settings.version === 1);
+check("child sync carries requests", Array.isArray(syncA.data.requests) && syncA.data.requests.length === 0);
+const syncLegacy = await call("GET", `/sync?childId=${childA.childId}&secret=${childA.secret}`);
+check("old query auth still works for older builds", syncLegacy.status === 200 && syncLegacy.data.linked === true);
+const metaStored = await env.NETLOCK.get(`child:${childA.childId}:meta`, "json");
+check("child secret is stored hashed", !JSON.stringify(metaStored).includes(childA.secret) && !!metaStored.secretHash);
 
 // 4. Parent writes settings; version goes up and child sees them.
 const save = await call("POST", `/child/${childA.childId}/settings`, {
@@ -136,28 +158,30 @@ check(
     JSON.stringify(["com.burbn.instagram", "com.zhiliaoapp.musically"])
 );
 
-const syncA2 = await call("GET", `/sync?childId=${childA.childId}&secret=${childA.secret}`);
+const syncA2 = await childCall("GET", "/sync", childA);
 check("child sees new settings", syncA2.data.settings.version === 2 && syncA2.data.settings.skinMask === false && syncA2.data.settings.quietOn === true);
 check("child sees blocked apps", syncA2.data.settings.blockedApps.includes("com.burbn.instagram"));
 
+// Parent change is logged and an older version is refused (409).
+const stale = await call("POST", `/child/${childA.childId}/settings`, { token, body: { version: 1, skinMask: true } });
+check("stale settings write is refused with 409", stale.status === 409 && stale.data.settings.version === 2);
+const childAfterSave = await call("GET", `/child/${childA.childId}`, { token });
+check("parent settings change is logged as an event", childAfterSave.data.child.events.some((e) => e.kind === "parent"));
+
 // 5. Child status write does not touch settings.
-const status = await call("POST", `/status?childId=${childA.childId}&secret=${childA.secret}`, {
-  body: { running: true, paused: false, revoked: false, pinSet: true, queries: 120, blocked: 9, canary: "filtered", appVersion: "1.7" },
-});
+const status = await childCall("POST", "/status", childA, { running: true, paused: false, revoked: false, pinSet: true, queries: 120, blocked: 9, canary: "filtered", appVersion: "1.7" });
 check("status accepted", status.status === 200 && status.data.ok === true);
 
 const childRead = await call("GET", `/child/${childA.childId}`, { token });
 check("status and settings both survive", childRead.data.child.status.queries === 120 && childRead.data.child.settings.version === 2);
 
-const appsPost = await call("POST", `/apps?childId=${childA.childId}&secret=${childA.secret}`, {
-  body: {
-    apps: [
-      { id: "com.burbn.instagram", name: "Instagram" },
-      { id: "com.burbn.instagram", name: "Instagram again" },
-      { id: "com.example.game", name: "" },
-      { id: "bad id!", name: "Bad" },
-    ],
-  },
+const appsPost = await childCall("POST", "/apps", childA, {
+  apps: [
+    { id: "com.burbn.instagram", name: "Instagram" },
+    { id: "com.burbn.instagram", name: "Instagram again" },
+    { id: "com.example.game", name: "" },
+    { id: "bad id!", name: "Bad" },
+  ],
 });
 check("child app list accepted", appsPost.status === 200 && appsPost.data.ok === true);
 const appsRead = await call("GET", `/child/${childA.childId}`, { token });
@@ -171,14 +195,10 @@ check(
 const appsList = await call("GET", "/children", { token });
 const listedApps = appsList.data.children.find((c) => c.childId === childA.childId);
 check("children list carries installed apps", listedApps && listedApps.installedApps.length === 2);
-const appsBadAuth = await call("POST", `/apps?childId=${childA.childId}&secret=wrong`, {
-  body: { apps: [] },
-});
+const appsBadAuth = await call("POST", `/apps?childId=${childA.childId}&secret=wrong`, { body: { apps: [] } });
 check("app list needs the child secret", appsBadAuth.status === 401);
 
-const throttled = await call("POST", `/status?childId=${childA.childId}&secret=${childA.secret}`, {
-  body: { running: false, queries: 999 },
-});
+const throttled = await childCall("POST", "/status", childA, { running: false, queries: 999 });
 check("status is throttled within 20 seconds", throttled.data.throttled === true);
 
 // 6. Ownership: another parent family cannot read or change this child.
@@ -193,18 +213,16 @@ const badToken = await call("GET", "/children", { token: "nope" });
 check("bad token is refused", badToken.status === 401);
 
 // 7. Child cannot write settings or read another child.
-const childWrite = await call("POST", `/child/${childA.childId}/settings`, {
-  body: { skinMask: true },
-});
+const childWrite = await call("POST", `/child/${childA.childId}/settings`, { body: { skinMask: true } });
 check("child without parent token cannot write settings", childWrite.status === 401);
-const wrongSecret = await call("GET", `/sync?childId=${childA.childId}&secret=wrong`);
+const wrongSecret = await call("GET", "/sync", { headers: { authorization: "Bearer wrong", "x-child-id": childA.childId } });
 check("wrong child secret is refused", wrongSecret.status === 401);
 
 // 7b. Parent-controlled extras and child change events.
 const childExtras = await startChild("Extra settings child");
 const extrasClaim = await call("POST", "/pair/claim", { body: { code: childExtras.code }, token: otherToken, ip: "3.3.3.3" });
 check("extra child joins family", extrasClaim.status === 200);
-const extrasDefault = await call("GET", `/sync?childId=${childExtras.childId}&secret=${childExtras.secret}`);
+const extrasDefault = await childCall("GET", "/sync", childExtras);
 check(
   "new settings fields have defaults",
   extrasDefault.data.settings.dailyLimit === 0 &&
@@ -226,31 +244,24 @@ check(
     extrasSave.data.settings.denyInstalls === false
 );
 
-const eventPost = await call("POST", `/event?childId=${childExtras.childId}&secret=${childExtras.secret}`, {
-  body: { kind: "pin", detail: "Someone entered a wrong PIN." },
-});
+const eventPost = await childCall("POST", "/event", childExtras, { kind: "pin", detail: "Someone entered a wrong PIN." });
 check("child event accepted", eventPost.status === 200 && eventPost.data.ok === true && !!eventPost.data.event);
-const eventDup = await call("POST", `/event?childId=${childExtras.childId}&secret=${childExtras.secret}`, {
-  body: { kind: "pin", detail: "Someone entered a wrong PIN." },
-});
+const eventDup = await childCall("POST", "/event", childExtras, { kind: "pin", detail: "Someone entered a wrong PIN." });
 check("same event is deduped within a minute", eventDup.data.deduped === true);
-await call("POST", `/event?childId=${childExtras.childId}&secret=${childExtras.secret}`, {
-  body: { kind: "setting", detail: "Adult filter was turned off on the child phone." },
-});
+await childCall("POST", "/event", childExtras, { kind: "setting", detail: "Adult filter was turned off on the child phone." });
 const eventRead = await call("GET", `/child/${childExtras.childId}`, { token: otherToken });
+const childEvents = eventRead.data.child.events.filter((e) => e.kind !== "parent");
 check(
   "parent sees child events newest first",
-  eventRead.data.child.events.length === 2 &&
-    eventRead.data.child.events[0].detail === "Adult filter was turned off on the child phone."
+  childEvents.length === 2 &&
+    childEvents[0].detail === "Adult filter was turned off on the child phone."
 );
 const eventList = await call("GET", "/children", { token: otherToken });
 const listedExtra = eventList.data.children.find((c) => c.childId === childExtras.childId);
-check("children list carries events", listedExtra && listedExtra.events.length === 2);
+check("children list carries events", listedExtra && listedExtra.events.filter((e) => e.kind !== "parent").length === 2);
 const eventOther = await call("GET", `/child/${childA.childId}`, { token: otherToken });
 check("other family cannot read child events", eventOther.status === 404);
-const eventAuth = await call("POST", `/event?childId=${childExtras.childId}&secret=wrong`, {
-  body: { kind: "pin", detail: "x" },
-});
+const eventAuth = await childCall("POST", "/event", { ...childExtras, secret: "wrong" }, { kind: "pin", detail: "x" });
 check("event needs the child secret", eventAuth.status === 401);
 
 // 8. Rename.
@@ -259,29 +270,72 @@ check("rename works", rename.status === 200 && rename.data.name === "Leo's iPad"
 const list2 = await call("GET", "/children", { token });
 check("renamed child shows in list", list2.data.children.some((c) => c.name === "Leo's iPad"));
 
-// 9. Parent unlink removes the child from the list and stops its sync.
+// 9. Parent unlink removes the child and stops its sync.
 const unlink = await call("POST", `/child/${childB.childId}/unlink`, { token });
 check("parent unlink works", unlink.status === 200);
 const list3 = await call("GET", "/children", { token });
 check("unlinked child is gone from list", list3.data.children.length === 2);
-const syncB = await call("GET", `/sync?childId=${childB.childId}&secret=${childB.secret}`);
+const syncB = await childCall("GET", "/sync", childB);
 check("unlinked child sync is refused", syncB.status === 401);
 
-// 10. Child unlink removes itself.
-const childUnlink = await call("POST", `/unlink?childId=${childC.childId}&secret=${childC.secret}`);
-check("child unlink works", childUnlink.status === 200);
+// 10. Child unlink is a request to the parent; the link stays until the parent confirms.
+const childUnlink = await childCall("POST", "/unlink", childC);
+check("child unlink returns pending", childUnlink.status === 200 && childUnlink.data.pending === true);
 const list4 = await call("GET", "/children", { token });
-check("child-unlinked child is gone", list4.data.children.length === 1);
+check("child stays linked until the parent confirms", list4.data.children.some((c) => c.childId === childC.childId));
+const unlinkEvent = list4.data.children.find((c) => c.childId === childC.childId).events.find((e) => e.kind === "unlink");
+check("parent sees the unlink request", !!unlinkEvent);
+await call("POST", `/child/${childC.childId}/unlink`, { token });
+const list4b = await call("GET", "/children", { token });
+check("parent confirm removes the child", !list4b.data.children.some((c) => c.childId === childC.childId));
+
+// 10b. Site requests: child asks, parent allows for a time, allow list updates.
+const reqStart = await childCall("POST", "/request", childA, { domain: "https://Mathsisfun.com/page", note: "For homework" });
+check("child can ask for a site", reqStart.status === 200 && reqStart.data.request.domain === "mathsisfun.com" && reqStart.data.request.state === "open");
+const reqId = reqStart.data.request.id;
+const reqDup = await childCall("POST", "/request", childA, { domain: "mathsisfun.com" });
+check("same open request is refused", reqDup.status === 409);
+const syncReq = await childCall("GET", "/sync", childA);
+check("child sync shows the open request", syncReq.data.requests.length === 1 && syncReq.data.requests[0].state === "open");
+const reqList = await call("GET", `/child/${childA.childId}`, { token });
+check("parent sees the request", reqList.data.child.requests.length === 1);
+const answer = await call("POST", `/child/${childA.childId}/request`, { token, body: { id: reqId, allow: true, minutes: 30 } });
+check(
+  "parent allows the request and the allow list updates",
+  answer.status === 200 &&
+    answer.data.request.state === "allowed" &&
+    answer.data.settings.allow.some((e) => e.domain === "mathsisfun.com" && e.until > Date.now()) &&
+    answer.data.settings.version === 3
+);
+const answerAgain = await call("POST", `/child/${childA.childId}/request`, { token, body: { id: reqId, allow: false } });
+check("answered request cannot be answered twice", answerAgain.status === 409);
+const syncAllowed = await childCall("GET", "/sync", childA);
+check("child sees the answer and the new allow entry", syncAllowed.data.requests[0].state === "allowed" && syncAllowed.data.settings.allow.some((e) => e.domain === "mathsisfun.com"));
+const reqDenyStart = await childCall("POST", "/request", childA, { domain: "games2.example.com" });
+const reqDeny = await call("POST", `/child/${childA.childId}/request`, { token, body: { id: reqDenyStart.data.request.id, allow: false } });
+check("parent can deny a request", reqDeny.status === 200 && reqDeny.data.request.state === "denied");
+const reqOther = await call("POST", `/child/${childA.childId}/request`, { token: otherToken, body: { id: reqDenyStart.data.request.id, allow: true } });
+check("other family cannot answer a request", reqOther.status === 404);
+await childCall("POST", "/request", childA, { domain: "a1.example.com" });
+await childCall("POST", "/request", childA, { domain: "a2.example.com" });
+await childCall("POST", "/request", childA, { domain: "a3.example.com" });
+await childCall("POST", "/request", childA, { domain: "a4.example.com" });
+await childCall("POST", "/request", childA, { domain: "a5.example.com" });
+const reqFull = await childCall("POST", "/request", childA, { domain: "a6.example.com" });
+check("open request cap is enforced", reqFull.status === 429);
+const reqBadDomain = await childCall("POST", "/request", childA, { domain: "not a site" });
+check("invalid request domain is refused", reqBadDomain.status === 400);
 
 // 11. Child sends its current settings on pair start.
 const childD = await call("POST", "/pair/start", {
+  ip: "10.9.9.9",
   body: {
     name: "D's iPhone",
     platform: "ios",
     settings: { skinMask: false, sites: ["school.example.com"], quietOn: true, quietStart: 600, quietEnd: 420 },
   },
 });
-const syncD = await call("GET", `/sync?childId=${childD.data.childId}&secret=${childD.data.secret}`);
+const syncD = await childCall("GET", "/sync", childD.data);
 check(
   "initial settings from the child are kept",
   syncD.data.settings.skinMask === false &&
@@ -303,6 +357,45 @@ check("old family can no longer read the moved child", oldRead.status === 404);
 const newRead = await call("GET", `/child/${childE.childId}`, { token: familyTwo.data.token });
 check("new family can read the moved child", newRead.status === 200);
 
+// 12b. Second parent: invite and join the same family.
+const invite = await call("POST", "/family/invite", { token });
+check("parent can make an invite code", invite.status === 200 && invite.data.code?.length === 8);
+const badJoin = await call("POST", "/family/join", { body: { code: "ZZZZZZZZ" }, ip: "8.8.8.8" });
+check("wrong invite code is refused", badJoin.status === 404);
+const join = await call("POST", "/family/join", { body: { code: invite.data.code, parentName: "Dad's iPhone" }, ip: "8.8.8.8" });
+const firstParentList = await call("GET", "/children", { token });
+check("second parent joins the family", join.status === 200 && !!join.data.token && join.data.token !== token && join.data.children.length === firstParentList.data.children.length);
+const joinList = await call("GET", "/children", { token: join.data.token });
+check("second parent sees the same children", joinList.status === 200 && joinList.data.children.length === firstParentList.data.children.length);
+const joinReuse = await call("POST", "/family/join", { body: { code: invite.data.code }, ip: "8.8.8.8" });
+check("invite code works once", joinReuse.status === 404);
+const secondFamily = await call("POST", "/family/join", { body: { code: "ZZZZZZZZ" }, ip: "8.8.8.8" });
+check("bad invite still refused", secondFamily.status === 404);
+
+// 12c. Parent token refresh and revoke.
+const refreshed = await call("POST", "/parent/refresh", { token: join.data.token });
+check("parent token refresh returns a new token", refreshed.status === 200 && refreshed.data.token && refreshed.data.token !== join.data.token);
+const oldStill = await call("GET", "/children", { token: join.data.token });
+check("old token works briefly after refresh", oldStill.status === 200);
+const newWorks = await call("GET", "/children", { token: refreshed.data.token });
+check("new token works", newWorks.status === 200);
+const revoke = await call("POST", "/parent/revoke", { token: refreshed.data.token });
+check("revoke works", revoke.status === 200);
+const revoked = await call("GET", "/children", { token: refreshed.data.token });
+check("revoked token is refused", revoked.status === 401);
+
+// 12d. Push device registration (no push credentials set: requests still succeed).
+const parentPush = await call("POST", "/parent/push", { token, body: { platform: "ios", token: "a".repeat(64) } });
+check("parent push device is accepted", parentPush.status === 200);
+const parentPushBad = await call("POST", "/parent/push", { token, body: { platform: "ios" } });
+check("parent push needs a token", parentPushBad.status === 400);
+const childPush = await childCall("POST", "/push", childA, { platform: "android", token: "fcm-token-1" });
+check("child push device is accepted", childPush.status === 200);
+const childPushBad = await call("POST", "/push", { body: { platform: "ios", token: "x" } });
+check("child push needs the child secret", childPushBad.status == 401);
+const childPushRemove = await childCall("DELETE", "/push", childA);
+check("child push device can be removed", childPushRemove.status === 200);
+
 // 13. Family cap: 10 children.
 for (let i = 0; i < 9; i += 1) {
   const extra = await startChild(`Extra ${i}`);
@@ -313,12 +406,24 @@ const eleventh = await startChild("Eleventh");
 const full = await call("POST", "/pair/claim", { body: { code: eleventh.code }, token, ip: "4.4.4.4" });
 check("11th child is refused", full.status === 409);
 
-// 14. Claim rate limit: 5 wrong codes per IP per hour.
+// 14. Limits: 5 guesses per code, 20 per IP per hour, 10 new codes per IP per hour.
 for (let i = 0; i < 5; i += 1) {
   await call("POST", "/pair/claim", { body: { code: "AAAAAAAA" }, ip: "9.9.9.9" });
 }
-const limited = await call("POST", "/pair/claim", { body: { code: "AAAAAAAA" }, ip: "9.9.9.9" });
-check("6th wrong code is rate limited", limited.status === 429);
+const codeLimited = await call("POST", "/pair/claim", { body: { code: "AAAAAAAA" }, ip: "9.9.9.9" });
+check("6th guess on one code is rate limited", codeLimited.status === 429);
+for (let i = 0; i < 15; i += 1) {
+  const res = await call("POST", "/pair/claim", { body: { code: `BBBBBB${String.fromCharCode(65 + i)}A` }, ip: "9.9.9.9" });
+  if (res.status === 429) break;
+}
+const ipLimited = await call("POST", "/pair/claim", { body: { code: "CCCCCCCC" }, ip: "9.9.9.9" });
+check("IP claim limit is enforced", ipLimited.status === 429);
+let startLimited = false;
+for (let i = 0; i < 12; i += 1) {
+  const res = await call("POST", "/pair/start", { body: { name: "Spam" }, ip: "12.12.12.12" });
+  if (res.status === 429) { startLimited = true; break; }
+}
+check("pair start is rate limited per IP", startLimited);
 
 // 15. Expired code fails.
 const expired = await startChild("Expired");
@@ -328,6 +433,34 @@ stored.expiresAt = Date.now() - 1;
 await env.NETLOCK.put(pairKey, JSON.stringify(stored));
 const expiredClaim = await call("POST", "/pair/claim", { body: { code: expired.code }, ip: "5.5.5.5" });
 check("expired code is refused", expiredClaim.status === 404);
+
+// 16. Concurrent claim: the lock stops the second claimant.
+const raceChild = await startChild("Race");
+await env.NETLOCK.put(`pairlock:${raceChild.code}`, JSON.stringify({ at: Date.now() }), { expirationTtl: 60 });
+const raceClaim = await call("POST", "/pair/claim", { body: { code: raceChild.code }, ip: "13.13.13.13" });
+check("claim lock refuses a parallel claim", raceClaim.status === 409);
+
+// 17. Delete family removes children and parent access.
+const deleteChildX = await startChild("To delete");
+const delClaim = await call("POST", "/pair/claim", { body: { code: deleteChildX.code }, ip: "14.14.14.14" });
+const delToken = delClaim.data.token;
+const delBefore = await call("POST", "/parent/push", { token: delToken, body: { platform: "ios", token: "b".repeat(64) } });
+check("push registered before delete", delBefore.status === 200);
+const del = await call("POST", "/family/delete", { token: delToken });
+check("family delete works", del.status === 200);
+const delSync = await childCall("GET", "/sync", deleteChildX);
+check("child record is gone after family delete", delSync.status === 401);
+const delList = await call("GET", "/children", { token: delToken });
+check("parent token is gone after family delete", delList.status === 401);
+
+// 18. Optional CORS origin.
+const corsEnv = { ...env, CORS_ORIGIN: "https://app.example" };
+const corsReq = new Request("https://worker.test/children", { headers: { origin: "https://app.example" } });
+const corsRes = await worker.fetch(corsReq, corsEnv, ctx);
+check("CORS answers only the allowed origin", corsRes.headers.get("access-control-allow-origin") === "https://app.example");
+const corsBad = new Request("https://worker.test/children", { headers: { origin: "https://evil.example" } });
+const corsBadRes = await worker.fetch(corsBad, corsEnv, ctx);
+check("CORS refuses other origins", !corsBadRes.headers.get("access-control-allow-origin"));
 
 console.log(failures === 0 ? "\nAll Worker tests passed." : `\n${failures} test(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

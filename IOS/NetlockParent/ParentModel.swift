@@ -9,17 +9,25 @@ struct ChildAlert: Identifiable, Equatable {
     let event: ChildEvent
 }
 
+/// An invite code for a second parent phone.
+struct ParentInvite: Equatable {
+    let code: String
+    let expiresAt: Date
+}
+
 /// State for the parent app: the parent token and the list of linked
-/// children. Everything shown comes from the server; the app keeps only the
-/// token on the phone.
+/// children. Everything shown comes from the server; the token lives in the
+/// Keychain and never leaves the phone except in the Authorization header.
 @MainActor
 @Observable
 final class ParentModel {
-    /// The public family server. It is the same for every family.
+    /// The public family server. Override with the FamilyServerURL Info.plist key.
     static let serverURL = "https://netlock.jcalv.workers.dev"
 
     private enum Key {
         static let token = "parentToken"
+        static let tokenAccount = "parentToken"
+        static let tokenExpiresAt = "parentTokenExpiresAt"
         static let acceptedRequests = "acceptedRequests"
         static func seen(_ childId: String) -> String { "seenEvents.\(childId)" }
         static func viewed(_ childId: String) -> String { "viewedEvents.\(childId)" }
@@ -27,16 +35,40 @@ final class ParentModel {
 
     private let defaults = UserDefaults.standard
 
-    /// The fixed public family server address.
-    var workerURL: String { Self.serverURL }
+    /// The family server address: the Info.plist override when set, else the default.
+    var workerURL: String {
+        if let raw = Bundle.main.object(forInfoDictionaryKey: "FamilyServerURL") as? String {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return Self.serverURL
+    }
     private(set) var token: String?
+    private(set) var tokenExpiresAt: Date?
     private(set) var children: [ChildRecord] = []
     private(set) var isRefreshing = false
     private(set) var isWorking = false
+    private(set) var pushRegistered = false
     var message: String?
 
     init() {
-        token = defaults.string(forKey: Key.token)
+        // Move a token from an older build out of UserDefaults into the Keychain.
+        if let stored = ParentKeychain.string(for: Key.tokenAccount) {
+            token = stored
+        } else if let legacy = defaults.string(forKey: Key.token) {
+            ParentKeychain.set(legacy, for: Key.tokenAccount)
+            defaults.removeObject(forKey: Key.token)
+            token = legacy
+        }
+        if let stamp = defaults.object(forKey: Key.tokenExpiresAt) as? Double {
+            tokenExpiresAt = Date(timeIntervalSince1970: stamp / 1000)
+        }
+        ParentNotifier.onForegroundPush = { [weak self] childId, eventId in
+            self?.markPushedSeen(childId: childId, eventId: eventId)
+        }
+        ParentPush.onToken = { [weak self] _ in
+            Task { await self?.registerPush() }
+        }
         ParentNotifier.requestAuthorization()
     }
 
@@ -58,12 +90,66 @@ final class ParentModel {
         children.first { $0.childId == id }
     }
 
-    /// Forgets this parent phone. Children stay linked on the server until
-    /// they are unlinked from the child phone or paired again.
+    /// Forgets this parent phone locally. Children stay linked on the server
+    /// until they are unlinked from the child phone or paired again.
     func disconnect() {
         token = nil
+        tokenExpiresAt = nil
         children = []
+        pushRegistered = false
+        ParentKeychain.set(nil, for: Key.tokenAccount)
         defaults.removeObject(forKey: Key.token)
+        defaults.removeObject(forKey: Key.tokenExpiresAt)
+    }
+
+    /// Ends this phone's server link and removes its push device, then forgets
+    /// the token locally.
+    func disconnectAndRevoke() async {
+        if let api, let token {
+            try? await api.removePush(token: token)
+            try? await api.revoke(token: token)
+        }
+        disconnect()
+    }
+
+    // MARK: - Token storage
+
+    private func saveToken(_ value: String, expiresAt: Double?) {
+        token = value
+        ParentKeychain.set(value, for: Key.tokenAccount)
+        defaults.removeObject(forKey: Key.token)
+        if let expiresAt {
+            tokenExpiresAt = Date(timeIntervalSince1970: expiresAt / 1000)
+            defaults.set(expiresAt, forKey: Key.tokenExpiresAt)
+        }
+    }
+
+    // MARK: - Push
+
+    /// Sends this phone's APNs token to the family server. Best effort: push is
+    /// an extra, polling still works when it is not configured.
+    func registerPush() async {
+        guard let api, let token, let deviceToken = ParentPush.deviceToken, !deviceToken.isEmpty else { return }
+        do {
+            try await api.registerPush(token: token, deviceToken: deviceToken)
+            pushRegistered = true
+        } catch let error as ParentAPIError where error.status == 401 {
+            handle(error)
+        } catch {
+            // Keep polling; the next launch or token refresh tries again.
+        }
+    }
+
+    /// Marks a pushed event as seen, so the polling refresh does not raise a
+    /// second local notification for the same event.
+    private func markPushedSeen(childId: String, eventId: String) {
+        guard let child = child(childId) else { return }
+        let key = Key.seen(childId)
+        var ids = defaults.stringArray(forKey: key) ?? []
+        if !ids.contains(eventId) {
+            ids.append(eventId)
+            store(ids, key: key)
+        }
     }
 
     // MARK: - Pairing
@@ -89,8 +175,7 @@ final class ParentModel {
                 parentName: name.isEmpty ? UIDevice.current.name : name,
                 token: token
             )
-            token = response.token
-            defaults.set(response.token, forKey: Key.token)
+            saveToken(response.token, expiresAt: response.expiresAt)
             if let list = response.children {
                 children = list
             } else if let child = response.child {
@@ -100,6 +185,80 @@ final class ParentModel {
                 seedSeenIfNeeded(child)
             }
             message = nil
+            await registerPush()
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    /// Joins an existing family with an invite code from another parent phone.
+    func join(code: String, parentName: String) async -> Bool {
+        guard let api else {
+            message = "The family server address is not valid."
+            return false
+        }
+        let cleaned = code.uppercased().filter { $0.isLetter || $0.isNumber }
+        guard cleaned.count == 8 else {
+            message = "Enter the 8-character invite code shown on the parent phone."
+            return false
+        }
+        let name = parentName.trimmingCharacters(in: .whitespacesAndNewlines)
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let response = try await api.join(code: cleaned, parentName: name.isEmpty ? UIDevice.current.name : name)
+            saveToken(response.token, expiresAt: response.expiresAt)
+            if let list = response.children {
+                children = list
+            }
+            for child in children {
+                seedSeenIfNeeded(child)
+            }
+            message = nil
+            await registerPush()
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    /// Makes a 10-minute invite code for a second parent phone.
+    func createInvite() async -> ParentInvite? {
+        guard let api, let token else { return nil }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let response = try await api.invite(token: token)
+            message = nil
+            return ParentInvite(
+                code: response.code,
+                expiresAt: Date().addingTimeInterval(TimeInterval(response.expiresIn))
+            )
+        } catch is CancellationError {
+            return nil
+        } catch {
+            handle(error)
+            return nil
+        }
+    }
+
+    /// Deletes the family and every child record on the server.
+    @discardableResult
+    func deleteFamily() async -> Bool {
+        guard let api, let token else { return false }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await api.deleteFamily(token: token)
+            disconnect()
+            message = "Family data deleted from the server."
             return true
         } catch is CancellationError {
             return false
@@ -120,9 +279,16 @@ final class ParentModel {
         isRefreshing = true
         defer { isRefreshing = false }
         do {
-            let fetched = try await api.children(token: token)
-            handleChildEvents(fetched)
-            children = fetched
+            let response = try await api.children(token: token)
+            if response.renewSoon == true {
+                await rotateToken(api: api, token: token)
+            }
+            handleChildEvents(response.children)
+            children = response.children
+            if let expiresAt = response.expiresAt {
+                tokenExpiresAt = Date(timeIntervalSince1970: expiresAt / 1000)
+                defaults.set(expiresAt, forKey: Key.tokenExpiresAt)
+            }
         } catch is CancellationError {
             return
         } catch {
@@ -136,6 +302,19 @@ final class ParentModel {
         }
     }
 
+    /// Renews the parent token before it expires and registers push again with
+    /// the new token.
+    private func rotateToken(api: ParentAPI, token oldToken: String) async {
+        do {
+            let response = try await api.refreshToken(token: oldToken)
+            saveToken(response.token, expiresAt: response.expiresAt)
+            pushRegistered = false
+            await registerPush()
+        } catch {
+            // Keep the current token; the next refresh tries again.
+        }
+    }
+
     // MARK: - Child alerts
 
     /// Every child event, newest first, for the alerts tab.
@@ -144,6 +323,26 @@ final class ParentModel {
             .flatMap { child in
                 child.eventList.map { event in
                     ChildAlert(id: event.id, child: child, event: event)
+                }
+            }
+            .sorted { $0.event.at > $1.event.at }
+    }
+
+    /// Every open site request, newest first.
+    var openRequests: [ChildAlert] {
+        children
+            .flatMap { child in
+                child.openRequestList.map { request in
+                    ChildAlert(
+                        id: request.id,
+                        child: child,
+                        event: ChildEvent(
+                            id: request.id,
+                            kind: "request",
+                            detail: "\(request.domain)\(request.note.map { " — \($0)" } ?? "")",
+                            at: request.at
+                        )
+                    )
                 }
             }
             .sorted { $0.event.at > $1.event.at }
@@ -209,7 +408,7 @@ final class ParentModel {
                     body: event.detail,
                     childId: child.childId,
                     eventId: event.id,
-                    isRequest: event.kind == "request"
+                    isRequest: event.kind == "request" || event.kind == "unlink"
                 )
                 updated.append(event.id)
             }
@@ -224,7 +423,8 @@ final class ParentModel {
     }
 
     /// Sends the full settings record for one child and stores the version the
-    /// server returns.
+    /// server returns. A 409 means another parent phone changed the settings
+    /// first: the returned settings replace the local copy.
     @discardableResult
     func updateSettings(childId: String, settings: ChildSettings) async -> ChildSettings? {
         guard let api, let token else { return nil }
@@ -235,11 +435,58 @@ final class ParentModel {
             replace(childId) { $0.settings = saved }
             message = nil
             return saved
+        } catch let error as ParentAPIError where error.status == 409 {
+            if let body = error.body,
+               let fresh = try? JSONDecoder().decode(SettingsResponse.self, from: body) {
+                replace(childId) { $0.settings = fresh.settings }
+            }
+            await refresh(silent: true)
+            message = "These settings changed on another parent phone. The latest settings are shown now."
+            return nil
         } catch is CancellationError {
             return nil
         } catch {
             handle(error)
             return nil
+        }
+    }
+
+    /// Allows or denies a site request from a child phone. Allowing also adds
+    /// the site to the child's allow list on the server.
+    @discardableResult
+    func answerRequest(childId: String, requestId: String, allow: Bool, minutes: Double?) async -> Bool {
+        guard let api, let token else { return false }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let response = try await api.answerRequest(
+                token: token,
+                childId: childId,
+                requestId: requestId,
+                allow: allow,
+                minutes: minutes
+            )
+            replace(childId) { child in
+                child.settings = response.settings
+                var list = child.requests ?? []
+                if let index = list.firstIndex(where: { $0.id == response.request.id }) {
+                    list[index] = response.request
+                } else {
+                    list.insert(response.request, at: 0)
+                }
+                child.requests = list
+            }
+            message = nil
+            return true
+        } catch let error as ParentAPIError where error.status == 409 {
+            await refresh(silent: true)
+            message = "This request was already answered."
+            return false
+        } catch is CancellationError {
+            return false
+        } catch {
+            handle(error)
+            return false
         }
     }
 

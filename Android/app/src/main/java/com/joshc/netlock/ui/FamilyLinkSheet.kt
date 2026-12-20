@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.People
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +38,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.joshc.netlock.R
 import com.joshc.netlock.family.FamilyLink
+import com.joshc.netlock.family.SiteRequest
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.delay
@@ -45,10 +47,12 @@ import kotlinx.coroutines.delay
 @Composable
 fun FamilyLinkSheet(
     family: FamilyLink.State,
+    blockedSites: List<String>,
     onDismiss: () -> Unit,
     onGetCode: () -> Unit,
     onCancelPairing: () -> Unit,
     onSyncNow: () -> Unit,
+    onRequestSite: (String, String) -> Unit,
     onUnlink: () -> Unit
 ) {
     val p = palette
@@ -104,7 +108,7 @@ fun FamilyLinkSheet(
                 }
 
                 when {
-                    family.linked -> LinkedCard(family, onSyncNow, onUnlink)
+                    family.linked -> LinkedCard(family, blockedSites, onSyncNow, onRequestSite, onUnlink)
                     family.linkCode != null -> CodeCard(family, now, onCancelPairing)
                     else -> SetupCard(family, onGetCode)
                 }
@@ -187,7 +191,13 @@ private fun CodeCard(family: FamilyLink.State, now: Long, onCancel: () -> Unit) 
 }
 
 @Composable
-private fun LinkedCard(family: FamilyLink.State, onSyncNow: () -> Unit, onUnlink: () -> Unit) {
+private fun LinkedCard(
+    family: FamilyLink.State,
+    blockedSites: List<String>,
+    onSyncNow: () -> Unit,
+    onRequestSite: (String, String) -> Unit,
+    onUnlink: () -> Unit
+) {
     val p = palette
     val syncText = if (family.lastSyncAt > 0) {
         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(family.lastSyncAt))
@@ -228,5 +238,122 @@ private fun LinkedCard(family: FamilyLink.State, onSyncNow: () -> Unit, onUnlink
             prominent = false,
             icon = Icons.Rounded.LinkOff
         )
+    }
+    AskParentCard(
+        blockedSites = blockedSites,
+        requests = family.requests,
+        isSending = family.isRequesting,
+        onRequestSite = onRequestSite
+    )
+    if (family.requests.isNotEmpty()) {
+        RequestsCard(requests = family.requests)
+    }
+}
+
+@Composable
+private fun AskParentCard(
+    blockedSites: List<String>,
+    requests: List<SiteRequest>,
+    isSending: Boolean,
+    onRequestSite: (String, String) -> Unit
+) {
+    val p = palette
+    var domain by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    val sent = remember(requests) { requests.map { it.domain }.toSet() }
+    val openCount = requests.count { it.state == "open" }
+    CardGroup(title = stringResource(R.string.family_request_title)) {
+        Text(
+            stringResource(R.string.family_request_body),
+            color = p.body,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        if (blockedSites.isNotEmpty()) {
+            Text(
+                stringResource(R.string.family_request_blocked_sites),
+                color = p.body,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+            for (site in blockedSites.take(8)) {
+                val alreadyOpen = requests.any { it.domain == site && it.state == "open" }
+                TextButton(
+                    onClick = { domain = site },
+                    enabled = !alreadyOpen && !isSending
+                ) {
+                    Text(
+                        if (alreadyOpen) "$site · ${stringResource(R.string.family_request_open)}" else site,
+                        color = if (alreadyOpen) p.body else p.accent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+        OutlinedTextField(
+            value = domain,
+            onValueChange = { domain = it.take(253) },
+            label = { Text(stringResource(R.string.family_request_hint)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = note,
+            onValueChange = { note = it.take(140) },
+            label = { Text(stringResource(R.string.family_request_note)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (openCount >= 5) {
+            Text(
+                stringResource(R.string.family_request_open),
+                color = p.orange,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        GlassButton(
+            text = stringResource(
+                if (isSending) R.string.family_request_sending else R.string.family_request_send
+            ),
+            onClick = {
+                val clean = domain.trim()
+                if (clean.isNotEmpty()) {
+                    onRequestSite(clean, note.trim())
+                    note = ""
+                }
+            },
+            enabled = !isSending && domain.trim().isNotEmpty() && domain.trim().lowercase() !in sent
+        )
+    }
+}
+
+@Composable
+private fun RequestsCard(requests: List<SiteRequest>) {
+    val p = palette
+    CardGroup(title = stringResource(R.string.family_requests_title)) {
+        for (request in requests.take(10)) {
+            val (label, tint) = when (request.state) {
+                "allowed" -> {
+                    val until = request.until
+                    val text = if (until == null || until <= 0) {
+                        stringResource(R.string.family_request_allowed)
+                    } else {
+                        stringResource(
+                            R.string.family_request_allowed_until,
+                            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(until))
+                        )
+                    }
+                    text to p.accent
+                }
+                "denied" -> stringResource(R.string.family_request_denied) to p.red
+                else -> stringResource(R.string.family_request_open) to p.orange
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(request.domain, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(label, color = tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }

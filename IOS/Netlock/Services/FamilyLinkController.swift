@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Security
 import UIKit
 
 /// A site a parent allowed, with an optional end time. `until` nil means
@@ -124,6 +125,34 @@ struct FamilySettings: Codable, Equatable {
     }
 }
 
+/// A site the child asked a parent for. Matches the Worker's request record.
+struct ChildSiteRequest: Codable, Equatable, Identifiable {
+    let id: String
+    let domain: String
+    let note: String?
+    var state: String
+    let at: Double
+    let decidedAt: Double?
+    let until: Double?
+
+    var isOpen: Bool { state == "open" }
+
+    var stateText: String {
+        switch state {
+        case "allowed":
+            if let until {
+                let date = Date(timeIntervalSince1970: until / 1000)
+                return date > .now ? "Allowed until \(date.formatted(date: .abbreviated, time: .shortened))" : "Allowed (expired)"
+            }
+            return "Allowed always"
+        case "denied":
+            return "Not allowed"
+        default:
+            return "Waiting for a parent"
+        }
+    }
+}
+
 private struct FamilyPairStart: Codable {
     let childId: String
     let secret: String
@@ -138,7 +167,12 @@ private struct FamilySyncResponse: Codable {
     let linkedAt: Double?
     let settings: FamilySettings
     let settingsVersion: Int
+    let requests: [ChildSiteRequest]?
     let serverTime: Double?
+}
+
+private struct FamilyRequestResponse: Codable {
+    let request: ChildSiteRequest
 }
 
 private struct FamilyStatusPayload: Codable {
@@ -162,6 +196,64 @@ struct FamilyAPIError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+/// The child link credentials kept in the keychain instead of UserDefaults.
+/// Both items are `WhenUnlockedThisDeviceOnly`, so they never leave the phone
+/// through a backup.
+enum FamilyKeychain {
+    private static let service = "com.joshc.Netlock.familyLink"
+    private static let childIdAccount = "childId"
+    private static let secretAccount = "secret"
+
+    static func read(_ account: String) -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data,
+              let text = String(data: data, encoding: .utf8),
+              !text.isEmpty
+        else { return nil }
+        return text
+    }
+
+    static func write(_ text: String, account: String) {
+        let data = Data(text.utf8)
+        let base: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(base as CFDictionary)
+        var attributes = base
+        attributes[kSecValueData as String] = data
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        SecItemAdd(attributes as CFDictionary, nil)
+    }
+
+    static func delete(_ account: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+
+    static func readChildId() -> String? { read(childIdAccount) }
+    static func readSecret() -> String? { read(secretAccount) }
+    static func writeChildId(_ value: String) { write(value, account: childIdAccount) }
+    static func writeSecret(_ value: String) { write(value, account: secretAccount) }
+    static func deleteAll() {
+        delete(childIdAccount)
+        delete(secretAccount)
+    }
+}
+
 /// Links this child phone to a parent phone through the family Worker.
 ///
 /// The child phone keeps `childId` and `secret` on the device and never sends
@@ -174,7 +266,8 @@ struct FamilyAPIError: LocalizedError {
 final class FamilyLinkController {
     static let shared = FamilyLinkController()
 
-    /// The public family server. It is the same for every family.
+    /// The public family server. It is the same for every family. An
+    /// Info.plist key `FamilyServerURL` can point at a different Worker.
     static let serverURL = "https://netlock.jcalv.workers.dev"
 
     private enum Key {
@@ -186,12 +279,22 @@ final class FamilyLinkController {
         static let code = "familyLinkCode"
         static let codeExpiresAt = "familyLinkCodeExpiresAt"
         static let sentApps = "familySentInstalledApps"
+        static let pushToken = "familyPushToken"
+        static let pushSent = "familyPushSent"
     }
 
     private let defaults = UserDefaults.standard
 
-    /// The fixed public family server address.
-    var workerURL: String { Self.serverURL }
+    /// The family server address: the Info.plist override when set, else the
+    /// public Worker.
+    var workerURL: String {
+        if let raw = Bundle.main.object(forInfoDictionaryKey: "FamilyServerURL") as? String {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return Self.serverURL
+    }
+
     private(set) var childId: String?
     private(set) var secret: String?
     private(set) var linked = false
@@ -203,27 +306,53 @@ final class FamilyLinkController {
     /// Short line shown in the family link sheet after a parent change lands.
     private(set) var lastSyncMessage: String?
     private(set) var lastError: String?
+    /// Sites this phone asked a parent for, newest first.
+    private(set) var requests: [ChildSiteRequest] = []
     private(set) var isSyncing = false
     private(set) var isPairing = false
+    private(set) var isRequesting = false
 
     private var appliedVersion = 0
     private var lastTickAt: Date?
     private var lastStatusAt: Date?
     private var pollTask: Task<Void, Never>?
+    private(set) var pushToken: String?
+    /// The model that tick() should refresh after a push. Set by the app.
+    private weak var attachedModel: ProtectionModel?
+
+    /// Lets a push find the running model without a global.
+    func attach(_ model: ProtectionModel) {
+        attachedModel = model
+    }
 
     private init() {
-        childId = defaults.string(forKey: Key.childId)
-        secret = defaults.string(forKey: Key.secret)
+        migrateCredentialsToKeychain()
+        childId = FamilyKeychain.readChildId()
+        secret = FamilyKeychain.readSecret()
         linked = defaults.bool(forKey: Key.linked)
         parentName = defaults.string(forKey: Key.parentName)
         appliedVersion = defaults.integer(forKey: Key.appliedVersion)
         linkCode = defaults.string(forKey: Key.code)
+        pushToken = defaults.string(forKey: Key.pushToken)
         if let stamp = defaults.object(forKey: Key.codeExpiresAt) as? Date {
             codeExpiresAt = stamp
         }
         if let expiry = codeExpiresAt, expiry <= .now, !linked {
             clearCredentials()
         }
+    }
+
+    /// Older builds kept the secret in UserDefaults. Move it to the keychain
+    /// once and delete the old copy.
+    private func migrateCredentialsToKeychain() {
+        if FamilyKeychain.readChildId() == nil, let old = defaults.string(forKey: Key.childId), !old.isEmpty {
+            FamilyKeychain.writeChildId(old)
+        }
+        if FamilyKeychain.readSecret() == nil, let old = defaults.string(forKey: Key.secret), !old.isEmpty {
+            FamilyKeychain.writeSecret(old)
+        }
+        defaults.removeObject(forKey: Key.childId)
+        defaults.removeObject(forKey: Key.secret)
     }
 
     // MARK: - Derived state
@@ -240,6 +369,10 @@ final class FamilyLinkController {
     /// waiting for the parent to enter the code).
     var isConfigured: Bool {
         hasServer && hasCredentials
+    }
+
+    var openRequestCount: Int {
+        requests.filter(\.isOpen).count
     }
 
     var codeSecondsLeft: Int {
@@ -304,6 +437,7 @@ final class FamilyLinkController {
             linked = false
             parentName = nil
             appliedVersion = 0
+            requests = []
             linkCode = start.code
             codeExpiresAt = Date().addingTimeInterval(TimeInterval(start.expiresIn))
             persistCredentials()
@@ -349,8 +483,9 @@ final class FamilyLinkController {
             return true
         }
         do {
-            let data = try await send("GET", "/sync", query: childQuery)
+            let data = try await send("GET", "/sync")
             let response = try JSONDecoder().decode(FamilySyncResponse.self, from: data)
+            requests = response.requests ?? []
             if response.linked {
                 linked = true
                 parentName = response.parentName
@@ -368,6 +503,8 @@ final class FamilyLinkController {
                 defaults.set(appliedVersion, forKey: Key.appliedVersion)
                 await postStatus(model: model, force: true)
                 await postApps()
+                registerForPushIfPossible()
+                await postPushIfNeeded()
                 return true
             }
         } catch let error as FamilyAPIError where error.status == 401 || error.status == 404 {
@@ -379,6 +516,54 @@ final class FamilyLinkController {
             lastError = error.localizedDescription
         }
         return false
+    }
+
+    // MARK: - Push
+
+    private var pushRequested = false
+
+    /// Asks iOS for the APNs token. Safe to call more than once: the request
+    /// to iOS only happens once per launch.
+    func registerForPushIfPossible() {
+        guard !pushRequested else { return }
+        pushRequested = true
+        Notifier.requestAuthorization()
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    /// Called by the app delegate with the APNs device token as hex. The token
+    /// is sent to the Worker when this phone is linked, and again on the next
+    /// link when it is not linked yet.
+    func registerPushToken(_ hex: String) {
+        let cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !cleaned.isEmpty else { return }
+        pushToken = cleaned
+        defaults.set(cleaned, forKey: Key.pushToken)
+        Task { [weak self] in
+            await self?.postPushIfNeeded()
+        }
+    }
+
+    private func postPushIfNeeded() async {
+        guard linked, hasCredentials, let pushToken, !pushToken.isEmpty else { return }
+        if defaults.string(forKey: Key.pushSent) == pushToken { return }
+        let body: [String: Any] = ["platform": "ios", "token": pushToken]
+        do {
+            _ = try await send("POST", "/push", body: body)
+            defaults.set(pushToken, forKey: Key.pushSent)
+        } catch {
+            // Best effort: the next sync tries again.
+        }
+    }
+
+    /// Handles a push from the Worker. The payload only says something
+    /// changed; the settings are still pulled from the server.
+    func handlePush() {
+        pushToken = defaults.string(forKey: Key.pushToken)
+        guard linked, let model = attachedModel else { return }
+        Task { [weak self] in
+            await self?.tick(model: model, force: true)
+        }
     }
 
     // MARK: - Sync
@@ -401,7 +586,7 @@ final class FamilyLinkController {
         defer { isSyncing = false }
 
         do {
-            let data = try await send("GET", "/sync", query: childQuery)
+            let data = try await send("GET", "/sync")
             let response = try JSONDecoder().decode(FamilySyncResponse.self, from: data)
             guard response.linked else {
                 // The parent removed this phone from the family.
@@ -409,6 +594,7 @@ final class FamilyLinkController {
                 lastError = "A parent unlinked this phone."
                 return
             }
+            requests = response.requests ?? []
             parentName = response.parentName
             defaults.set(parentName, forKey: Key.parentName)
             lastSyncAt = .now
@@ -434,6 +620,7 @@ final class FamilyLinkController {
                 || settings.denyRemoval != model.appRemovalBlocked
                 || settings.denyInstalls != model.appInstallsBlocked
                 || settings.parentOnly != model.parentOnlySettings
+                || settings.allow != model.allowedSites
             if needsApply {
                 await apply(settings, to: model)
                 appliedVersion = settings.version
@@ -446,14 +633,65 @@ final class FamilyLinkController {
                     Notifier.post(title: "Synced with parent", body: body)
                 }
             }
+            registerForPushIfPossible()
             await postStatus(model: model, force: force)
             await postApps()
+            await postPushIfNeeded()
         } catch let error as FamilyAPIError where error.status == 401 || error.status == 404 {
             clearCredentials()
             lastError = "A parent unlinked this phone."
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    // MARK: - Site requests
+
+    /// Asks a parent to allow one site. Returns true when the request reached
+    /// the server. The request is read back on the next sync too.
+    @discardableResult
+    func requestSite(domain raw: String, note: String) async -> Bool {
+        guard linked, hasCredentials else {
+            lastError = "Link this phone to a parent first."
+            return false
+        }
+        guard let domain = Self.normaliseDomain(raw) else {
+            lastError = "Enter a site name like example.com."
+            return false
+        }
+        guard !isRequesting else { return false }
+        isRequesting = true
+        defer { isRequesting = false }
+        var body: [String: Any] = ["domain": domain]
+        let cleanedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanedNote.isEmpty { body["note"] = String(cleanedNote.prefix(140)) }
+        do {
+            let data = try await send("POST", "/request", body: body)
+            let response = try JSONDecoder().decode(FamilyRequestResponse.self, from: data)
+            requests.removeAll { $0.id == response.request.id }
+            requests.insert(response.request, at: 0)
+            if requests.count > 20 { requests = Array(requests.prefix(20)) }
+            lastError = nil
+            lastSyncMessage = "Request sent to your parent"
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
+    private static func normaliseDomain(_ raw: String) -> String? {
+        var name = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for prefix in ["https://", "http://"] where name.hasPrefix(prefix) {
+            name.removeFirst(prefix.count)
+        }
+        if let slash = name.firstIndex(of: "/") { name = String(name[..<slash]) }
+        if name.hasSuffix(".") { name.removeLast() }
+        guard name.contains("."), !name.contains(" "), name.count <= 253 else { return nil }
+        guard name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }),
+              !name.contains("..")
+        else { return nil }
+        return name
     }
 
     private func apply(_ settings: FamilySettings, to model: ProtectionModel) async {
@@ -472,7 +710,7 @@ final class FamilyLinkController {
         if Self.normaliseSites(settings.sites) != model.blockedDomains {
             parts.append("Blocked sites changed")
         }
-        if settings.allow.count != model.allowedSites.count {
+        if settings.allow != model.allowedSites {
             parts.append("Allowed sites changed")
         }
         if Set(settings.blockedApps) != Set(model.parentBlockedApps),
@@ -529,7 +767,7 @@ final class FamilyLinkController {
         Task { [weak self] in
             guard let self else { return }
             let body: [String: Any] = ["kind": kind, "detail": detail]
-            _ = try? await self.send("POST", "/event", query: self.childQuery, body: body)
+            _ = try? await self.send("POST", "/event", body: body)
         }
     }
 
@@ -545,7 +783,7 @@ final class FamilyLinkController {
             "apps": apps.map { ["id": $0.id, "name": $0.name] as [String: Any] }
         ]
         do {
-            _ = try await send("POST", "/apps", query: childQuery, body: body)
+            _ = try await send("POST", "/apps", body: body)
             defaults.set(encoded, forKey: Key.sentApps)
         } catch {
             // Best effort: the next sync tries again.
@@ -577,7 +815,7 @@ final class FamilyLinkController {
         )
         do {
             let body = try JSONEncoder().encode(payload)
-            _ = try await send("POST", "/status", query: childQuery, rawBody: body)
+            _ = try await send("POST", "/status", rawBody: body)
         } catch {
             // A failed status report must never disturb the filter.
         }
@@ -585,14 +823,25 @@ final class FamilyLinkController {
 
     // MARK: - Unlink
 
-    /// Ends the link from this phone. The filter keeps working with the
-    /// settings already applied.
+    /// Asks the parent to end the link. The link stays active until a parent
+    /// confirms it on the parent phone, so a child phone cannot silently drop
+    /// off the family. The filter keeps working either way.
     func unlink() async {
-        if isConfigured {
-            _ = try? await send("POST", "/unlink", query: childQuery)
+        guard isConfigured else {
+            clearCredentials()
+            lastError = nil
+            return
         }
-        clearCredentials()
-        lastError = nil
+        do {
+            _ = try await send("POST", "/unlink")
+            lastError = nil
+            lastSyncMessage = "Unlink request sent to your parent"
+        } catch let error as FamilyAPIError where error.status == 401 || error.status == 404 {
+            clearCredentials()
+            lastError = "A parent unlinked this phone."
+        } catch {
+            lastError = error.localizedDescription
+        }
     }
 
     private func clearCredentials() {
@@ -609,6 +858,7 @@ final class FamilyLinkController {
         lastSyncMessage = nil
         lastStatusAt = nil
         lastTickAt = nil
+        requests = []
         defaults.removeObject(forKey: Key.childId)
         defaults.removeObject(forKey: Key.secret)
         defaults.removeObject(forKey: Key.linked)
@@ -617,28 +867,32 @@ final class FamilyLinkController {
         defaults.removeObject(forKey: Key.code)
         defaults.removeObject(forKey: Key.codeExpiresAt)
         defaults.removeObject(forKey: Key.sentApps)
+        defaults.removeObject(forKey: Key.pushSent)
+        FamilyKeychain.deleteAll()
     }
 
     private func persistCredentials() {
-        defaults.set(childId, forKey: Key.childId)
-        defaults.set(secret, forKey: Key.secret)
+        if let childId { FamilyKeychain.writeChildId(childId) }
+        if let secret { FamilyKeychain.writeSecret(secret) }
         defaults.set(linked, forKey: Key.linked)
         defaults.set(appliedVersion, forKey: Key.appliedVersion)
     }
 
     // MARK: - Networking
 
-    private var childQuery: [URLQueryItem] {
-        [
-            URLQueryItem(name: "childId", value: childId ?? ""),
-            URLQueryItem(name: "secret", value: secret ?? ""),
+    /// Child requests carry the secret in the Authorization header and the
+    /// child id in X-Child-Id. The secret never goes in a URL.
+    private var authHeaders: [String: String] {
+        guard let childId, let secret else { return [:] }
+        return [
+            "Authorization": "Bearer \(secret)",
+            "X-Child-Id": childId,
         ]
     }
 
     private func send(
         _ method: String,
         _ path: String,
-        query: [URLQueryItem] = [],
         body: [String: Any]? = nil,
         rawBody: Data? = nil
     ) async throws -> Data {
@@ -646,7 +900,6 @@ final class FamilyLinkController {
             throw FamilyAPIError(status: 0, message: "The family server URL is not valid.")
         }
         components.path = (components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path) + path
-        if !query.isEmpty { components.queryItems = query }
         guard let url = components.url else {
             throw FamilyAPIError(status: 0, message: "The family server URL is not valid.")
         }
@@ -655,6 +908,9 @@ final class FamilyLinkController {
         request.httpMethod = method
         request.timeoutInterval = 20
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        for (name, value) in authHeaders {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
         if let rawBody {
             request.httpBody = rawBody
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

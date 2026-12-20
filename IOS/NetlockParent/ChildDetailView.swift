@@ -44,6 +44,7 @@ struct ChildDetailView: View {
     @State private var allowDuration: AllowDuration = .oneDay
     @State private var nameDraft = ""
     @State private var showUnlink = false
+    @State private var answeringId: String?
 
     private var child: ChildRecord? { model.child(childId) }
 
@@ -107,6 +108,7 @@ struct ChildDetailView: View {
             onRefresh: { Task { await model.refresh() } }
         ) {
             statusSection(child)
+            requestsSection(child)
             protectionSection
             quietHoursSection
             dailyLimitSection
@@ -227,6 +229,103 @@ struct ChildDetailView: View {
                     isOn: nil
                 )
             }
+        }
+    }
+
+    private func requestsSection(_ child: ChildRecord) -> some View {
+        let requests = child.requestList
+        return CardGroup(
+            title: "Site requests",
+            footer: "Your child asks for a blocked site from the child app. Allowing a site adds it to the allow list for the chosen time and is applied when the child phone next syncs."
+        ) {
+            if requests.isEmpty {
+                Text("No site requests from this child phone yet.")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.body)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ForEach(requests) { request in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .top, spacing: 12) {
+                            SymbolTile(symbol: "questionmark.bubble.fill", tint: request.isOpen ? Theme.orange : (request.state == "allowed" ? Theme.accent : Theme.red))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(request.domain)
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(Theme.ink)
+                                    .lineLimit(1)
+                                if let note = request.note, !note.isEmpty {
+                                    Text(note)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Theme.body)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                Text(request.isOpen ? request.timeText : request.stateText)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Theme.body)
+                            }
+                            Spacer(minLength: 8)
+                            if !request.isOpen {
+                                StatusBadge(
+                                    text: request.state == "allowed" ? "Allowed" : "Denied",
+                                    tint: request.state == "allowed" ? Theme.accent : Theme.red
+                                )
+                            }
+                        }
+
+                        if request.isOpen {
+                            HStack(spacing: 10) {
+                                Menu {
+                                    Button("30 minutes") { answer(request, allow: true, minutes: 30) }
+                                    Button("1 hour") { answer(request, allow: true, minutes: 60) }
+                                    Button("1 day") { answer(request, allow: true, minutes: 24 * 60) }
+                                    Button("1 week") { answer(request, allow: true, minutes: 7 * 24 * 60) }
+                                    Button("Always") { answer(request, allow: true, minutes: nil) }
+                                } label: {
+                                    Text(answeringId == request.id ? "Saving…" : "Allow…")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 9)
+                                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                }
+                                .disabled(answeringId != nil)
+
+                                Button {
+                                    answer(request, allow: false, minutes: nil)
+                                } label: {
+                                    Text("Deny")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(Theme.red)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 9)
+                                        .background(Theme.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(answeringId != nil)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+
+                    if request.id != requests.last?.id {
+                        Divider()
+                    }
+                }
+            }
+        }
+    }
+
+    private func answer(_ request: ChildRequest, allow: Bool, minutes: Double?) {
+        guard answeringId == nil else { return }
+        answeringId = request.id
+        Task {
+            _ = await model.answerRequest(
+                childId: childId,
+                requestId: request.id,
+                allow: allow,
+                minutes: minutes
+            )
+            answeringId = nil
         }
     }
 
@@ -603,17 +702,15 @@ struct ChildDetailView: View {
                                 .foregroundStyle(Theme.body)
                         }
                         Spacer(minLength: 8)
-                        if event.kind == "request" {
-                            if model.isAccepted(event.id) {
-                                StatusBadge(text: "Accepted", tint: Theme.accent)
-                            } else {
-                                Button("Accept") {
-                                    model.acceptRequest(event.id)
-                                }
-                                .buttonStyle(.borderless)
-                                .font(.system(size: 13, weight: .bold))
-                                .tint(Theme.accent)
+                        if event.kind == "unlink" {
+                            Button("Unlink") {
+                                showUnlink = true
                             }
+                            .buttonStyle(.borderless)
+                            .font(.system(size: 13, weight: .bold))
+                            .tint(Theme.red)
+                        } else if event.kind == "request", model.isAccepted(event.id) {
+                            StatusBadge(text: "Reviewed", tint: Theme.accent)
                         }
                     }
                     .padding(.vertical, 2)
@@ -629,8 +726,7 @@ struct ChildDetailView: View {
     private func eventTint(_ event: ChildEvent) -> Color {
         switch event.kind {
         case "tamper": return Theme.red
-        case "pin": return Theme.orange
-        case "request": return Theme.orange
+        case "pin", "request", "unlink": return Theme.orange
         default: return Theme.accent
         }
     }
@@ -688,8 +784,13 @@ struct ChildDetailView: View {
         Task {
             let saved = await model.updateSettings(childId: childId, settings: updated)
             pendingSaves -= 1
-            if pendingSaves == 0, let saved {
-                draft = saved
+            if pendingSaves == 0 {
+                if let saved {
+                    draft = saved
+                } else if let current = child?.settings {
+                    // A 409 replaced the local settings with the server copy.
+                    draft = current
+                }
             }
         }
     }

@@ -99,11 +99,20 @@ fun ParentApp(model: ParentModel) {
     ParentTheme {
         Box(Modifier.fillMaxSize()) {
             if (state.token == null) {
-                ConnectScreen(state = state, onClaim = model::claimCode)
+                ConnectScreen(state = state, onClaim = model::claimCode, onJoin = model::joinFamily)
             } else {
                 var tab by remember { mutableStateOf(ParentTab.CHILDREN) }
                 var openChildId by remember { mutableStateOf<String?>(null) }
                 var showAdd by remember { mutableStateOf(false) }
+
+                // Tapping a push notification opens that child.
+                LaunchedEffect(state.pendingChildId) {
+                    val target = state.pendingChildId
+                    if (target != null) {
+                        openChildId = target
+                        model.clearPendingChild()
+                    }
+                }
 
                 // System swipe back from another tab returns to the children page.
                 BackHandler(enabled = tab != ParentTab.CHILDREN && !showAdd) {
@@ -140,7 +149,8 @@ fun ParentApp(model: ParentModel) {
                                 ParentTab.ALERTS -> AlertsPage(
                                     state = state,
                                     onRefresh = { model.refresh(silent = state.children.isNotEmpty()) },
-                                    onViewed = model::markAllViewed
+                                    onViewed = model::markAllViewed,
+                                    onUnlink = model::unlink
                                 )
 
                                 ParentTab.SETTINGS -> SettingsPage(
@@ -148,13 +158,16 @@ fun ParentApp(model: ParentModel) {
                                     onRefresh = { model.refresh(silent = state.children.isNotEmpty()) },
                                     onSaveName = model::setParentName,
                                     onDisconnect = model::disconnect,
-                                    onDismissMessage = model::dismissMessage
+                                    onDismissMessage = model::dismissMessage,
+                                    onInvite = model::createInvite,
+                                    onClearInvite = model::clearInvite,
+                                    onDeleteFamily = model::deleteFamily
                                 )
                             }
                         }
                         ParentTabBar(
                             current = tab,
-                            hasAlerts = state.hasUnseenAlerts,
+                            hasAlerts = state.hasUnseenAlerts || state.openRequests > 0,
                             onSelect = { tab = it }
                         )
                     }
@@ -204,8 +217,13 @@ fun ParentApp(model: ParentModel) {
 // MARK: - Connect screen
 
 @Composable
-private fun ConnectScreen(state: ParentModel.State, onClaim: (String) -> Unit) {
+private fun ConnectScreen(
+    state: ParentModel.State,
+    onClaim: (String) -> Unit,
+    onJoin: (String) -> Unit
+) {
     var code by remember { mutableStateOf("") }
+    var joinCode by remember { mutableStateOf("") }
     ParentBackdrop {
         Column(
             modifier = Modifier
@@ -266,6 +284,41 @@ private fun ConnectScreen(state: ParentModel.State, onClaim: (String) -> Unit) {
                         text = "Link Child Phone",
                         onClick = { onClaim(code) },
                         enabled = code.length == 8 && !state.isSaving,
+                        busy = state.isSaving
+                    )
+                }
+
+                CardGroup(
+                    title = "Another parent phone?",
+                    footer = "On the other parent phone, open Settings, then Add Another Parent, and make an invite code. Type that code here."
+                ) {
+                    OutlinedTextField(
+                        value = joinCode,
+                        onValueChange = { raw ->
+                            joinCode = raw.uppercase(Locale.US)
+                                .replace(Regex("[^A-Z0-9]"), "")
+                                .take(8)
+                        },
+                        label = { Text("8-character invite code") },
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.Center,
+                            color = palette.ink
+                        ),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Characters,
+                            keyboardType = KeyboardType.Ascii
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    GlassButton(
+                        text = "Join Family",
+                        onClick = { onJoin(joinCode) },
+                        prominent = false,
+                        enabled = joinCode.length == 8 && !state.isSaving,
                         busy = state.isSaving
                     )
                 }
@@ -353,6 +406,7 @@ private fun SummaryCard(state: ParentModel.State, onAddChild: () -> Unit) {
                 tint = if (state.children.isEmpty()) p.orange else p.accent
             )
             Spacer(Modifier.weight(1f))
+            if (state.openRequests > 0) StatusBadge(text = "${state.openRequests} site request${if (state.openRequests == 1) "" else "s"}", tint = p.orange)
             if (state.hasUnseenAlerts) StatusBadge(text = "New alerts", tint = p.red)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -450,9 +504,11 @@ private fun ChildRow(child: ChildRecord, hasAlert: Boolean, onClick: () -> Unit)
 private fun AlertsPage(
     state: ParentModel.State,
     onRefresh: () -> Unit,
-    onViewed: () -> Unit
+    onViewed: () -> Unit,
+    onUnlink: (String) -> Unit
 ) {
     val alerts = state.alerts
+    var confirmUnlink by remember { mutableStateOf<AlertItem?>(null) }
     LaunchedEffect(alerts.size) { onViewed() }
     ParentScreen(
         symbol = Icons.Rounded.Notifications,
@@ -481,16 +537,40 @@ private fun AlertsPage(
             ) {
                 val items = alerts.take(40)
                 items.forEachIndexed { index, item ->
-                    AlertRow(item.child, item.event)
+                    AlertRow(
+                        child = item.child,
+                        event = item.event,
+                        onUnlink = if (item.event.kind == "unlink") {
+                            { confirmUnlink = item }
+                        } else null
+                    )
                     if (index != items.lastIndex) ParentDivider()
                 }
             }
         }
     }
+
+    val pendingUnlink = confirmUnlink
+    if (pendingUnlink != null) {
+        AlertDialog(
+            onDismissRequest = { confirmUnlink = null },
+            title = { Text("Unlink ${pendingUnlink.child.name}?") },
+            text = { Text("The child phone stops syncing with this parent phone. Its filter keeps working with the settings already applied.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmUnlink = null
+                    if (pendingUnlink.event.kind == "unlink") onUnlink(pendingUnlink.child.childId)
+                }) { Text("Unlink", color = palette.red) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmUnlink = null }) { Text("Keep the link") }
+            }
+        )
+    }
 }
 
 @Composable
-private fun AlertRow(child: ChildRecord, event: ChildEvent) {
+private fun AlertRow(child: ChildRecord, event: ChildEvent, onUnlink: (() -> Unit)? = null) {
     val p = palette
     val tint = eventTint(event)
     Row(
@@ -504,6 +584,11 @@ private fun AlertRow(child: ChildRecord, event: ChildEvent) {
             Text(event.title(), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = tint)
             Text(event.detail, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
             Text(timeText(event.at), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+            if (onUnlink != null) {
+                TextButton(onClick = onUnlink) {
+                    Text("Unlink this phone", fontWeight = FontWeight.Bold, color = p.red)
+                }
+            }
         }
     }
 }
@@ -516,10 +601,21 @@ private fun SettingsPage(
     onRefresh: () -> Unit,
     onSaveName: (String) -> Unit,
     onDisconnect: () -> Unit,
-    onDismissMessage: () -> Unit
+    onDismissMessage: () -> Unit,
+    onInvite: () -> Unit,
+    onClearInvite: () -> Unit,
+    onDeleteFamily: () -> Unit
 ) {
     var name by remember(state.parentName) { mutableStateOf(state.parentName) }
     var confirmDisconnect by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state.inviteCode) {
+        while (state.inviteCode != null) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
     ParentScreen(
         symbol = Icons.Rounded.Settings,
         title = "Settings",
@@ -534,7 +630,11 @@ private fun SettingsPage(
             NoticeCard(
                 symbol = Icons.Rounded.Notifications,
                 title = "Child alerts",
-                message = "This phone sends a notification when a child phone changes a setting, enters a wrong PIN, or loses protection.",
+                message = if (state.pushOn) {
+                    "Push notifications arrive when a child phone changes a setting, asks for a site, enters a wrong PIN, or loses protection. They also work while the app is closed."
+                } else {
+                    "This phone sends a notification when a child phone changes a setting, enters a wrong PIN, or loses protection. Push needs a Firebase setup; until then alerts arrive on refresh."
+                },
                 tint = palette.accent
             )
         }
@@ -570,6 +670,43 @@ private fun SettingsPage(
         }
 
         CardGroup(
+            title = "Add another parent",
+            footer = "Another parent phone can join this family with this code. The code works once and lasts 10 minutes. Up to 5 parent phones per family."
+        ) {
+            val invite = state.inviteCode
+            if (invite == null) {
+                GlassButton(
+                    text = "Create Invite Code",
+                    onClick = onInvite,
+                    prominent = false,
+                    icon = Icons.Rounded.People
+                )
+            } else {
+                val secondsLeft = ((state.inviteExpiresAt - now) / 1000L).coerceAtLeast(0L)
+                val countdown = String.format(Locale.US, "%d:%02d", secondsLeft / 60, secondsLeft % 60)
+                Text(
+                    invite.map { it.toString() }.joinToString(" "),
+                    color = palette.accent,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.accent.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                        .padding(vertical = 12.dp)
+                )
+                Text(
+                    if (secondsLeft > 0) "Invite expires in $countdown" else "Invite expired",
+                    color = if (secondsLeft > 0) palette.body else palette.red,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                GlassButton(text = "Hide Code", onClick = onClearInvite, prominent = false)
+            }
+        }
+
+        CardGroup(
             title = "Server",
             footer = "Both apps use the same public family server. Each family can only read and change its own children."
         ) {
@@ -578,6 +715,20 @@ private fun SettingsPage(
                 title = "Family server",
                 value = "Connected",
                 isOn = true
+            )
+        }
+
+        CardGroup(
+            title = "Family data",
+            footer = "Deleting removes every child, all settings and every parent phone from the server. The child phones keep filtering with their last settings."
+        ) {
+            CardRow(
+                symbol = Icons.Rounded.Delete,
+                tint = palette.red,
+                title = "Delete Family Data",
+                valueTint = palette.red,
+                showsChevron = false,
+                onClick = { confirmDelete = true }
             )
         }
 
@@ -595,7 +746,7 @@ private fun SettingsPage(
         AlertDialog(
             onDismissRequest = { confirmDisconnect = false },
             title = { Text("Disconnect this parent phone?") },
-            text = { Text("This forgets the parent link on this phone. Children stay linked until you unlink them on the child phone or pair them again.") },
+            text = { Text("This removes this parent phone from the family on the server. The children stay linked to the family and to any other parent phone.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDisconnect = false
@@ -605,6 +756,24 @@ private fun SettingsPage(
             },
             dismissButton = {
                 TextButton(onClick = { confirmDisconnect = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete all family data?") },
+            text = { Text("This removes every child phone, all settings and every parent phone from the server. This cannot be undone. The child phones keep filtering with the settings they already have.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    onDismissMessage()
+                    onDeleteFamily()
+                }) { Text("Delete", color = palette.red) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
             }
         )
     }
@@ -739,6 +908,12 @@ private fun ChildDetailScreen(
     LaunchedEffect(child.childId) { model.markViewed(child.childId) }
     LaunchedEffect(child.events) { model.markViewed(child.childId) }
     LaunchedEffect(child.name) { nameDraft = child.name }
+    // After a save finishes (or a conflict on another parent phone), show the server copy.
+    LaunchedEffect(child.settings, state.isSaving) {
+        if (!state.isSaving && child.settings != draft) {
+            draft = child.settings
+        }
+    }
 
     fun set(change: (ChildSettings) -> ChildSettings) {
         val updated = change(draft)
@@ -790,7 +965,10 @@ private fun ChildDetailScreen(
                 phoneLocksSection(draft, ::set)
                 blockedSitesSection(child, draft, ::set, newSite, { newSite = it }, { localError = it })
                 allowedSitesSection(draft, ::set, newAllow, { newAllow = it }, allowDuration, { allowDuration = it }, { localError = it })
-                activitySection(child)
+                requestsSection(child) { request, allow, minutes ->
+                    model.answerRequest(child.childId, request.id, allow, minutes)
+                }
+                activitySection(child, onUnlink = { showUnlink = true })
                 thisChildSection(
                     child = child,
                     nameDraft = nameDraft,
@@ -1186,7 +1364,108 @@ private fun allowedSitesSection(
 }
 
 @Composable
-private fun activitySection(child: ChildRecord) {
+private fun requestsSection(child: ChildRecord, onAnswer: (SiteRequest, Boolean, Long?) -> Unit) {
+    val p = palette
+    CardGroup(
+        title = "Site requests",
+        footer = "A request from the child phone. Allowing a site adds it to Allowed sites on the child phone for the time you pick."
+    ) {
+        if (child.requests.isEmpty()) {
+            Text(
+                "No site requests from this child phone yet.",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = p.body
+            )
+        } else {
+            val requests = child.requests
+                .sortedWith(compareByDescending<SiteRequest> { it.isOpen }.thenByDescending { it.at })
+                .take(10)
+            requests.forEachIndexed { index, request ->
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SymbolTile(
+                            Icons.Rounded.Public,
+                            if (request.isOpen) p.orange else if (request.wasAllowed) p.accent else p.red
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                request.domain,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (request.note.isNotBlank()) {
+                                Text(
+                                    "“${request.note}”",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.body
+                                )
+                            }
+                            Text(
+                                timeText(request.at),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.body
+                            )
+                        }
+                    }
+                    if (request.isOpen) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AnswerChip("30m", Modifier.weight(1f)) { onAnswer(request, true, 30L) }
+                            AnswerChip("1 hour", Modifier.weight(1f)) { onAnswer(request, true, 60L) }
+                            AnswerChip("1 day", Modifier.weight(1f)) { onAnswer(request, true, 24L * 60L) }
+                            AnswerChip("1 week", Modifier.weight(1f)) { onAnswer(request, true, 7L * 24L * 60L) }
+                            AnswerChip("Always", Modifier.weight(1f)) { onAnswer(request, true, null) }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            AnswerChip("Deny", Modifier.weight(1f), danger = true) { onAnswer(request, false, null) }
+                        }
+                    } else {
+                        StatusBadge(
+                            text = if (request.wasAllowed) "Allowed · ${expiryText(request.until)}" else "Denied",
+                            tint = if (request.wasAllowed) p.accent else p.red
+                        )
+                    }
+                }
+                if (index != requests.lastIndex) ParentDivider()
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnswerChip(
+    label: String,
+    modifier: Modifier = Modifier,
+    danger: Boolean = false,
+    onClick: () -> Unit
+) {
+    val p = palette
+    val tint = if (danger) p.red else p.accent
+    Box(
+        modifier = modifier
+            .background(tint.copy(alpha = 0.12f), RoundedCornerShape(50))
+            .clickable { onClick() }
+            .padding(vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = tint, maxLines = 1)
+    }
+}
+
+@Composable
+private fun activitySection(child: ChildRecord, onUnlink: () -> Unit) {
     CardGroup(
         title = "Child activity",
         footer = "Newest first. A notification is sent when a new event arrives."
@@ -1210,6 +1489,11 @@ private fun activitySection(child: ChildRecord) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(event.detail.ifBlank { event.title() }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
                         Text(timeText(event.at), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.body)
+                        if (event.kind == "unlink") {
+                            TextButton(onClick = onUnlink) {
+                                Text("Unlink this phone", fontWeight = FontWeight.Bold, color = palette.red)
+                            }
+                        }
                     }
                 }
                 if (index != events.lastIndex) ParentDivider()
@@ -1537,6 +1821,7 @@ private fun timeText(ms: Long): String {
 private fun eventTint(event: ChildEvent): Color = when (event.kind) {
     "tamper" -> palette.red
     "pin" -> palette.orange
+    "unlink" -> palette.orange
     else -> palette.accent
 }
 
@@ -1545,5 +1830,7 @@ private fun eventSymbol(event: ChildEvent): ImageVector = when (event.kind) {
     "setting" -> Icons.Rounded.Edit
     "tamper" -> Icons.Rounded.Warning
     "request" -> Icons.Rounded.Edit
+    "unlink" -> Icons.Rounded.Link
+    "parent" -> Icons.Rounded.Edit
     else -> Icons.Rounded.Notifications
 }

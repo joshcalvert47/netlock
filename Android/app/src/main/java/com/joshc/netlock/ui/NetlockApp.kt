@@ -294,10 +294,12 @@ fun NetlockApp(
         if (state.showFamilyLink) {
             FamilyLinkSheet(
                 family = state.family,
+                blockedSites = state.sites,
                 onDismiss = model::closeFamilyLink,
                 onGetCode = model::beginFamilyPairing,
                 onCancelPairing = model::cancelFamilyPairing,
                 onSyncNow = model::syncFamilyNow,
+                onRequestSite = model::requestSite,
                 onUnlink = model::requestUnlinkFamily
             )
         }
