@@ -323,15 +323,20 @@ final class ParentModel {
 
     // MARK: - Child alerts
 
-    /// Every child event, newest first, for the alerts tab.
+    /// Every child event and open site request, newest first, for the alerts
+    /// tab. Site requests live in their own list on the server, so they must be
+    /// added here or they would never show in Alerts.
     var alerts: [ChildAlert] {
+        (eventAlerts + openRequests).sorted { $0.event.at > $1.event.at }
+    }
+
+    private var eventAlerts: [ChildAlert] {
         children
             .flatMap { child in
                 child.eventList.map { event in
                     ChildAlert(id: event.id, child: child, event: event)
                 }
             }
-            .sorted { $0.event.at > $1.event.at }
     }
 
     /// Every open site request, newest first.
@@ -339,19 +344,19 @@ final class ParentModel {
         children
             .flatMap { child in
                 child.openRequestList.map { request in
-                    ChildAlert(
-                        id: request.id,
-                        child: child,
-                        event: ChildEvent(
-                            id: request.id,
-                            kind: "request",
-                            detail: "\(request.domain)\(request.note.map { " — \($0)" } ?? "")",
-                            at: request.at
-                        )
-                    )
+                    ChildAlert(id: request.id, child: child, event: requestEvent(request))
                 }
             }
             .sorted { $0.event.at > $1.event.at }
+    }
+
+    private func requestEvent(_ request: ChildRequest) -> ChildEvent {
+        ChildEvent(
+            id: request.id,
+            kind: "request",
+            detail: "\(request.domain)\(request.note.map { " — \($0)" } ?? "")",
+            at: request.at
+        )
     }
 
     /// Checks a child request from the parent side: the request row shows as
@@ -371,7 +376,8 @@ final class ParentModel {
     /// True when a child has an event this phone has not shown before.
     func hasUnseenEvents(_ child: ChildRecord) -> Bool {
         let viewed = Set(defaults.stringArray(forKey: Key.viewed(child.childId)) ?? [])
-        return child.eventList.contains { !viewed.contains($0.id) }
+        let requestIds = child.openRequestList.map(\.id)
+        return child.eventList.contains { !viewed.contains($0.id) } || requestIds.contains { !viewed.contains($0) }
     }
 
     /// Marks every event on every child as viewed, so the alerts badge clears.
@@ -383,7 +389,7 @@ final class ParentModel {
 
     func markViewed(childId: String) {
         guard let child = child(childId) else { return }
-        store(child.eventList.map(\.id), key: Key.viewed(childId))
+        store(child.eventList.map(\.id) + child.openRequestList.map(\.id), key: Key.viewed(childId))
     }
 
     /// First time this phone sees a child: record the events already there
@@ -391,7 +397,7 @@ final class ParentModel {
     private func seedSeenIfNeeded(_ child: ChildRecord) {
         let key = Key.seen(child.childId)
         guard defaults.stringArray(forKey: key) == nil else { return }
-        let ids = child.eventList.map(\.id)
+        let ids = child.eventList.map(\.id) + child.openRequestList.map(\.id)
         store(ids, key: key)
         store(ids, key: Key.viewed(child.childId))
     }
@@ -405,7 +411,10 @@ final class ParentModel {
                 continue
             }
             let seen = Set(stored)
-            let fresh = child.eventList.filter { !seen.contains($0.id) }.sorted { $0.at < $1.at }
+            // A site request is not an event on the server, so add it here to
+            // raise a notification when it arrives while the app is open.
+            let all = child.eventList + child.openRequestList.map(requestEvent)
+            let fresh = all.filter { !seen.contains($0.id) }.sorted { $0.at < $1.at }
             guard !fresh.isEmpty else { continue }
             var updated = stored
             for event in fresh {

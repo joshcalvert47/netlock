@@ -16,6 +16,12 @@ import kotlin.coroutines.resume
 
 data class AlertItem(val child: ChildRecord, val event: ChildEvent)
 
+/** Turns an open site request into an alert row event. */
+private fun requestEvent(request: SiteRequest): ChildEvent {
+    val suffix = request.note.takeIf { it.isNotBlank() }?.let { " — $it" } ?: ""
+    return ChildEvent(id = request.id, kind = "request", detail = request.domain + suffix, at = request.at)
+}
+
 /** Holds the parent token, the children, and the alert list. */
 class ParentModel(app: Application) : AndroidViewModel(app) {
 
@@ -36,12 +42,16 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
     ) {
         val alerts: List<AlertItem>
             get() = children
-                .flatMap { child -> child.events.map { AlertItem(child, it) } }
+                .flatMap { child ->
+                    child.events.map { AlertItem(child, it) } +
+                        child.requests.filter { it.isOpen }.map { AlertItem(child, requestEvent(it)) }
+                }
                 .sortedByDescending { it.event.at }
 
         fun hasUnseen(child: ChildRecord): Boolean {
             val seen = viewed[child.childId].orEmpty()
-            return child.events.any { it.id !in seen }
+            return child.events.any { it.id !in seen } ||
+                child.requests.any { it.isOpen && it.id !in seen }
         }
 
         val hasUnseenAlerts: Boolean
@@ -216,7 +226,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
     private fun seedIfNeeded(child: ChildRecord) {
         val key = seenKey(child.childId)
         if (prefs.contains(key)) return
-        val ids = child.events.map { it.id }
+        val ids = child.events.map { it.id } + child.requests.filter { it.isOpen }.map { it.id }
         writeIds(key, ids)
         writeIds(viewedKey(child.childId), ids)
     }
@@ -230,7 +240,10 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                 continue
             }
             val seen = readIds(key)
-            val fresh = child.events.filter { it.id !in seen }.sortedBy { it.at }
+            // Site requests are stored apart from events on the server, so add
+            // them here to raise a local notification when one arrives.
+            val all = child.events + child.requests.filter { it.isOpen }.map(::requestEvent)
+            val fresh = all.filter { it.id !in seen }.sortedBy { it.at }
             if (fresh.isEmpty()) continue
             var updated = seen
             for (event in fresh) {
@@ -254,7 +267,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
 
     fun markViewed(childId: String) {
         val child = _state.value.children.firstOrNull { it.childId == childId } ?: return
-        val ids = child.events.map { it.id }.toSet()
+        val ids = (child.events.map { it.id } + child.requests.filter { it.isOpen }.map { it.id }).toSet()
         writeIds(viewedKey(childId), ids)
         _state.update { it.copy(viewed = it.viewed + (childId to ids)) }
     }
@@ -262,7 +275,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
     fun markAllViewed() {
         val children = _state.value.children
         for (child in children) {
-            writeIds(viewedKey(child.childId), child.events.map { it.id })
+            writeIds(viewedKey(child.childId), child.events.map { it.id } + child.requests.filter { it.isOpen }.map { it.id })
         }
         _state.update { it.copy(viewed = loadViewed(children)) }
     }
