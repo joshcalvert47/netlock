@@ -10,13 +10,25 @@ import java.net.URL
 /** A site a parent allowed, with an optional end time in milliseconds. */
 data class AllowedSite(val domain: String, val until: Long? = null)
 
+/** One app with a daily time limit. */
+data class ParentAppLimit(val id: String, val minutes: Int)
+
 /** The settings a parent phone can change on one child phone. */
 data class ChildSettings(
     val adultFilter: Boolean = true,
     val skinMask: Boolean = false,
+    val filterVpn: Boolean = true,
+    val safeSearch: Boolean = true,
     val sites: List<String> = emptyList(),
     val allow: List<AllowedSite> = emptyList(),
+    val keywords: List<String> = emptyList(),
     val blockedApps: List<String> = emptyList(),
+    val appsLocked: Boolean = false,
+    val appLimits: List<ParentAppLimit> = emptyList(),
+    val scheduleOn: Boolean = false,
+    val scheduleStart: Int = 21 * 60,
+    val scheduleEnd: Int = 7 * 60,
+    val scheduleApps: List<String> = emptyList(),
     val quietOn: Boolean = false,
     val quietStart: Int = 21 * 60,
     val quietEnd: Int = 7 * 60,
@@ -37,12 +49,25 @@ data class ChildSettings(
             if (entry.until != null) item.put("until", entry.until) else item.put("until", JSONObject.NULL)
             allowArray.put(item)
         }
+        val limitArray = JSONArray()
+        for (limit in appLimits) {
+            limitArray.put(JSONObject().put("id", limit.id).put("minutes", limit.minutes))
+        }
         return JSONObject()
             .put("adultFilter", adultFilter)
             .put("skinMask", skinMask)
+            .put("filterVpn", filterVpn)
+            .put("safeSearch", safeSearch)
             .put("sites", JSONArray(sites))
             .put("allow", allowArray)
+            .put("keywords", JSONArray(keywords))
             .put("blockedApps", JSONArray(blockedApps))
+            .put("appsLocked", appsLocked)
+            .put("appLimits", limitArray)
+            .put("scheduleOn", scheduleOn)
+            .put("scheduleStart", scheduleStart)
+            .put("scheduleEnd", scheduleEnd)
+            .put("scheduleApps", JSONArray(scheduleApps))
             .put("quietOn", quietOn)
             .put("quietStart", quietStart)
             .put("quietEnd", quietEnd)
@@ -58,13 +83,18 @@ data class ChildSettings(
     }
 
     companion object {
-        fun fromJson(json: JSONObject): ChildSettings {
-            val sites = ArrayList<String>()
-            json.optJSONArray("sites")?.let { array ->
+        private fun strings(json: JSONObject, name: String): List<String> {
+            val out = ArrayList<String>()
+            json.optJSONArray(name)?.let { array ->
                 for (index in 0 until array.length()) {
-                    array.optString(index).takeIf { it.isNotBlank() }?.let(sites::add)
+                    array.optString(index).takeIf { it.isNotBlank() }?.let(out::add)
                 }
             }
+            return out
+        }
+
+        fun fromJson(json: JSONObject): ChildSettings {
+            val sites = strings(json, "sites")
             val allow = ArrayList<AllowedSite>()
             json.optJSONArray("allow")?.let { array ->
                 for (index in 0 until array.length()) {
@@ -75,18 +105,30 @@ data class ChildSettings(
                     allow.add(AllowedSite(domain, until))
                 }
             }
-            val blocked = ArrayList<String>()
-            json.optJSONArray("blockedApps")?.let { array ->
+            val limits = ArrayList<ParentAppLimit>()
+            json.optJSONArray("appLimits")?.let { array ->
                 for (index in 0 until array.length()) {
-                    array.optString(index).takeIf { it.isNotBlank() }?.let(blocked::add)
+                    val item = array.optJSONObject(index) ?: continue
+                    val id = item.optString("id").trim()
+                    val minutes = item.optInt("minutes", 0)
+                    if (id.isNotEmpty() && minutes > 0) limits.add(ParentAppLimit(id, minutes))
                 }
             }
             return ChildSettings(
                 adultFilter = json.optBoolean("adultFilter", true),
                 skinMask = json.optBoolean("skinMask", false),
+                filterVpn = json.optBoolean("filterVpn", true),
+                safeSearch = json.optBoolean("safeSearch", true),
                 sites = sites,
                 allow = allow,
-                blockedApps = blocked,
+                keywords = strings(json, "keywords"),
+                blockedApps = strings(json, "blockedApps"),
+                appsLocked = json.optBoolean("appsLocked", false),
+                appLimits = limits,
+                scheduleOn = json.optBoolean("scheduleOn", false),
+                scheduleStart = json.optInt("scheduleStart", 21 * 60),
+                scheduleEnd = json.optInt("scheduleEnd", 7 * 60),
+                scheduleApps = strings(json, "scheduleApps"),
                 quietOn = json.optBoolean("quietOn", false),
                 quietStart = json.optInt("quietStart", 21 * 60),
                 quietEnd = json.optInt("quietEnd", 7 * 60),
@@ -147,6 +189,7 @@ data class ChildStatus(
 data class ChildRecord(
     val childId: String,
     val name: String,
+    val deviceName: String = "",
     val platform: String,
     val model: String,
     val linkedAt: Long,
@@ -344,6 +387,7 @@ object ParentAPI {
         return ChildRecord(
             childId = json.optString("childId"),
             name = json.optString("name").ifEmpty { "Child phone" },
+            deviceName = json.optString("deviceName"),
             platform = json.optString("platform").ifEmpty { "unknown" },
             model = json.optString("model"),
             linkedAt = json.optLong("linkedAt"),

@@ -441,7 +441,8 @@ struct ParentAlertsPage: View {
                     ) {
                         let items = Array(alerts.prefix(40))
                         ForEach(items) { item in
-                            if item.event.kind == "request" {
+                            let siteRequest = item.child.requestList.first { $0.id == item.event.id }
+                            if item.event.kind == "request", siteRequest != nil {
                                 Button {
                                     model.acceptRequest(item.event.id)
                                     reviewTarget = RequestTarget(childId: item.child.childId, requestId: item.event.id)

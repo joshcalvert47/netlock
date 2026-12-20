@@ -16,13 +16,28 @@ struct AllowedSite: Codable, Equatable, Hashable, Identifiable {
     }
 }
 
+/// One app with a daily time limit, chosen by the parent.
+struct ParentAppLimit: Codable, Equatable, Hashable, Identifiable {
+    let id: String
+    var minutes: Int
+}
+
 /// The settings a parent phone can change on one child phone.
 struct ChildSettings: Codable, Equatable {
     var adultFilter: Bool
     var skinMask: Bool
+    var filterVpn: Bool
+    var safeSearch: Bool
     var sites: [String]
     var allow: [AllowedSite]
+    var keywords: [String]
     var blockedApps: [String]
+    var appsLocked: Bool
+    var appLimits: [ParentAppLimit]
+    var scheduleOn: Bool
+    var scheduleStart: Int
+    var scheduleEnd: Int
+    var scheduleApps: [String]
     var quietOn: Bool
     var quietStart: Int
     var quietEnd: Int
@@ -39,9 +54,18 @@ struct ChildSettings: Codable, Equatable {
     static let defaults = ChildSettings(
         adultFilter: true,
         skinMask: true,
+        filterVpn: true,
+        safeSearch: true,
         sites: [],
         allow: [],
+        keywords: [],
         blockedApps: [],
+        appsLocked: false,
+        appLimits: [],
+        scheduleOn: false,
+        scheduleStart: 21 * 60,
+        scheduleEnd: 7 * 60,
+        scheduleApps: [],
         quietOn: false,
         quietStart: 21 * 60,
         quietEnd: 7 * 60,
@@ -59,9 +83,18 @@ struct ChildSettings: Codable, Equatable {
     init(
         adultFilter: Bool,
         skinMask: Bool,
+        filterVpn: Bool,
+        safeSearch: Bool,
         sites: [String],
         allow: [AllowedSite],
+        keywords: [String],
         blockedApps: [String],
+        appsLocked: Bool,
+        appLimits: [ParentAppLimit],
+        scheduleOn: Bool,
+        scheduleStart: Int,
+        scheduleEnd: Int,
+        scheduleApps: [String],
         quietOn: Bool,
         quietStart: Int,
         quietEnd: Int,
@@ -77,9 +110,18 @@ struct ChildSettings: Codable, Equatable {
     ) {
         self.adultFilter = adultFilter
         self.skinMask = skinMask
+        self.filterVpn = filterVpn
+        self.safeSearch = safeSearch
         self.sites = sites
         self.allow = allow
+        self.keywords = keywords
         self.blockedApps = blockedApps
+        self.appsLocked = appsLocked
+        self.appLimits = appLimits
+        self.scheduleOn = scheduleOn
+        self.scheduleStart = scheduleStart
+        self.scheduleEnd = scheduleEnd
+        self.scheduleApps = scheduleApps
         self.quietOn = quietOn
         self.quietStart = quietStart
         self.quietEnd = quietEnd
@@ -100,9 +142,18 @@ struct ChildSettings: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         adultFilter = try c.decodeIfPresent(Bool.self, forKey: .adultFilter) ?? true
         skinMask = try c.decodeIfPresent(Bool.self, forKey: .skinMask) ?? true
+        filterVpn = try c.decodeIfPresent(Bool.self, forKey: .filterVpn) ?? true
+        safeSearch = try c.decodeIfPresent(Bool.self, forKey: .safeSearch) ?? true
         sites = try c.decodeIfPresent([String].self, forKey: .sites) ?? []
         allow = try c.decodeIfPresent([AllowedSite].self, forKey: .allow) ?? []
+        keywords = try c.decodeIfPresent([String].self, forKey: .keywords) ?? []
         blockedApps = try c.decodeIfPresent([String].self, forKey: .blockedApps) ?? []
+        appsLocked = try c.decodeIfPresent(Bool.self, forKey: .appsLocked) ?? false
+        appLimits = try c.decodeIfPresent([ParentAppLimit].self, forKey: .appLimits) ?? []
+        scheduleOn = try c.decodeIfPresent(Bool.self, forKey: .scheduleOn) ?? false
+        scheduleStart = try c.decodeIfPresent(Int.self, forKey: .scheduleStart) ?? 21 * 60
+        scheduleEnd = try c.decodeIfPresent(Int.self, forKey: .scheduleEnd) ?? 7 * 60
+        scheduleApps = try c.decodeIfPresent([String].self, forKey: .scheduleApps) ?? []
         quietOn = try c.decodeIfPresent(Bool.self, forKey: .quietOn) ?? false
         quietStart = try c.decodeIfPresent(Int.self, forKey: .quietStart) ?? 21 * 60
         quietEnd = try c.decodeIfPresent(Int.self, forKey: .quietEnd) ?? 7 * 60
@@ -245,6 +296,7 @@ struct ChildStatus: Codable, Equatable {
 struct ChildRecord: Codable, Identifiable, Equatable {
     var childId: String
     var name: String
+    var deviceName: String?
     var platform: String?
     var model: String?
     var linkedAt: Double?
@@ -264,6 +316,11 @@ struct ChildRecord: Codable, Identifiable, Equatable {
 
     var installedAppList: [InstalledApp] { installedApps ?? [] }
 
+    var reportedDeviceName: String {
+        let value = (deviceName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? name : value
+    }
+
     var deviceText: String {
         let platformName: String
         switch platform {
@@ -271,8 +328,9 @@ struct ChildRecord: Codable, Identifiable, Equatable {
         case "android": platformName = "Android"
         default: platformName = "Phone"
         }
-        if let model, !model.isEmpty { return "\(platformName) · \(model)" }
-        return platformName
+        let device = reportedDeviceName
+        if let model, !model.isEmpty { return "\(device) · \(model)" }
+        return device.isEmpty ? platformName : device
     }
 }
 

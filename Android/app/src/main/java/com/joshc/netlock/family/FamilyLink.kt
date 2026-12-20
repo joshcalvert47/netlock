@@ -12,6 +12,7 @@ import com.joshc.netlock.admin.AdminManager
 import com.joshc.netlock.data.Allowlist
 import com.joshc.netlock.data.AppRules
 import com.joshc.netlock.data.EventLog
+import com.joshc.netlock.data.Keywords
 import com.joshc.netlock.data.Prefs
 import com.joshc.netlock.data.Schedule
 import com.joshc.netlock.data.Sites
@@ -69,13 +70,25 @@ data class SiteRequest(
     }
 }
 
+/** One app with a daily time limit. */
+data class AppLimit(val id: String, val minutes: Int)
+
 /** The settings a parent phone can change on this phone. */
 data class FamilySettings(
     val adultFilter: Boolean = true,
     val skinMask: Boolean = false,
+    val filterVpn: Boolean = true,
+    val safeSearch: Boolean = true,
     val sites: List<String> = emptyList(),
     val allow: List<AllowedSite> = emptyList(),
+    val keywords: List<String> = emptyList(),
     val blockedApps: List<String> = emptyList(),
+    val appsLocked: Boolean = false,
+    val appLimits: List<AppLimit> = emptyList(),
+    val scheduleOn: Boolean = false,
+    val scheduleStart: Int = 21 * 60,
+    val scheduleEnd: Int = 7 * 60,
+    val scheduleApps: List<String> = emptyList(),
     val quietOn: Boolean = false,
     val quietStart: Int = 21 * 60,
     val quietEnd: Int = 7 * 60,
@@ -96,12 +109,25 @@ data class FamilySettings(
             if (entry.until != null) item.put("until", entry.until) else item.put("until", JSONObject.NULL)
             allowArray.put(item)
         }
+        val limitArray = JSONArray()
+        for (limit in appLimits) {
+            limitArray.put(JSONObject().put("id", limit.id).put("minutes", limit.minutes))
+        }
         return JSONObject()
             .put("adultFilter", adultFilter)
             .put("skinMask", skinMask)
+            .put("filterVpn", filterVpn)
+            .put("safeSearch", safeSearch)
             .put("sites", JSONArray(sites))
             .put("allow", allowArray)
+            .put("keywords", JSONArray(keywords))
             .put("blockedApps", JSONArray(blockedApps))
+            .put("appsLocked", appsLocked)
+            .put("appLimits", limitArray)
+            .put("scheduleOn", scheduleOn)
+            .put("scheduleStart", scheduleStart)
+            .put("scheduleEnd", scheduleEnd)
+            .put("scheduleApps", JSONArray(scheduleApps))
             .put("quietOn", quietOn)
             .put("quietStart", quietStart)
             .put("quietEnd", quietEnd)
@@ -117,13 +143,18 @@ data class FamilySettings(
     }
 
     companion object {
-        fun fromJson(json: JSONObject): FamilySettings {
-            val sites = ArrayList<String>()
-            json.optJSONArray("sites")?.let { array ->
+        private fun strings(json: JSONObject, name: String): List<String> {
+            val out = ArrayList<String>()
+            json.optJSONArray(name)?.let { array ->
                 for (index in 0 until array.length()) {
-                    array.optString(index).takeIf { it.isNotBlank() }?.let(sites::add)
+                    array.optString(index).takeIf { it.isNotBlank() }?.let(out::add)
                 }
             }
+            return out
+        }
+
+        fun fromJson(json: JSONObject): FamilySettings {
+            val sites = strings(json, "sites")
             val allow = ArrayList<AllowedSite>()
             json.optJSONArray("allow")?.let { array ->
                 for (index in 0 until array.length()) {
@@ -134,18 +165,30 @@ data class FamilySettings(
                     allow.add(AllowedSite(domain, until))
                 }
             }
-            val blocked = ArrayList<String>()
-            json.optJSONArray("blockedApps")?.let { array ->
+            val limits = ArrayList<AppLimit>()
+            json.optJSONArray("appLimits")?.let { array ->
                 for (index in 0 until array.length()) {
-                    array.optString(index).takeIf { it.isNotBlank() }?.let(blocked::add)
+                    val item = array.optJSONObject(index) ?: continue
+                    val id = item.optString("id").trim()
+                    val minutes = item.optInt("minutes", 0)
+                    if (id.isNotEmpty() && minutes > 0) limits.add(AppLimit(id, minutes))
                 }
             }
             return FamilySettings(
                 adultFilter = json.optBoolean("adultFilter", true),
                 skinMask = false,
+                filterVpn = json.optBoolean("filterVpn", true),
+                safeSearch = json.optBoolean("safeSearch", true),
                 sites = sites,
                 allow = allow,
-                blockedApps = blocked,
+                keywords = strings(json, "keywords"),
+                blockedApps = strings(json, "blockedApps"),
+                appsLocked = json.optBoolean("appsLocked", false),
+                appLimits = limits,
+                scheduleOn = json.optBoolean("scheduleOn", false),
+                scheduleStart = json.optInt("scheduleStart", 21 * 60),
+                scheduleEnd = json.optInt("scheduleEnd", 7 * 60),
+                scheduleApps = strings(json, "scheduleApps"),
                 quietOn = json.optBoolean("quietOn", false),
                 quietStart = json.optInt("quietStart", 21 * 60),
                 quietEnd = json.optInt("quietEnd", 7 * 60),
@@ -256,6 +299,7 @@ object FamilyLink {
                 val device = deviceName(context)
                 val body = JSONObject()
                     .put("name", device)
+                    .put("deviceName", device)
                     .put("platform", "android")
                     .put("model", Build.MODEL)
                     .put("settings", current.toJson())
@@ -471,9 +515,17 @@ object FamilyLink {
     private fun sameAsLocal(settings: FamilySettings): Boolean {
         val allow = Allowlist.entries().map { AllowedSite(it.domain, it.until) }
         return settings.adultFilter == Prefs.adultFilter &&
+            settings.filterVpn == Prefs.wanted &&
+            settings.safeSearch == Prefs.safeSearch &&
+            settings.keywords == Keywords.current() &&
             settings.sites.map { it.lowercase() } == Sites.current() &&
             settings.allow.map { AllowedSite(it.domain, it.until) } == allow &&
             settings.blockedApps.toSet() == AdminManager.parentBlockedApps().toSet() &&
+            settings.appLimits.associate { it.id to it.minutes } == AppRules.limits() &&
+            settings.scheduleOn == AppRules.scheduleEnabled &&
+            settings.scheduleStart == AppRules.scheduleStart &&
+            settings.scheduleEnd == AppRules.scheduleEnd &&
+            settings.scheduleApps.toSet() == AppRules.scheduleApps() &&
             settings.parentOnly == Prefs.parentOnly &&
             settings.quietOn == Schedule.enabled &&
             settings.quietStart == Schedule.startMinute &&
@@ -489,9 +541,18 @@ object FamilyLink {
         return FamilySettings(
             adultFilter = Prefs.adultFilter,
             skinMask = Prefs.skinMask,
+            filterVpn = Prefs.wanted,
+            safeSearch = Prefs.safeSearch,
             sites = Sites.current(),
             allow = Allowlist.entries().map { AllowedSite(it.domain, it.until) },
+            keywords = Keywords.current(),
             blockedApps = AdminManager.parentBlockedApps(),
+            appsLocked = AdminManager.appsLocked(),
+            appLimits = AppRules.limits().map { AppLimit(it.key, it.value) }.sortedBy { it.id },
+            scheduleOn = AppRules.scheduleEnabled,
+            scheduleStart = AppRules.scheduleStart,
+            scheduleEnd = AppRules.scheduleEnd,
+            scheduleApps = AppRules.scheduleApps().sorted(),
             quietOn = Schedule.enabled,
             quietStart = Schedule.startMinute,
             quietEnd = Schedule.endMinute,
@@ -510,11 +571,40 @@ object FamilyLink {
     /** Applies the parent's settings to this phone. */
     private fun apply(context: Context, settings: FamilySettings) {
         val oldOtherVPN = Prefs.allowOtherVPN
+        val oldWanted = Prefs.wanted
         Prefs.adultFilter = settings.adultFilter
         Prefs.skinMask = false
+        Prefs.safeSearch = settings.safeSearch
         Prefs.allowOtherVPN = settings.allowOtherVPN
         Sites.replace(settings.sites)
         Allowlist.replace(settings.allow.map { Allowlist.Entry(it.domain, it.until) })
+        // Extra blocked keywords from the parent phone.
+        val wantedKeywords = settings.keywords.mapNotNull { Keywords.normalize(it) }.toSet()
+        for (word in Keywords.current()) {
+            if (word !in wantedKeywords) Keywords.remove(word)
+        }
+        for (word in wantedKeywords) {
+            if (!Keywords.current().contains(word)) Keywords.add(word)
+        }
+        // Per-app daily limits from the parent phone.
+        val wantedLimits = settings.appLimits.associate { it.id to it.minutes }
+        for (id in AppRules.limits().keys) {
+            if (!wantedLimits.containsKey(id)) AppRules.setLimit(id, null)
+        }
+        for ((id, minutes) in wantedLimits) {
+            AppRules.setLimit(id, minutes)
+        }
+        AppRules.scheduleEnabled = settings.scheduleOn
+        AppRules.scheduleStart = settings.scheduleStart.coerceIn(0, 1439)
+        AppRules.scheduleEnd = settings.scheduleEnd.coerceIn(0, 1439)
+        AppRules.setScheduleApps(settings.scheduleApps.toSet())
+        // The filter VPN is what filters every app on the phone.
+        Prefs.wanted = settings.filterVpn
+        if (settings.filterVpn && !oldWanted && !Prefs.paused && !FilterState.running.value) {
+            FilterVpnService.start(context)
+        } else if (!settings.filterVpn && oldWanted) {
+            FilterVpnService.stop(context)
+        }
         // Keep a child unlock until the parent changes the blocked app list.
         val incomingApps = settings.blockedApps.distinct()
         val previousApps = AdminManager.parentBlockedApps().toSet()
@@ -606,6 +696,8 @@ object FamilyLink {
             .put("blocked", FilterState.blocked.value)
             .put("canary", "unknown")
             .put("appVersion", appVersion(context))
+            .put("deviceName", deviceName(context))
+            .put("deviceModel", Build.MODEL)
         try {
             request(context, "POST", "/status", headers = childHeaders(childId, secret), body = payload)
         } catch (error: Exception) {

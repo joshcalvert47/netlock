@@ -54,6 +54,7 @@ struct ChildDetailView: View {
     @State private var showUnlink = false
     @State private var answeringId: String?
     @State private var promptRequest: ChildRequest?
+    @State private var newKeyword = ""
 
     private var child: ChildRecord? { model.child(childId) }
 
@@ -125,13 +126,16 @@ struct ChildDetailView: View {
         ) {
             statusSection(child)
             requestsSection(child)
-            protectionSection
-            quietHoursSection
-            dailyLimitSection
-            blockedAppsSection
-            deviceProtectionSection
+            protectionSection(child)
+            keywordsSection
             blockedSitesSection
             allowedSitesSection
+            quietHoursSection
+            dailyLimitSection
+            appLimitsSection(child)
+            scheduleSection(child)
+            blockedAppsSection
+            deviceProtectionSection
             activitySection(child)
             thisChildSection(child)
 
@@ -245,6 +249,26 @@ struct ChildDetailView: View {
                 value: status.pinSet == true ? "Set" : "Not set",
                 isOn: status.pinSet == true ? true : false
             )
+
+            Divider()
+
+            StatusRow(
+                symbol: "iphone",
+                title: "Device name",
+                value: child.reportedDeviceName,
+                isOn: nil
+            )
+
+            if let model = child.model, !model.isEmpty {
+                Divider()
+
+                StatusRow(
+                    symbol: "cpu",
+                    title: "Device model",
+                    value: model,
+                    isOn: nil
+                )
+            }
 
             if let version = status.appVersion, !version.isEmpty {
                 Divider()
@@ -381,11 +405,23 @@ struct ChildDetailView: View {
         }
     }
 
-    private var protectionSection: some View {
+    private func protectionSection(_ child: ChildRecord) -> some View {
         CardGroup(
-            title: "Filters",
-            footer: "The adult filter and the skin filter apply on the child phone. The parent decision here replaces the child PIN gate."
+            title: "Filters & VPN",
+            footer: "The filter VPN sends every app's lookups through Netlock. Turning it off stops filtering every app on the child phone."
         ) {
+            CardToggle(
+                symbol: "shield.lefthalf.filled",
+                title: "Filter all apps (VPN)",
+                subtitle: draft.filterVpn ? "Every app is filtered" : "Filter VPN is off",
+                isOn: Binding(
+                    get: { draft.filterVpn },
+                    set: { value in set { $0.filterVpn = value } }
+                )
+            )
+
+            Divider()
+
             CardToggle(
                 symbol: "hand.raised.fill",
                 title: "Adult content filter",
@@ -395,7 +431,7 @@ struct ChildDetailView: View {
                 )
             )
 
-            if child?.platform != "android" {
+            if child.platform != "android" {
                 Divider()
 
                 CardToggle(
@@ -406,8 +442,234 @@ struct ChildDetailView: View {
                         set: { value in set { $0.skinMask = value } }
                     )
                 )
+            } else {
+                Divider()
+
+                CardToggle(
+                    symbol: "magnifyingglass.circle",
+                    title: "Safe search",
+                    subtitle: "Forces safe results in search engines",
+                    isOn: Binding(
+                        get: { draft.safeSearch },
+                        set: { value in set { $0.safeSearch = value } }
+                    )
+                )
             }
         }
+    }
+
+    private var keywordsSection: some View {
+        CardGroup(
+            title: "Blocked keywords",
+            footer: "Built-in words are always on. Extra words block any site with that word in its name in every app. Up to 50 words."
+        ) {
+            ForEach(draft.keywords, id: \.self) { word in
+                HStack(spacing: 12) {
+                    SymbolTile(symbol: "textformat.abc", tint: .secondary)
+                    Text(word)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Button {
+                        set { $0.keywords.removeAll { $0 == word } }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.body)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(word)")
+                }
+                .padding(.vertical, 2)
+
+                Divider()
+            }
+
+            HStack(spacing: 12) {
+                SymbolTile(symbol: "plus", tint: .secondary)
+                TextField("Add a word", text: $newKeyword)
+                    .font(.system(size: 15, weight: .semibold))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .onSubmit(addKeyword)
+                Button("Add", action: addKeyword)
+                    .buttonStyle(.borderless)
+                    .fontWeight(.semibold)
+                    .disabled(newKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+
+    private func appLimitsSection(_ child: ChildRecord) -> some View {
+        let apps = child.installedAppList
+        let limited = Set(draft.appLimits.map(\.id))
+        let available = apps.filter { !limited.contains($0.id) }
+        return CardGroup(
+            title: "App time limits",
+            footer: "Each chosen app is blocked on the child phone after its daily minutes run out."
+        ) {
+            if draft.appLimits.isEmpty {
+                Text("No app limits yet.")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.body)
+            } else {
+                ForEach(draft.appLimits) { limit in
+                    HStack(spacing: 12) {
+                        SymbolTile(symbol: "hourglass", tint: .secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(appName(limit.id, in: child))
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.ink)
+                                .lineLimit(1)
+                            Text("\(limit.minutes) min a day")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Theme.body)
+                        }
+                        Spacer(minLength: 8)
+                        Button {
+                            set { settings in
+                                guard let index = settings.appLimits.firstIndex(where: { $0.id == limit.id }) else { return }
+                                settings.appLimits[index].minutes = min(max(settings.appLimits[index].minutes - 15, 15), 720)
+                            }
+                        } label: {
+                            Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Fewer minutes")
+                        Button {
+                            set { settings in
+                                guard let index = settings.appLimits.firstIndex(where: { $0.id == limit.id }) else { return }
+                                settings.appLimits[index].minutes = min(max(settings.appLimits[index].minutes + 15, 15), 720)
+                            }
+                        } label: {
+                            Image(systemName: "plus.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("More minutes")
+                        Button {
+                            set { $0.appLimits.removeAll { $0.id == limit.id } }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove limit")
+                    }
+                    .padding(.vertical, 2)
+
+                    Divider()
+                }
+            }
+
+            if available.isEmpty {
+                Text(apps.isEmpty ? "The child phone has not shared its app list yet." : "All shared apps already have a limit.")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.body)
+            } else {
+                Menu {
+                    ForEach(available.prefix(100)) { app in
+                        Button(app.name) {
+                            set { $0.appLimits.append(ParentAppLimit(id: app.id, minutes: 60)) }
+                        }
+                    }
+                } label: {
+                    CardRow(
+                        symbol: "plus.circle.fill",
+                        title: "Add an app limit",
+                        value: "\(available.count) apps",
+                        showsChevron: false
+                    )
+                }
+                .tint(.primary)
+            }
+        }
+    }
+
+    private func scheduleSection(_ child: ChildRecord) -> some View {
+        let apps = child.installedAppList
+        let chosen = Set(draft.scheduleApps)
+        return CardGroup(
+            title: "App schedule",
+            footer: "During this window the chosen apps are blocked on the child phone. Other apps keep working."
+        ) {
+            CardToggle(
+                symbol: "calendar.badge.clock",
+                title: "Block chosen apps on a schedule",
+                isOn: Binding(
+                    get: { draft.scheduleOn },
+                    set: { value in set { $0.scheduleOn = value } }
+                )
+            )
+
+            if draft.scheduleOn {
+                Divider()
+
+                DatePicker("Starts", selection: minuteBinding(\.scheduleStart), displayedComponents: .hourAndMinute)
+                    .font(.system(size: 15, weight: .semibold))
+
+                Divider()
+
+                DatePicker("Ends", selection: minuteBinding(\.scheduleEnd), displayedComponents: .hourAndMinute)
+                    .font(.system(size: 15, weight: .semibold))
+
+                Divider()
+
+                if apps.isEmpty {
+                    Text("The child phone has not shared its app list yet.")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.body)
+                } else {
+                    Menu {
+                        ForEach(apps.prefix(100)) { app in
+                            Button {
+                                set { settings in
+                                    if settings.scheduleApps.contains(app.id) {
+                                        settings.scheduleApps.removeAll { $0 == app.id }
+                                    } else {
+                                        settings.scheduleApps.append(app.id)
+                                    }
+                                }
+                            } label: {
+                                Label(app.name, systemImage: chosen.contains(app.id) ? "checkmark.circle.fill" : "circle")
+                            }
+                        }
+                    } label: {
+                        CardRow(
+                            symbol: "app.badge.checkmark",
+                            title: "Apps in the schedule",
+                            value: chosen.isEmpty ? "None" : "\(chosen.count) chosen",
+                            showsChevron: false
+                        )
+                    }
+                    .tint(.primary)
+                }
+            }
+        }
+    }
+
+    private func appName(_ id: String, in child: ChildRecord) -> String {
+        child.installedAppList.first { $0.id == id }?.name ?? id
+    }
+
+    private func addKeyword() {
+        let word = newKeyword.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard word.count >= 3, word.count <= 30,
+              word.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") })
+        else {
+            model.message = "Enter a word of 3 to 30 letters or numbers."
+            return
+        }
+        guard !draft.keywords.contains(word) else {
+            model.message = "That word is already on the list."
+            return
+        }
+        guard draft.keywords.count < 50 else {
+            model.message = "You can add up to 50 words."
+            return
+        }
+        newKeyword = ""
+        set { $0.keywords.append(word) }
     }
 
     private var quietHoursSection: some View {
@@ -585,7 +847,7 @@ struct ChildDetailView: View {
         ) {
             CardToggle(
                 symbol: "lock.fill",
-                title: "Block apps",
+                title: "Block chosen apps",
                 subtitle: count == 0
                     ? "Choose an app below first"
                     : "On for \(count) app\(count == 1 ? "" : "s")",

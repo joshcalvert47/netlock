@@ -51,7 +51,8 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
 ### Child
 - `GET /sync` -> `{ linked, name, parentName, linkedAt, settings, settingsVersion, requests, serverTime }`.
   `requests` = newest 20, each `{ id, domain, note, state: "open"|"allowed"|"denied", at, decidedAt, until }`.
-- `POST /status` body as before -> `{ ok }`.
+- `POST /status` body as before, plus optional `deviceName` and `deviceModel` -> `{ ok }`.
+  The server stores the reported device name and model with the child.
 - `POST /apps` body `{ apps: [{ id, name }] }` -> `{ ok, count }`.
 - `POST /push` body `{ platform, token }` -> `{ ok }`; `DELETE /push` removes it.
 - `POST /request` body `{ domain, note? }` -> `{ request }`. 409 when the same
@@ -69,7 +70,10 @@ unlink), `parent` (settings changed by a parent).
 
 ## Push
 The Worker sends push when secrets are set. Apps only register tokens; without
-server secrets the apps still work and fall back to polling.
+server secrets the apps still work and fall back to polling. For APNs, when the
+configured environment rejects a device token as bad, the Worker tries the
+other APNs environment once before it drops the token, so debug and release
+builds both get pushes.
 - Parent payload: title, body, data `{ kind, childId, eventId }`, category `NETLOCK_REQUEST` on iOS.
   Android channel id: `child_alerts`.
 - Child payload: data `{ kind: "settings"|"request"|"unlink", childId }`.

@@ -26,6 +26,8 @@ final class ProtectionModel {
         static let parentOnlySettings = "parentOnlySettings"
         static let parentBlockedApps = "parentBlockedAppBundleIDs"
         static let dismissedParentBlockedApps = "dismissedParentBlockedAppBundleIDs"
+        static let parentAppLimits = "parentAppLimits"
+        static let parentScheduleApps = "parentScheduleApps"
     }
 
     private let shields = ShieldController()
@@ -73,6 +75,12 @@ final class ProtectionModel {
     /// Parent-chosen apps that were unlocked on this phone with the parent PIN.
     /// They stay off until the parent changes the blocked app list.
     var dismissedParentBlockedApps: [String] = []
+    /// Per-app limits chosen by a parent, as app ids and minutes.
+    var parentAppLimits: [AppLimit] = []
+    /// Apps in the parent's schedule window, as app ids.
+    var parentScheduleApps: [String] = []
+    /// True when the filter VPN is wanted or running.
+    var filterVpnOn: Bool { defaults.bool(forKey: Key.filterVPN) || dnsEnabled }
     var blockedDomains: [String]
     /// Sites a parent allowed, each with an optional end time. An allowed site
     /// wins over the blocklist and the keyword list.
@@ -200,6 +208,11 @@ final class ProtectionModel {
         parentOnlySettings = defaults.bool(forKey: Key.parentOnlySettings)
         parentBlockedApps = defaults.stringArray(forKey: Key.parentBlockedApps) ?? []
         dismissedParentBlockedApps = defaults.stringArray(forKey: Key.dismissedParentBlockedApps) ?? []
+        if let data = defaults.data(forKey: Key.parentAppLimits),
+           let saved = try? JSONDecoder().decode([AppLimit].self, from: data) {
+            parentAppLimits = saved
+        }
+        parentScheduleApps = defaults.stringArray(forKey: Key.parentScheduleApps) ?? []
         screenTimePasscodeConfirmed = defaults.bool(forKey: Key.screenTimePasscode)
         tamperLog = (try? JSONDecoder().decode(
             [TamperEvent].self,
@@ -1490,6 +1503,59 @@ final class ProtectionModel {
             setSkinFilter(settings.skinMask)
             changed = true
         }
+        // Filter VPN is the layer that filters every app on this phone.
+        if settings.filterVpn != filterVpnOn {
+            await setFilterVPN(settings.filterVpn)
+            changed = true
+        }
+        // Extra blocked keywords. Safe search is an Android-only switch; iOS
+        // enforces safe search inside its own filter.
+        let keywords = settings.keywords.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty && !NetlockShared.defaultKeywords.contains($0) }
+        if keywords != userKeywords {
+            NetlockShared.userKeywords = keywords
+            userKeywords = NetlockShared.userKeywords
+            keywordsChanged()
+            changed = true
+        }
+        // Screen Time app limits chosen by the parent.
+        let limits = settings.appLimits.filter { !$0.id.isEmpty && $0.minutes > 0 }
+        if limits != parentAppLimits, isAuthorized {
+            parentAppLimits = limits
+            if let data = try? JSONEncoder().encode(limits) {
+                defaults.set(data, forKey: Key.parentAppLimits)
+            }
+            await AppDetector.refreshTokenCache()
+            var rules: [LimitRule] = []
+            for limit in limits {
+                let selection = parentSelection(ids: [limit.id])
+                guard !selection.applicationTokens.isEmpty || !selection.categoryTokens.isEmpty else { continue }
+                rules.append(LimitRule(id: UUID(), minutes: limit.minutes, selection: selection))
+            }
+            limitRules = rules
+            saveLimits()
+            changed = true
+        }
+        // App schedule window chosen by the parent.
+        let scheduleStart = min(max(settings.scheduleStart, 0), 1439)
+        let scheduleEnd = min(max(settings.scheduleEnd, 0), 1439)
+        let scheduleApps = settings.scheduleApps.filter { !$0.isEmpty }
+        if settings.scheduleOn != limitScheduleOn
+            || scheduleStart != limitScheduleStart
+            || scheduleEnd != limitScheduleEnd
+            || scheduleApps != parentScheduleApps {
+            limitScheduleOn = settings.scheduleOn
+            limitScheduleStart = scheduleStart
+            limitScheduleEnd = scheduleEnd
+            if scheduleApps != parentScheduleApps {
+                parentScheduleApps = scheduleApps
+                defaults.set(scheduleApps, forKey: Key.parentScheduleApps)
+                await AppDetector.refreshTokenCache()
+                limitScheduleSelection = parentSelection(ids: scheduleApps)
+            }
+            saveLimits()
+            changed = true
+        }
         let sites = Self.normaliseDomains(settings.sites)
         if sites != blockedDomains {
             blockedDomains = sites
@@ -1597,6 +1663,17 @@ final class ProtectionModel {
             NetlockShared.log("parent", "Settings changed by a parent.")
             sharedEvents = NetlockShared.events()
         }
+    }
+
+    /// A Screen Time selection made from a list of app bundle ids.
+    private func parentSelection(ids: [String]) -> FamilyActivitySelection {
+        var selection = FamilyActivitySelection()
+        for id in ids {
+            if let token = AppDetector.token(forBundleID: id) {
+                selection.applicationTokens.insert(token)
+            }
+        }
+        return selection
     }
 
     /// Called when the parent phone unlinks. The settings lock came from that

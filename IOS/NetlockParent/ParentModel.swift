@@ -286,6 +286,11 @@ final class ParentModel {
             }
             handleChildEvents(response.children)
             children = response.children
+            // Keep this phone registered for remote push, so alerts arrive
+            // while the app is closed as well as when it is open.
+            if !pushRegistered {
+                await registerPush()
+            }
             if let expiresAt = response.expiresAt {
                 tokenExpiresAt = Date(timeIntervalSince1970: expiresAt / 1000)
                 defaults.set(expiresAt, forKey: Key.tokenExpiresAt)

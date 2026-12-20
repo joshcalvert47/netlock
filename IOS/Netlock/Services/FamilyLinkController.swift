@@ -42,14 +42,29 @@ struct AllowedSite: Codable, Equatable, Identifiable {
     }
 }
 
+/// One app with a daily time limit, chosen by the parent.
+struct AppLimit: Codable, Equatable, Hashable, Identifiable {
+    let id: String
+    var minutes: Int
+}
+
 /// The settings a parent phone can change. The same shape as the Worker's
 /// `child:{id}:settings` record.
 struct FamilySettings: Codable, Equatable {
     var adultFilter: Bool
     var skinMask: Bool
+    var filterVpn: Bool
+    var safeSearch: Bool
     var sites: [String]
     var allow: [AllowedSite]
+    var keywords: [String]
     var blockedApps: [String]
+    var appsLocked: Bool
+    var appLimits: [AppLimit]
+    var scheduleOn: Bool
+    var scheduleStart: Int
+    var scheduleEnd: Int
+    var scheduleApps: [String]
     var quietOn: Bool
     var quietStart: Int
     var quietEnd: Int
@@ -66,9 +81,18 @@ struct FamilySettings: Codable, Equatable {
     init(
         adultFilter: Bool,
         skinMask: Bool,
+        filterVpn: Bool,
+        safeSearch: Bool,
         sites: [String],
         allow: [AllowedSite],
+        keywords: [String],
         blockedApps: [String],
+        appsLocked: Bool,
+        appLimits: [AppLimit],
+        scheduleOn: Bool,
+        scheduleStart: Int,
+        scheduleEnd: Int,
+        scheduleApps: [String],
         quietOn: Bool,
         quietStart: Int,
         quietEnd: Int,
@@ -84,9 +108,18 @@ struct FamilySettings: Codable, Equatable {
     ) {
         self.adultFilter = adultFilter
         self.skinMask = skinMask
+        self.filterVpn = filterVpn
+        self.safeSearch = safeSearch
         self.sites = sites
         self.allow = allow
+        self.keywords = keywords
         self.blockedApps = blockedApps
+        self.appsLocked = appsLocked
+        self.appLimits = appLimits
+        self.scheduleOn = scheduleOn
+        self.scheduleStart = scheduleStart
+        self.scheduleEnd = scheduleEnd
+        self.scheduleApps = scheduleApps
         self.quietOn = quietOn
         self.quietStart = quietStart
         self.quietEnd = quietEnd
@@ -107,9 +140,18 @@ struct FamilySettings: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         adultFilter = try c.decodeIfPresent(Bool.self, forKey: .adultFilter) ?? true
         skinMask = try c.decodeIfPresent(Bool.self, forKey: .skinMask) ?? true
+        filterVpn = try c.decodeIfPresent(Bool.self, forKey: .filterVpn) ?? true
+        safeSearch = try c.decodeIfPresent(Bool.self, forKey: .safeSearch) ?? true
         sites = try c.decodeIfPresent([String].self, forKey: .sites) ?? []
         allow = try c.decodeIfPresent([AllowedSite].self, forKey: .allow) ?? []
+        keywords = try c.decodeIfPresent([String].self, forKey: .keywords) ?? []
         blockedApps = try c.decodeIfPresent([String].self, forKey: .blockedApps) ?? []
+        appsLocked = try c.decodeIfPresent(Bool.self, forKey: .appsLocked) ?? false
+        appLimits = try c.decodeIfPresent([AppLimit].self, forKey: .appLimits) ?? []
+        scheduleOn = try c.decodeIfPresent(Bool.self, forKey: .scheduleOn) ?? false
+        scheduleStart = try c.decodeIfPresent(Int.self, forKey: .scheduleStart) ?? 21 * 60
+        scheduleEnd = try c.decodeIfPresent(Int.self, forKey: .scheduleEnd) ?? 7 * 60
+        scheduleApps = try c.decodeIfPresent([String].self, forKey: .scheduleApps) ?? []
         quietOn = try c.decodeIfPresent(Bool.self, forKey: .quietOn) ?? false
         quietStart = try c.decodeIfPresent(Int.self, forKey: .quietStart) ?? 21 * 60
         quietEnd = try c.decodeIfPresent(Int.self, forKey: .quietEnd) ?? 7 * 60
@@ -184,6 +226,8 @@ private struct FamilyStatusPayload: Codable {
     let blocked: Int
     let canary: String
     let appVersion: String
+    let deviceName: String
+    let deviceModel: String
 }
 
 private struct FamilyErrorBody: Codable {
@@ -398,15 +442,24 @@ final class FamilyLinkController {
         lastError = nil
         defer { isPairing = false }
 
-        let deviceName = UIDevice.current.name
+        let deviceName = Self.deviceName
         // Send the settings this phone has now, so the parent sees the real
         // state on the first link instead of blank defaults.
         let current = FamilySettings(
             adultFilter: model.adultFilterOn,
             skinMask: model.skinFilterOn,
+            filterVpn: model.filterVpnOn,
+            safeSearch: true,
             sites: model.blockedDomains,
             allow: model.allowedSites,
+            keywords: model.userKeywords,
             blockedApps: model.parentBlockedApps,
+            appsLocked: model.appsShielded,
+            appLimits: model.parentAppLimits,
+            scheduleOn: model.limitScheduleOn,
+            scheduleStart: model.limitScheduleStart,
+            scheduleEnd: model.limitScheduleEnd,
+            scheduleApps: model.parentScheduleApps,
             quietOn: model.bedtimeOn,
             quietStart: model.bedtimeStart,
             quietEnd: model.bedtimeEnd,
@@ -422,8 +475,9 @@ final class FamilyLinkController {
         )
         var body: [String: Any] = [
             "name": deviceName.isEmpty ? "My iPhone" : deviceName,
+            "deviceName": deviceName,
             "platform": "ios",
-            "model": UIDevice.current.model,
+            "model": Self.deviceModel,
         ]
         if let encoded = try? JSONEncoder().encode(current),
            let object = try? JSONSerialization.jsonObject(with: encoded) as? [String: Any] {
@@ -607,6 +661,13 @@ final class FamilyLinkController {
             let summary = changeSummary(settings, model: model)
             let needsApply = parentChanged
                 || (settings.adultFilter != model.adultFilterOn && model.isAuthorized)
+                || settings.filterVpn != model.filterVpnOn
+                || settings.keywords != model.userKeywords
+                || settings.appLimits != model.parentAppLimits
+                || settings.scheduleOn != model.limitScheduleOn
+                || settings.scheduleStart != model.limitScheduleStart
+                || settings.scheduleEnd != model.limitScheduleEnd
+                || settings.scheduleApps != model.parentScheduleApps
                 || (Set(settings.blockedApps) != Set(model.parentBlockedApps)
                     && Set(settings.blockedApps) != Set(model.dismissedParentBlockedApps))
                 || settings.skinMask != model.skinFilterOn
@@ -680,6 +741,22 @@ final class FamilyLinkController {
         }
     }
 
+    /// The name of this phone, for the parent app.
+    static var deviceName: String {
+        let name = UIDevice.current.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "iPhone" : name
+    }
+
+    /// The hardware model of this phone, like "iPhone16,2".
+    static var deviceModel: String {
+        var info = utsname()
+        uname(&info)
+        let machine = withUnsafePointer(to: &info.machine) {
+            $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
+        }
+        return machine.isEmpty ? UIDevice.current.model : machine
+    }
+
     private static func normaliseDomain(_ raw: String) -> String? {
         var name = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         for prefix in ["https://", "http://"] where name.hasPrefix(prefix) {
@@ -706,6 +783,21 @@ final class FamilyLinkController {
         }
         if settings.skinMask != model.skinFilterOn {
             parts.append(settings.skinMask ? "Skin filter on" : "Skin filter off")
+        }
+        if settings.filterVpn != model.filterVpnOn {
+            parts.append(settings.filterVpn ? "Filter VPN on" : "Filter VPN off")
+        }
+        if settings.keywords != model.userKeywords {
+            parts.append("Blocked keywords changed")
+        }
+        if settings.appLimits != model.parentAppLimits {
+            parts.append("App limits changed")
+        }
+        if settings.scheduleOn != model.limitScheduleOn
+            || settings.scheduleStart != model.limitScheduleStart
+            || settings.scheduleEnd != model.limitScheduleEnd
+            || settings.scheduleApps != model.parentScheduleApps {
+            parts.append(settings.scheduleOn ? "App schedule set" : "App schedule off")
         }
         if Self.normaliseSites(settings.sites) != model.blockedDomains {
             parts.append("Blocked sites changed")
@@ -811,7 +903,9 @@ final class FamilyLinkController {
             queries: model.weekly.last?.queries ?? 0,
             blocked: NetlockShared.blockedToday,
             canary: canary,
-            appVersion: version
+            appVersion: version,
+            deviceName: Self.deviceName,
+            deviceModel: Self.deviceModel
         )
         do {
             let body = try JSONEncoder().encode(payload)

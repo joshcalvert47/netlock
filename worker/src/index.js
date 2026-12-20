@@ -26,6 +26,7 @@ const START_WINDOW_SECONDS = 3600;
 const MAX_SITES = 50;
 const MAX_ALLOW = 50;
 const MAX_BLOCKED_APPS = 100;
+const MAX_KEYWORDS = 50;
 const MAX_INSTALLED_APPS = 300;
 const MAX_NAME = 60;
 const MAX_EVENTS = 20;
@@ -132,9 +133,18 @@ function defaultSettings() {
   return {
     adultFilter: true,
     skinMask: true,
+    filterVpn: true,
+    safeSearch: true,
     sites: [],
     allow: [],
+    keywords: [],
     blockedApps: [],
+    appsLocked: false,
+    appLimits: [],
+    scheduleOn: false,
+    scheduleStart: 21 * 60,
+    scheduleEnd: 7 * 60,
+    scheduleApps: [],
     quietOn: false,
     quietStart: 21 * 60,
     quietEnd: 7 * 60,
@@ -172,6 +182,37 @@ function sanitiseSettings(body, previous) {
           .filter((id) => id && id.length <= 128 && /^[A-Za-z0-9._-]+$/.test(id))
       )].slice(0, MAX_BLOCKED_APPS)
     : (Array.isArray(base.blockedApps) ? base.blockedApps : []);
+  const keywords = Array.isArray(body.keywords)
+    ? [...new Set(
+        body.keywords
+          .map((word) => String(word ?? "").trim().toLowerCase())
+          .filter((word) => word.length >= 3 && word.length <= 30 && /^[a-z0-9-]+$/.test(word))
+      )].slice(0, MAX_KEYWORDS)
+    : (Array.isArray(base.keywords) ? base.keywords : []);
+  const appIds = (raw) => Array.isArray(raw)
+    ? [...new Set(
+        raw
+          .map((id) => String(id ?? "").trim())
+          .filter((id) => id && id.length <= 128 && /^[A-Za-z0-9._-]+$/.test(id))
+      )].slice(0, MAX_BLOCKED_APPS)
+    : null;
+  const appLimits = Array.isArray(body.appLimits)
+    ? (() => {
+        const seen = new Set();
+        const out = [];
+        for (const entry of body.appLimits) {
+          const id = String(entry && entry.id != null ? entry.id : "").trim();
+          if (!id || seen.has(id) || id.length > 128 || !/^[A-Za-z0-9._-]+$/.test(id)) continue;
+          const minutes = Number(entry && entry.minutes);
+          if (!Number.isFinite(minutes) || minutes <= 0) continue;
+          seen.add(id);
+          out.push({ id, minutes: Math.min(Math.max(Math.round(minutes), 15), 12 * 60) });
+          if (out.length >= MAX_BLOCKED_APPS) break;
+        }
+        return out;
+      })()
+    : (Array.isArray(base.appLimits) ? base.appLimits : []);
+  const scheduleApps = appIds(body.scheduleApps) ?? appIds(base.scheduleApps) ?? [];
   const minute = (value, fallback) => {
     if (value === undefined || value === null) return fallback;
     const n = Number(value);
@@ -188,9 +229,18 @@ function sanitiseSettings(body, previous) {
   return {
     adultFilter: bool(body.adultFilter, base.adultFilter),
     skinMask: bool(body.skinMask, base.skinMask),
+    filterVpn: bool(body.filterVpn, base.filterVpn ?? true),
+    safeSearch: bool(body.safeSearch, base.safeSearch ?? true),
     sites,
     allow,
+    keywords,
     blockedApps,
+    appsLocked: bool(body.appsLocked, base.appsLocked ?? false),
+    appLimits,
+    scheduleOn: bool(body.scheduleOn, base.scheduleOn ?? false),
+    scheduleStart: minute(body.scheduleStart, base.scheduleStart ?? 21 * 60),
+    scheduleEnd: minute(body.scheduleEnd, base.scheduleEnd ?? 7 * 60),
+    scheduleApps,
     quietOn: bool(body.quietOn, base.quietOn),
     quietStart: minute(body.quietStart, base.quietStart),
     quietEnd: minute(body.quietEnd, base.quietEnd),
@@ -255,6 +305,8 @@ function sanitiseStatus(body) {
     blocked: int(body.blocked),
     canary,
     appVersion: String(body.appVersion ?? "").slice(0, 20),
+    deviceName: cleanName(body.deviceName, "").slice(0, 60),
+    deviceModel: cleanName(body.deviceModel, "").slice(0, 60),
     lastSeen: Date.now(),
   };
 }
@@ -339,6 +391,7 @@ function summariseChild(childId, meta, settings, status, events, apps, requests)
   return {
     childId,
     name: meta.name,
+    deviceName: meta.deviceName || "",
     platform: meta.platform || "unknown",
     model: meta.model || "",
     linkedAt: meta.linkedAt || 0,
@@ -510,11 +563,13 @@ async function apnsToken(env) {
   return token;
 }
 
-async function sendApns(env, token, topic, message) {
+async function sendApns(env, token, topic, message, forceSandbox) {
   const jwt = await apnsToken(env);
   // Debug builds use the sandbox. Accept the common names for it.
   const apnsEnv = String(env.APNS_ENV || "").trim().toLowerCase();
-  const sandbox = apnsEnv === "sandbox" || apnsEnv === "development" || apnsEnv === "dev";
+  const sandbox = forceSandbox !== undefined
+    ? forceSandbox
+    : apnsEnv === "sandbox" || apnsEnv === "development" || apnsEnv === "dev";
   const host = sandbox ? "api.sandbox.push.apple.com" : "api.push.apple.com";
   const payload = {
     aps: {
@@ -534,7 +589,21 @@ async function sendApns(env, token, topic, message) {
     },
     body: JSON.stringify(payload),
   });
-  return { ok: response.ok, status: response.status, gone: response.status === 410 || response.status === 400 };
+  let reason = "";
+  if (!response.ok) {
+    try {
+      const body = await response.json();
+      reason = String(body && body.reason ? body.reason : "");
+    } catch {
+      reason = "";
+    }
+  }
+  return {
+    ok: response.ok,
+    status: response.status,
+    reason,
+    gone: response.status === 410 || response.status === 400,
+  };
 }
 
 async function googleAccessToken(env) {
@@ -611,8 +680,18 @@ async function pushDevice(env, platform, token, message) {
     if (platform === "ios") {
       if (!env.APNS_KEY_P8 || !env.APNS_KEY_ID || !env.APNS_TEAM_ID) return { sent: false };
       const topic = message.parent ? (env.APNS_TOPIC_PARENT || "com.joshc.Netlock.Parent") : (env.APNS_TOPIC_CHILD || "com.joshc.Netlock");
-      const result = await sendApns(env, token, topic, message);
-      if (!result.ok) console.warn(`APNs push failed: ${result.status}`);
+      const apnsEnv = String(env.APNS_ENV || "").trim().toLowerCase();
+      const configuredSandbox = apnsEnv === "sandbox" || apnsEnv === "development" || apnsEnv === "dev";
+      let result = await sendApns(env, token, topic, message, configuredSandbox);
+      // A debug build has a sandbox token and a release build has a production
+      // token. If APNs says the token is bad, try the other environment once
+      // instead of throwing the push token away.
+      if (!result.ok && result.status === 400 && /BadDeviceToken|DeviceToken/i.test(result.reason)) {
+        const other = await sendApns(env, token, topic, message, !configuredSandbox);
+        if (other.ok) result = other;
+        else if (other.status === 410 || other.status === 400) result = other;
+      }
+      if (!result.ok) console.warn(`APNs push failed: ${result.status} ${result.reason || ""}`.trim());
       return { sent: result.ok, gone: result.gone && !result.ok };
     }
     if (platform === "android") {
@@ -687,6 +766,7 @@ export default {
       const meta = {
         secretHash,
         name: cleanName(body.name, "Child phone"),
+        deviceName: cleanName(body.deviceName || body.name, "Child phone"),
         platform: ["ios", "android"].includes(body.platform) ? body.platform : "unknown",
         model: cleanName(body.model, ""),
         familyId: null,
@@ -1163,7 +1243,23 @@ export default {
         return ok({ ok: true, throttled: true });
       }
       const body = await readJson(request);
-      await env.NETLOCK.put(keyStatus(childId), JSON.stringify(sanitiseStatus(body)));
+      const status = sanitiseStatus(body);
+      await env.NETLOCK.put(keyStatus(childId), JSON.stringify(status));
+      // Keep the device name and model the child phone reports, so a parent
+      // phone always sees which phone it is looking at.
+      const meta = await env.NETLOCK.get(keyMeta(childId), "json");
+      if (meta) {
+        let changed = false;
+        if (status.deviceModel && meta.model !== status.deviceModel) {
+          meta.model = status.deviceModel;
+          changed = true;
+        }
+        if (status.deviceName && meta.deviceName !== status.deviceName) {
+          meta.deviceName = status.deviceName;
+          changed = true;
+        }
+        if (changed) await env.NETLOCK.put(keyMeta(childId), JSON.stringify(meta));
+      }
       return ok({ ok: true });
     }
 
