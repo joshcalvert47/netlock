@@ -192,12 +192,9 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             it.copy(
                 pendingChildId = childId?.takeIf { value -> value.isNotBlank() } ?: it.pendingChildId,
-                // A site request opens the allow or deny screen at once.
-                pendingRequestId = if (kind == "request") {
-                    eventId?.takeIf { value -> value.isNotBlank() } ?: it.pendingRequestId
-                } else {
-                    it.pendingRequestId
-                }
+                // The app checks the loaded data: an open site request opens
+                // the allow or deny screen, anything else opens the child page.
+                pendingRequestId = eventId?.takeIf { value -> value.isNotBlank() } ?: it.pendingRequestId
             )
         }
         refresh(silent = true)

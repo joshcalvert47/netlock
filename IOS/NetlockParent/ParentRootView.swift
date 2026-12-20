@@ -111,10 +111,32 @@ struct ParentRootView: View {
         if let requestId = ParentRoute.pendingRequestId {
             ParentRoute.pendingRequestId = nil
             childrenPath = NavigationPath()
-            reviewTarget = RequestTarget(childId: childId, requestId: requestId)
+            routeTap(childId: childId, eventId: requestId)
             return
         }
         childrenPath = NavigationPath([childId])
+    }
+
+    /// Waits for the child list if it is still loading, then opens the request
+    /// screen when the event is an open site request. Other events open the
+    /// child page as before.
+    private func routeTap(childId: String, eventId: String) {
+        Task { @MainActor in
+            if model.child(childId) == nil {
+                await model.refresh(silent: true)
+            }
+            var tries = 0
+            while model.child(childId) == nil && tries < 10 {
+                try? await Task.sleep(for: .milliseconds(200))
+                tries += 1
+            }
+            let isOpenRequest = model.child(childId)?.requestList.contains { $0.id == eventId && $0.isOpen } ?? false
+            if isOpenRequest {
+                reviewTarget = RequestTarget(childId: childId, requestId: eventId)
+            } else {
+                childrenPath = NavigationPath([childId])
+            }
+        }
     }
 
     private func page<Content: View>(

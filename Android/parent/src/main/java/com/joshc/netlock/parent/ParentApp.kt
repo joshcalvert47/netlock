@@ -105,11 +105,16 @@ fun ParentApp(model: ParentModel) {
                 var openChildId by remember { mutableStateOf<String?>(null) }
                 var showAdd by remember { mutableStateOf(false) }
 
-                // Tapping a push notification opens that child, or the request screen.
-                LaunchedEffect(state.pendingChildId, state.pendingRequestId) {
-                    val target = state.pendingChildId
-                    if (target != null && state.pendingRequestId == null) {
+                // Tapping a push notification opens the request screen for an open
+                // site request, or the child page for any other event.
+                LaunchedEffect(state.pendingChildId, state.pendingRequestId, state.children) {
+                    val target = state.pendingChildId ?: return@LaunchedEffect
+                    val child = state.children.firstOrNull { it.childId == target } ?: return@LaunchedEffect
+                    val requestId = state.pendingRequestId
+                    val isOpenRequest = requestId != null && child.requests.any { it.id == requestId && it.isOpen }
+                    if (!isOpenRequest) {
                         openChildId = target
+                        model.clearPendingRequest()
                         model.clearPendingChild()
                     }
                 }
@@ -176,7 +181,10 @@ fun ParentApp(model: ParentModel) {
 
                 val reviewChildId = state.pendingChildId
                 val reviewRequestId = state.pendingRequestId
-                if (reviewChildId != null && reviewRequestId != null) {
+                val reviewIsOpen = reviewChildId != null && reviewRequestId != null &&
+                    state.children.firstOrNull { it.childId == reviewChildId }
+                        ?.requests?.any { it.id == reviewRequestId && it.isOpen } == true
+                if (reviewChildId != null && reviewRequestId != null && reviewIsOpen) {
                     RequestReviewScreen(
                         model = model,
                         state = state,

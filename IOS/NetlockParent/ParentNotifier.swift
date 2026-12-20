@@ -119,11 +119,12 @@ private final class ParentNotificationDelegate: NSObject, UNUserNotificationCent
     ) async {
         let info = response.notification.request.content.userInfo
         guard let childId = info["childId"] as? String else { return }
-        let kind = info["kind"] as? String
         let eventId = info["eventId"] as? String
         await MainActor.run {
             ParentRoute.pendingChildId = childId
-            if kind == "request", let eventId, !eventId.isEmpty {
+            // The app checks the loaded data: an open site request opens the
+            // allow or deny screen, anything else opens the child page.
+            if let eventId, !eventId.isEmpty {
                 ParentRoute.pendingRequestId = eventId
             }
             NotificationCenter.default.post(name: .parentOpenChild, object: nil)
