@@ -1599,6 +1599,14 @@ final class ProtectionModel {
         }
     }
 
+    /// Called when the parent phone unlinks. The settings lock came from that
+    /// phone, so the phone must not stay locked behind a parent that is gone.
+    func releaseParentOnlyLock() {
+        guard parentOnlySettings else { return }
+        parentOnlySettings = false
+        defaults.set(false, forKey: Key.parentOnlySettings)
+    }
+
     // MARK: - Helpers
 
     private func perform(_ work: () async throws -> Void) async {

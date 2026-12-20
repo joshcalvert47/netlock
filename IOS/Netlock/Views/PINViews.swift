@@ -45,12 +45,20 @@ struct PINPromptView: View {
         FamilyLinkController.shared.linked && !unlocked && !requested
     }
 
+    /// No parent phone is linked after an unlink, so do not tell the child to
+    /// ask one. Only the PIN can unlock the change then.
+    private var caption: String {
+        if requested { return "Request sent to your parent." }
+        if FamilyLinkController.shared.linked { return "Only a parent can change protection." }
+        return "Enter the parent PIN to change protection."
+    }
+
     var body: some View {
         PINEntryScreen(
             label: "Parent PIN",
             icon: "lock.shield.fill",
             prompt: title,
-            caption: requested ? "Request sent to your parent." : "Only a parent can change protection.",
+            caption: caption,
             digits: digits,
             error: error,
             success: unlocked ? "Unlocked" : nil,

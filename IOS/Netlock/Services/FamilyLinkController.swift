@@ -847,6 +847,7 @@ final class FamilyLinkController {
     private func clearCredentials() {
         pollTask?.cancel()
         pollTask = nil
+        attachedModel?.releaseParentOnlyLock()
         childId = nil
         secret = nil
         linked = false

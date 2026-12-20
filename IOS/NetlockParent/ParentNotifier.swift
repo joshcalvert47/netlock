@@ -7,6 +7,8 @@ import UserNotifications
 enum ParentRoute {
     static var pendingChildId: String?
     static var pendingAcceptEventId: String?
+    /// A site request the parent tapped. The child page opens the allow or deny prompt for it.
+    static var pendingRequestId: String?
 }
 
 /// Where a notification tap or its Open button should take the parent.
@@ -117,8 +119,13 @@ private final class ParentNotificationDelegate: NSObject, UNUserNotificationCent
     ) async {
         let info = response.notification.request.content.userInfo
         guard let childId = info["childId"] as? String else { return }
+        let kind = info["kind"] as? String
+        let eventId = info["eventId"] as? String
         await MainActor.run {
             ParentRoute.pendingChildId = childId
+            if kind == "request", let eventId, !eventId.isEmpty {
+                ParentRoute.pendingRequestId = eventId
+            }
             NotificationCenter.default.post(name: .parentOpenChild, object: nil)
         }
     }

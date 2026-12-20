@@ -31,6 +31,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         val inviteCode: String? = null,
         val inviteExpiresAt: Long = 0L,
         val pendingChildId: String? = null,
+        val pendingRequestId: String? = null,
         val pushOn: Boolean = false
     ) {
         val alerts: List<AlertItem>
@@ -188,14 +189,22 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
 
     /** Called when the parent taps a push notification. */
     fun onNotificationTap(childId: String?, eventId: String?) {
-        if (!childId.isNullOrBlank()) {
-            _state.update { it.copy(pendingChildId = childId) }
+        _state.update {
+            it.copy(
+                pendingChildId = childId?.takeIf { value -> value.isNotBlank() } ?: it.pendingChildId,
+                // A request event id opens the allow or deny prompt on the child page.
+                pendingRequestId = eventId?.takeIf { value -> value.isNotBlank() } ?: it.pendingRequestId
+            )
         }
         refresh(silent = true)
     }
 
     fun clearPendingChild() {
         _state.update { it.copy(pendingChildId = null) }
+    }
+
+    fun clearPendingRequest() {
+        _state.update { it.copy(pendingRequestId = null) }
     }
 
     private fun seedIfNeeded(child: ChildRecord) {
@@ -271,11 +280,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
             try {
                 val result = ParentAPI.claimCode(code, current.parentName, current.token)
                 prefs.edit().putString("token", result.token).apply()
-                val merged = when {
-                    result.children != null -> result.children
-                    result.child != null -> (current.children + result.child).distinctBy { it.childId }
-                    else -> current.children
-                }
+                val merged = ((result.children ?: current.children) + listOfNotNull(result.child)).distinctBy { it.childId }
                 merged.forEach(::seedIfNeeded)
                 claiming = false
                 _state.update {

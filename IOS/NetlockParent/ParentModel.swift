@@ -178,7 +178,8 @@ final class ParentModel {
             saveToken(response.token, expiresAt: response.expiresAt)
             if let list = response.children {
                 children = list
-            } else if let child = response.child {
+            }
+            if let child = response.child, !children.contains(where: { $0.childId == child.childId }) {
                 children.append(child)
             }
             for child in children {

@@ -88,7 +88,7 @@ Settings, Variables and Secrets):
 | `APNS_TEAM_ID` | Apple team ID |
 | `APNS_TOPIC_PARENT` | Parent bundle id (default `com.joshc.Netlock.Parent`) |
 | `APNS_TOPIC_CHILD` | Child bundle id (default `com.joshc.Netlock`) |
-| `APNS_ENV` | `sandbox` for debug builds, unset or `production` for release |
+| `APNS_ENV` | `sandbox` for debug builds, unset or `production` for release. `development` and `dev` also mean sandbox. |
 | `FCM_SERVICE_ACCOUNT` | The whole Firebase service account JSON as one string (project with the Android apps) |
 | `CORS_ORIGIN` | Optional. Only set it if a web page must call the API |
 
@@ -215,7 +215,7 @@ Parent routes need `Authorization: Bearer <token>`. Child routes need
 ## Data stored
 
 - `parent:{sha256(token)}` - family id and expiry.
-- `family:{familyId}` - parent name and creation time.
+- `family:{familyId}` - parent name, creation time and a `childIds` index. The index makes a new child show at once, because the KV key list can lag behind a write.
 - `family:{familyId}:child:{childId}` - membership marker.
 - `family:{familyId}:parent:{deviceId}` - parent phone marker.
 - `family:{familyId}:push:{deviceId}` - parent push token.

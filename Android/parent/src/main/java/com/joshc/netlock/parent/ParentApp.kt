@@ -986,6 +986,55 @@ private fun ChildDetailScreen(
         }
     }
 
+    // Opened from a site request notification: show allow or deny at once.
+    val promptRequest = state.pendingRequestId?.let { id ->
+        child.requests.firstOrNull { it.id == id && it.isOpen }
+    }
+    if (promptRequest != null) {
+        AlertDialog(
+            onDismissRequest = { model.clearPendingRequest() },
+            title = { Text("Allow ${promptRequest.domain}?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        promptRequest.note.ifBlank { "Your child asked to open this site." },
+                        fontSize = 14.sp,
+                        color = palette.body
+                    )
+                    AnswerChip("Allow 30 minutes", Modifier.fillMaxWidth()) {
+                        model.answerRequest(child.childId, promptRequest.id, true, 30L)
+                        model.clearPendingRequest()
+                    }
+                    AnswerChip("Allow 1 hour", Modifier.fillMaxWidth()) {
+                        model.answerRequest(child.childId, promptRequest.id, true, 60L)
+                        model.clearPendingRequest()
+                    }
+                    AnswerChip("Allow 1 day", Modifier.fillMaxWidth()) {
+                        model.answerRequest(child.childId, promptRequest.id, true, 24L * 60L)
+                        model.clearPendingRequest()
+                    }
+                    AnswerChip("Allow 1 week", Modifier.fillMaxWidth()) {
+                        model.answerRequest(child.childId, promptRequest.id, true, 7L * 24L * 60L)
+                        model.clearPendingRequest()
+                    }
+                    AnswerChip("Allow always", Modifier.fillMaxWidth()) {
+                        model.answerRequest(child.childId, promptRequest.id, true, null)
+                        model.clearPendingRequest()
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    model.answerRequest(child.childId, promptRequest.id, false, null)
+                    model.clearPendingRequest()
+                }) { Text("Deny", color = palette.red) }
+            },
+            dismissButton = {
+                TextButton(onClick = { model.clearPendingRequest() }) { Text("Cancel") }
+            }
+        )
+    }
+
     if (showUnlink) {
         AlertDialog(
             onDismissRequest = { showUnlink = false },

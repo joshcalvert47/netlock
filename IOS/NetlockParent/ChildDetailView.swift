@@ -45,6 +45,7 @@ struct ChildDetailView: View {
     @State private var nameDraft = ""
     @State private var showUnlink = false
     @State private var answeringId: String?
+    @State private var promptRequest: ChildRequest?
 
     private var child: ChildRecord? { model.child(childId) }
 
@@ -80,6 +81,13 @@ struct ChildDetailView: View {
             }
             await model.refresh()
             model.markViewed(childId: childId)
+            presentPendingRequest()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .parentOpenChild)) { _ in
+            Task {
+                await model.refresh(silent: true)
+                presentPendingRequest()
+            }
         }
         .onChange(of: child?.eventList) { _, _ in
             model.markViewed(childId: childId)
@@ -129,6 +137,28 @@ struct ChildDetailView: View {
             }
         }
         .refreshable { await model.refresh() }
+        .confirmationDialog(
+            promptRequest.map { "Allow \($0.domain)?" } ?? "Site request",
+            isPresented: Binding(
+                get: { promptRequest != nil },
+                set: { if !$0 { promptRequest = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let request = promptRequest {
+                Button("Allow for 30 minutes") { answerPrompt(request, allow: true, minutes: 30) }
+                Button("Allow for 1 hour") { answerPrompt(request, allow: true, minutes: 60) }
+                Button("Allow for 1 day") { answerPrompt(request, allow: true, minutes: 24 * 60) }
+                Button("Allow for 1 week") { answerPrompt(request, allow: true, minutes: 7 * 24 * 60) }
+                Button("Allow always") { answerPrompt(request, allow: true, minutes: nil) }
+                Button("Deny", role: .destructive) { answerPrompt(request, allow: false, minutes: nil) }
+                Button("Cancel", role: .cancel) { promptRequest = nil }
+            }
+        } message: {
+            if let request = promptRequest {
+                Text(request.note.map { "Your child says: \($0)" } ?? "Your child asked to open this site.")
+            }
+        }
         .confirmationDialog(
             "Unlink \(child.name)?",
             isPresented: $showUnlink,
@@ -313,6 +343,20 @@ struct ChildDetailView: View {
                 }
             }
         }
+    }
+
+    /// Opens the allow or deny prompt when this page was opened from a site
+    /// request notification.
+    private func presentPendingRequest() {
+        guard let id = ParentRoute.pendingRequestId else { return }
+        guard let request = child?.requestList.first(where: { $0.id == id && $0.isOpen }) else { return }
+        ParentRoute.pendingRequestId = nil
+        promptRequest = request
+    }
+
+    private func answerPrompt(_ request: ChildRequest, allow: Bool, minutes: Double?) {
+        promptRequest = nil
+        answer(request, allow: allow, minutes: minutes)
     }
 
     private func answer(_ request: ChildRequest, allow: Bool, minutes: Double?) {

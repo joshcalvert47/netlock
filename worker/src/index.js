@@ -364,36 +364,41 @@ async function loadChild(env, familyId, childId) {
   return summariseChild(childId, meta, settings, status, events, apps, requests);
 }
 
-async function listChildren(env, familyId) {
-  const ids = [];
-  let cursor;
-  do {
-    const page = await env.NETLOCK.list({
-      prefix: `family:${familyId}:child:`,
-      cursor,
-      limit: 1000,
-    });
-    for (const key of page.keys || []) {
-      const childId = key.name.slice(`family:${familyId}:child:`.length);
-      if (childId) ids.push(childId);
-    }
-    cursor = page.list_complete ? undefined : page.cursor;
-  } while (cursor);
+/// Child ids linked to a family. KV list() can lag behind a new write, so the
+/// family record also keeps an index. The union hides the lag for new links
+/// and still finds children linked before the index existed.
+async function familyChildIds(env, familyId) {
+  const [family, listed] = await Promise.all([
+    env.NETLOCK.get(keyFamily(familyId), "json"),
+    listKeys(env, `family:${familyId}:child:`),
+  ]);
+  const ids = new Set(listed.map((key) => key.slice(`family:${familyId}:child:`.length)));
+  for (const id of Array.isArray(family?.childIds) ? family.childIds : []) ids.add(id);
+  ids.delete("");
+  return [...ids];
+}
 
-  const records = await Promise.all(
-    ids.map(async (childId) => {
-      const [meta, settings, status, events, apps, requests] = await Promise.all([
-        env.NETLOCK.get(keyMeta(childId), "json"),
-        env.NETLOCK.get(keySettings(childId), "json"),
-        env.NETLOCK.get(keyStatus(childId), "json"),
-        env.NETLOCK.get(keyEvents(childId), "json"),
-        env.NETLOCK.get(keyApps(childId), "json"),
-        env.NETLOCK.get(keyRequests(childId), "json"),
-      ]);
-      if (!meta) return null;
-      return summariseChild(childId, meta, settings, status, events, apps, requests);
-    })
-  );
+async function addFamilyChild(env, familyId, childId) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const family = (await env.NETLOCK.get(keyFamily(familyId), "json")) || { name: "Parent phone", createdAt: Date.now() };
+    const ids = Array.isArray(family.childIds) ? family.childIds : [];
+    if (ids.includes(childId)) return;
+    await env.NETLOCK.put(keyFamily(familyId), JSON.stringify({ ...family, childIds: [...ids, childId] }));
+    const check = await env.NETLOCK.get(keyFamily(familyId), "json");
+    if (Array.isArray(check?.childIds) && check.childIds.includes(childId)) return;
+  }
+}
+
+async function removeFamilyChild(env, familyId, childId) {
+  const family = await env.NETLOCK.get(keyFamily(familyId), "json");
+  if (!family || !Array.isArray(family.childIds) || !family.childIds.includes(childId)) return;
+  await env.NETLOCK.put(keyFamily(familyId), JSON.stringify({ ...family, childIds: family.childIds.filter((id) => id !== childId) }));
+}
+
+async function listChildren(env, familyId) {
+  const ids = await familyChildIds(env, familyId);
+  // loadChild checks the member key, so a stale index entry is never shown.
+  const records = await Promise.all(ids.map((childId) => loadChild(env, familyId, childId)));
   return records.filter(Boolean).sort((a, b) => (a.linkedAt || 0) - (b.linkedAt || 0));
 }
 
@@ -507,7 +512,10 @@ async function apnsToken(env) {
 
 async function sendApns(env, token, topic, message) {
   const jwt = await apnsToken(env);
-  const host = env.APNS_ENV === "sandbox" ? "api.sandbox.push.apple.com" : "api.push.apple.com";
+  // Debug builds use the sandbox. Accept the common names for it.
+  const apnsEnv = String(env.APNS_ENV || "").trim().toLowerCase();
+  const sandbox = apnsEnv === "sandbox" || apnsEnv === "development" || apnsEnv === "dev";
+  const host = sandbox ? "api.sandbox.push.apple.com" : "api.push.apple.com";
   const payload = {
     aps: {
       alert: { title: message.title, body: message.body },
@@ -604,15 +612,21 @@ async function pushDevice(env, platform, token, message) {
       if (!env.APNS_KEY_P8 || !env.APNS_KEY_ID || !env.APNS_TEAM_ID) return { sent: false };
       const topic = message.parent ? (env.APNS_TOPIC_PARENT || "com.joshc.Netlock.Parent") : (env.APNS_TOPIC_CHILD || "com.joshc.Netlock");
       const result = await sendApns(env, token, topic, message);
+      if (!result.ok) console.warn(`APNs push failed: ${result.status}`);
       return { sent: result.ok, gone: result.gone && !result.ok };
     }
     if (platform === "android") {
-      if (!env.FCM_SERVICE_ACCOUNT) return { sent: false };
+      if (!env.FCM_SERVICE_ACCOUNT) {
+        console.warn("FCM push skipped: FCM_SERVICE_ACCOUNT is not set");
+        return { sent: false };
+      }
       const result = await sendFcm(env, token, message);
+      if (!result.ok) console.warn(`FCM push failed: ${result.status}`);
       return { sent: result.ok, gone: result.gone && !result.ok };
     }
-  } catch {
+  } catch (error) {
     // A push failure never fails the request that caused it.
+    console.warn(`Push failed: ${error && error.message ? error.message : "unknown error"}`);
   }
   return { sent: false };
 }
@@ -794,11 +808,13 @@ export default {
         keyMember(familyId, childId),
         JSON.stringify({ childId, name: meta.name, linkedAt: Date.now() })
       );
+      await addFamilyChild(env, familyId, childId);
 
       // A child that was linked to another family before must leave that
       // family, or the old parent phone could still read and change it.
       if (meta.familyId && meta.familyId !== familyId) {
         await env.NETLOCK.delete(keyMember(meta.familyId, childId));
+        await removeFamilyChild(env, meta.familyId, childId);
       }
       meta.familyId = familyId;
       meta.linkedAt = meta.linkedAt || Date.now();
@@ -818,7 +834,9 @@ export default {
         loadChild(env, familyId, childId),
         listChildren(env, familyId),
       ]);
-      return ok({ token, expiresAt, familyId, childId, child, children });
+      // KV list can still be stale here, so the new child is always in the list.
+      const merged = child && !children.some((item) => item.childId === childId) ? [...children, child] : children;
+      return ok({ token, expiresAt, familyId, childId, child, children: merged });
     }
 
     // Parent: list every linked child.
@@ -957,10 +975,9 @@ export default {
     if (path === "/family/delete" && method === "POST") {
       const session = await parentSession(env, request);
       if (!session) return fail("This parent link has expired. Pair a child again.", 401);
-      const childKeys = await listKeys(env, `family:${session.familyId}:child:`);
-      for (const key of childKeys) {
-        const childId = key.slice(`family:${session.familyId}:child:`.length);
-        await Promise.all([deleteChild(env, childId), env.NETLOCK.delete(key)]);
+      const childIds = await familyChildIds(env, session.familyId);
+      for (const childId of childIds) {
+        await Promise.all([deleteChild(env, childId), env.NETLOCK.delete(keyMember(session.familyId, childId))]);
       }
       const memberKeys = await listKeys(env, `family:${session.familyId}:parent:`);
       const pushKeys = await listKeys(env, `family:${session.familyId}:push:`);
@@ -1096,6 +1113,7 @@ export default {
 
       if (action === "unlink" && method === "POST") {
         await env.NETLOCK.delete(keyMember(session.familyId, childId));
+        await removeFamilyChild(env, session.familyId, childId);
         await deleteChild(env, childId);
         await notifyChild(env, ctx, childId, {
           title: "Unlinked from parent",

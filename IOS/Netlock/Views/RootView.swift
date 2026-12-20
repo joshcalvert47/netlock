@@ -75,10 +75,14 @@ struct RootView: View {
                     }
                 }
             }
-            Button("Ask parent") { askParent() }
+            if model.family.linked {
+                Button("Ask parent") { askParent() }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Only your parent phone can change settings.")
+            Text(model.family.linked
+                 ? "Only your parent phone can change settings."
+                 : "Enter the parent PIN to change settings.")
         }
         .alert(
             "Netlock",
@@ -123,7 +127,7 @@ struct RootView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
-                if model.parentOnlySettings && tab != .protection && !settingsUnlockedByPin {
+                if model.parentOnlySettings && model.family.linked && tab != .protection && !settingsUnlockedByPin {
                     ParentOnlyOverlay { showLockChoice = true }
                 }
             }

@@ -6,6 +6,8 @@
 	<array>
 		<string>com.joshc.Netlock.refresh</string>
 	</array>
+	<key>FamilyServerURL</key>
+	<string></string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>googlechrome</string>
@@ -41,8 +43,6 @@
 		<string>speedify</string>
 		<string>psiphon</string>
 	</array>
-	<key>FamilyServerURL</key>
-	<string></string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
