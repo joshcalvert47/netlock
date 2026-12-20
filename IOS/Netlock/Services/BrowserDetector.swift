@@ -145,6 +145,14 @@ enum AppDetector {
     static func installedForParent() async -> [InstalledAppInfo] {
         var apps: [InstalledAppInfo] = []
         var seen: Set<String> = [NetlockShared.appBundleID]
+        // Safari is always on iPhone and has no URL scheme to probe. Include it
+        // even when iOS does not give the full installed-app list, so the
+        // parent always has at least Safari to limit.
+        let safariID = "com.apple.mobilesafari"
+        if !seen.contains(safariID) {
+            seen.insert(safariID)
+            apps.append(InstalledAppInfo(id: safariID, name: "Safari"))
+        }
         for application in await installedApplications() {
             guard let bundleID = application.bundleIdentifier,
                   !seen.contains(bundleID)
@@ -155,12 +163,10 @@ enum AppDetector {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             apps.append(InstalledAppInfo(id: bundleID, name: rawName.isEmpty ? bundleID : rawName))
         }
-        if apps.isEmpty {
-            for app in probedInstalled() where !seen.contains(app.bundleID) {
-                seen.insert(app.bundleID)
-                if let token = app.token { tokenCache[app.bundleID] = token }
-                apps.append(InstalledAppInfo(id: app.bundleID, name: app.name))
-            }
+        for app in probedInstalled() where !seen.contains(app.bundleID) {
+            seen.insert(app.bundleID)
+            if let token = app.token { tokenCache[app.bundleID] = token }
+            apps.append(InstalledAppInfo(id: app.bundleID, name: app.name))
         }
         return apps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
