@@ -38,7 +38,8 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         val inviteExpiresAt: Long = 0L,
         val pendingChildId: String? = null,
         val pendingRequestId: String? = null,
-        val pushOn: Boolean = false
+        val pushOn: Boolean = false,
+        val isOffline: Boolean = false
     ) {
         val alerts: List<AlertItem>
             get() = children
@@ -66,12 +67,17 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
     private val savingChildren = mutableSetOf<String>()
     private var claiming = false
 
+    private val cachedChildren: List<ChildRecord> = ParentAPI.parseCachedChildren(prefs.getString("cachedChildren", null))
+
     private val _state = MutableStateFlow(
         State(
             token = prefs.getString("token", null),
             parentName = prefs.getString("parentName", null)
                 ?: Build.MODEL.ifBlank { "Parent phone" },
-            pushOn = prefs.getBoolean("pushRegistered", false)
+            children = cachedChildren,
+            viewed = loadViewed(cachedChildren),
+            pushOn = prefs.getBoolean("pushRegistered", false),
+            isOffline = cachedChildren.isNotEmpty()
         )
     )
     val state: StateFlow<State> = _state
@@ -108,12 +114,14 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
             try {
                 val page = ParentAPI.children(token)
                 handleChildEvents(page.children)
+                prefs.edit().putString("cachedChildren", ParentAPI.encodeChildren(page.children)).apply()
                 _state.update {
                     it.copy(
                         children = page.children,
                         viewed = loadViewed(page.children),
                         isLoading = false,
-                        error = null
+                        error = null,
+                        isOffline = false
                     )
                 }
                 if (page.renewSoon) renewToken(token)
@@ -130,6 +138,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             isLoading = false,
+                            isOffline = apiError?.status != 401,
                             error = if (show) error.message ?: "Could not load children." else it.error
                         )
                     }
@@ -213,6 +222,11 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
     /** Opens the allow or deny screen for one site request. */
     fun reviewRequest(childId: String, requestId: String) {
         _state.update { it.copy(pendingChildId = childId, pendingRequestId = requestId) }
+    }
+
+    /** Opens the accept or decline dialog for one change request event. */
+    fun openChangeRequest(childId: String, eventId: String) {
+        _state.update { it.copy(pendingChildId = childId, pendingRequestId = eventId) }
     }
 
     fun clearPendingChild() {
@@ -302,6 +316,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                 prefs.edit().putString("token", result.token).apply()
                 val merged = ((result.children ?: current.children) + listOfNotNull(result.child)).distinctBy { it.childId }
                 merged.forEach(::seedIfNeeded)
+                prefs.edit().putString("cachedChildren", ParentAPI.encodeChildren(merged)).apply()
                 claiming = false
                 _state.update {
                     it.copy(
@@ -309,7 +324,8 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                         children = merged,
                         viewed = loadViewed(merged),
                         isSaving = savingChildren.isNotEmpty(),
-                        message = "Child phone linked"
+                        message = "Child phone linked",
+                        isOffline = false
                     )
                 }
                 registerPushNow(result.token)
@@ -352,6 +368,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                 prefs.edit().putString("token", result.token).apply()
                 val list = result.children.orEmpty()
                 list.forEach(::seedIfNeeded)
+                prefs.edit().putString("cachedChildren", ParentAPI.encodeChildren(list)).apply()
                 claiming = false
                 _state.update {
                     it.copy(
@@ -359,7 +376,8 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                         children = list,
                         viewed = loadViewed(list),
                         isSaving = savingChildren.isNotEmpty(),
-                        message = "Joined the family"
+                        message = "Joined the family",
+                        isOffline = false
                     )
                 }
                 registerPushNow(result.token)
@@ -484,6 +502,129 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Accepts or declines a change request event the child phone sent. Accept
+     * also applies the requested setting change when the event names one.
+     */
+    fun answerEventRequest(childId: String, eventId: String, allow: Boolean) {
+        val token = _state.value.token ?: return
+        viewModelScope.launch {
+            val child = _state.value.children.firstOrNull { it.childId == childId }
+            val event = child?.events?.firstOrNull { it.id == eventId }
+            if (child == null || event == null) {
+                _state.update { it.copy(error = "That request is not on this phone any more.") }
+                return@launch
+            }
+            try {
+                if (allow) {
+                    val updated = applyKnownChange(child.settings, event)
+                    if (updated != null) {
+                        try {
+                            val saved = ParentAPI.updateSettings(token, childId, updated, quiet = true)
+                            replace(childId) { it.copy(settings = saved) }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            val apiError = error as? ParentApiError
+                            if (apiError?.status == 409) {
+                                refresh(silent = true)
+                                _state.update {
+                                    it.copy(error = "These settings changed on another parent phone. The latest settings are now shown.")
+                                }
+                                return@launch
+                            }
+                            if (apiError?.status == 401) {
+                                disconnect()
+                                return@launch
+                            }
+                            _state.update { it.copy(error = error.message ?: "Could not apply the settings.") }
+                            return@launch
+                        }
+                    }
+                }
+                val answered = try {
+                    ParentAPI.answerEventRequest(token, childId, eventId, allow)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    val apiError = error as? ParentApiError
+                    if (apiError?.status == 409) {
+                        refresh(silent = true)
+                        _state.update { it.copy(error = "This request was already answered.") }
+                        return@launch
+                    }
+                    throw error
+                }
+                replace(childId) { current ->
+                    current.copy(events = current.events.map { if (it.id == eventId) answered else it })
+                }
+                refresh(silent = true)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if ((error as? ParentApiError)?.status == 401) {
+                    disconnect()
+                    return@launch
+                }
+                _state.update { it.copy(error = error.message ?: "Could not answer the request.") }
+                refresh(silent = true)
+            }
+        }
+    }
+
+    /** Applies a structured change, or the text of an older request event. */
+    private fun applyKnownChange(settings: ChildSettings, event: ChildEvent): ChildSettings? {
+        val change = event.change
+        if (change != null) {
+            val key = change.key.trim().lowercase()
+            val value = change.value.trim().lowercase()
+            val flag: Boolean? = when (value) {
+                "true", "1", "on", "yes" -> true
+                "false", "0", "off", "no" -> false
+                else -> null
+            }
+            val number = value.toIntOrNull()
+            val updated: ChildSettings? = when (key) {
+                "adultfilter" -> flag?.let { settings.copy(adultFilter = it) }
+                "skinmask" -> flag?.let { settings.copy(skinMask = it) }
+                "filtervpn" -> flag?.let { settings.copy(filterVpn = it) }
+                "safesearch" -> flag?.let { settings.copy(safeSearch = it) }
+                "allowothervpn" -> flag?.let { settings.copy(allowOtherVPN = it) }
+                "paused" -> flag?.let { settings.copy(paused = it) }
+                "scheduleon" -> flag?.let { settings.copy(scheduleOn = it) }
+                "schedulestart" -> number?.let { settings.copy(scheduleStart = it) }
+                "scheduleend" -> number?.let { settings.copy(scheduleEnd = it) }
+                "quieton" -> flag?.let { settings.copy(quietOn = it) }
+                "quietstart" -> number?.let { settings.copy(quietStart = it) }
+                "quietend" -> number?.let { settings.copy(quietEnd = it) }
+                "dailylimit" -> number?.let { settings.copy(dailyLimit = it) }
+                "keepessentials" -> flag?.let { settings.copy(keepEssentials = it) }
+                "denyremoval" -> flag?.let { settings.copy(denyRemoval = it) }
+                "denyinstalls" -> flag?.let { settings.copy(denyInstalls = it) }
+                "parentonly" -> flag?.let { settings.copy(parentOnly = it) }
+                "appslocked" -> flag?.let { settings.copy(appsLocked = it) }
+                else -> null
+            }
+            if (updated != null) return if (updated != settings) updated else null
+            if (key.isNotEmpty()) return null
+        }
+        val text = event.detail.lowercase()
+        val updated = when {
+            text.contains("turn off adult content") -> settings.copy(adultFilter = false)
+            text.contains("turn off the skin filter") -> settings.copy(skinMask = false)
+            text.contains("turn off the filter vpn") -> settings.copy(filterVpn = false)
+            text.contains("allow other vpns") -> settings.copy(allowOtherVPN = !settings.allowOtherVPN)
+            text.contains("pause restrictions") -> settings.copy(paused = true)
+            text.contains("turn off the schedule") -> settings.copy(scheduleOn = false)
+            text.contains("turn off the daily limit") -> settings.copy(dailyLimit = 0)
+            text.contains("turn off quiet hours") || text.contains("turn off bedtime") -> settings.copy(quietOn = false)
+            text.contains("allow new app installs") -> settings.copy(denyInstalls = false)
+            text.contains("allow netlock to be deleted") -> settings.copy(denyRemoval = false)
+            else -> null
+        }
+        return if (updated != null && updated != settings) updated else null
+    }
+
     fun unlink(childId: String) {
         val token = _state.value.token ?: return
         viewModelScope.launch {
@@ -561,6 +702,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         }
         prefs.edit()
             .remove("token")
+            .remove("cachedChildren")
             .putBoolean("pushRegistered", false)
             .putString("registeredPush", null)
             .apply()
@@ -576,6 +718,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
     private fun clearLocal(message: String) {
         prefs.edit()
             .remove("token")
+            .remove("cachedChildren")
             .putBoolean("pushRegistered", false)
             .putString("registeredPush", null)
             .apply()

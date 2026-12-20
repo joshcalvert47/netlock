@@ -29,7 +29,7 @@ struct ParentRootView: View {
     @State private var opened: Set<ParentTab> = [.children]
     @State private var showAdd = false
     @State private var childrenPath = NavigationPath()
-    @State private var reviewTarget: RequestTarget?
+    @State private var reviewTarget: ParentReviewTarget?
 
     private var hasUnseenAlerts: Bool {
         model.children.contains { model.hasUnseenEvents($0) }
@@ -39,7 +39,7 @@ struct ParentRootView: View {
         VStack(spacing: 0) {
             ZStack {
                 if opened.contains(.alerts) {
-                    page(.alerts) { ParentAlertsPage() }
+                    page(.alerts) { ParentAlertsPage(reviewTarget: $reviewTarget) }
                 }
                 if opened.contains(.children) {
                     page(.children) { ParentChildrenPage(showAdd: $showAdd, path: $childrenPath) }
@@ -60,7 +60,12 @@ struct ParentRootView: View {
             AddChildView()
         }
         .fullScreenCover(item: $reviewTarget) { target in
-            RequestReviewView(childId: target.childId, requestId: target.requestId)
+            switch target {
+            case .site(let childId, let requestId):
+                RequestReviewView(childId: childId, requestId: requestId)
+            case .change(let childId, let eventId):
+                ChangeRequestReviewView(childId: childId, eventId: eventId)
+            }
         }
         .task {
             await model.refresh()
@@ -71,12 +76,15 @@ struct ParentRootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                ParentNotifier.requestAuthorization()
+                consumeRoute()
                 Task { await model.refresh(silent: !model.children.isEmpty) }
             } else if phase == .background {
                 ParentBackgroundRefresh.schedule()
             }
         }
         .task { consumeRoute() }
+        .onAppear { consumeRoute() }
         .onReceive(NotificationCenter.default.publisher(for: .parentOpenChild)) { _ in
             consumeRoute()
         }
@@ -126,13 +134,17 @@ struct ParentRootView: View {
                 await model.refresh(silent: true)
             }
             var tries = 0
-            while model.child(childId) == nil && tries < 10 {
+            while model.child(childId) == nil && tries < 25 {
                 try? await Task.sleep(for: .milliseconds(200))
                 tries += 1
             }
-            let isOpenRequest = model.child(childId)?.requestList.contains { $0.id == eventId && $0.isOpen } ?? false
+            let child = model.child(childId)
+            let isOpenRequest = child?.requestList.contains { $0.id == eventId && $0.isOpen } ?? false
+            let isChangeRequest = child?.eventList.contains { $0.id == eventId && $0.kind == "request" } ?? false
             if isOpenRequest {
-                reviewTarget = RequestTarget(childId: childId, requestId: eventId)
+                reviewTarget = .site(childId: childId, requestId: eventId)
+            } else if isChangeRequest {
+                reviewTarget = .change(childId: childId, eventId: eventId)
             } else {
                 childrenPath = NavigationPath([childId])
             }
@@ -245,6 +257,10 @@ struct ParentChildrenPage: View {
                 if hasUnseenAlerts {
                     StatusBadge(text: "New alerts", tint: Theme.red)
                 }
+            }
+
+            if model.isOffline {
+                StatusBadge(text: "Offline — showing last data", tint: Theme.orange)
             }
 
             HStack(spacing: 14) {
@@ -403,11 +419,54 @@ private struct ChildRow: View {
 
 // MARK: - Alerts
 
+private enum AlertFilter: String, CaseIterable, Identifiable {
+    case all
+    case requests
+    case tamper
+    case other
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .all: return "All"
+        case .requests: return "Requests"
+        case .tamper: return "Tamper"
+        case .other: return "Other"
+        }
+    }
+}
+
 struct ParentAlertsPage: View {
     @Environment(ParentModel.self) private var model
-    @State private var reviewTarget: RequestTarget?
+    @Binding var reviewTarget: ParentReviewTarget?
+
+    @State private var filter: AlertFilter = .all
+    @State private var query = ""
 
     private var alerts: [ChildAlert] { model.alerts }
+
+    private var filteredAlerts: [ChildAlert] {
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return alerts.filter { item in
+            let matchesFilter: Bool
+            switch filter {
+            case .all:
+                matchesFilter = true
+            case .requests:
+                matchesFilter = item.event.kind == "request"
+            case .tamper:
+                matchesFilter = item.event.kind == "tamper"
+            case .other:
+                matchesFilter = item.event.kind != "request" && item.event.kind != "tamper"
+            }
+            guard matchesFilter else { return false }
+            guard !search.isEmpty else { return true }
+            return item.child.name.localizedCaseInsensitiveContains(search)
+                || item.event.detail.localizedCaseInsensitiveContains(search)
+                || item.event.title.localizedCaseInsensitiveContains(search)
+        }
+    }
 
     private var subtitle: String {
         let count = alerts.count
@@ -425,50 +484,98 @@ struct ParentAlertsPage: View {
                 isRefreshing: model.isRefreshing,
                 onRefresh: { Task { await model.refresh() } }
             ) {
-                if alerts.isEmpty {
+                Card {
+                    Picker("Show", selection: $filter) {
+                        ForEach(AlertFilter.allCases) { item in
+                            Text(item.label).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Theme.body)
+                        TextField("Search child or alert", text: $query)
+                            .font(.system(size: 15, weight: .semibold))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(Theme.track.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                    Button {
+                        model.markAllViewed()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle")
+                            Text("Mark all read")
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    .buttonStyle(GlassButtonStyle(prominent: false))
+                }
+
+                if filteredAlerts.isEmpty {
                     Card {
                         NoticeCard(
                             symbol: "checkmark.shield.fill",
                             tint: Theme.accent,
-                            title: "No child activity yet",
-                            message: "This phone notifies you when a child phone changes a setting, enters a wrong PIN, or loses protection."
+                            title: alerts.isEmpty ? "No child activity yet" : "No alerts match",
+                            message: alerts.isEmpty
+                                ? "This phone notifies you when a child phone changes a setting, enters a wrong PIN, or loses protection."
+                                : "Try another filter or search word."
                         )
                     }
                 } else {
                     CardGroup(
                         title: "Child activity",
-                        footer: "Newest first. A notification is sent when a new event arrives."
+                        footer: "Newest first. A notification is sent when a new event arrives. Tap a row to open it."
                     ) {
-                        let items = Array(alerts.prefix(40))
+                        let items = Array(filteredAlerts.prefix(40))
                         ForEach(items) { item in
                             let siteRequest = item.child.requestList.first { $0.id == item.event.id }
                             if item.event.kind == "request", siteRequest != nil {
                                 Button {
                                     model.acceptRequest(item.event.id)
-                                    reviewTarget = RequestTarget(childId: item.child.childId, requestId: item.event.id)
+                                    reviewTarget = .site(childId: item.child.childId, requestId: item.event.id)
                                 } label: {
                                     AlertRow(
                                         child: item.child,
                                         event: item.event,
-                                        accepted: model.isAccepted(item.event.id)
+                                        accepted: model.isAccepted(item.event.id),
+                                        siteRequest: true
                                     )
                                 }
                                 .buttonStyle(PressableStyle())
                                 .tint(.primary)
-                            } else if item.event.kind == "unlink" {
+                            } else if item.event.kind == "request" {
+                                Button {
+                                    reviewTarget = .change(childId: item.child.childId, eventId: item.event.id)
+                                } label: {
+                                    AlertRow(
+                                        child: item.child,
+                                        event: item.event,
+                                        accepted: false,
+                                        siteRequest: false
+                                    )
+                                }
+                                .buttonStyle(PressableStyle())
+                                .tint(.primary)
+                            } else {
                                 NavigationLink {
                                     ChildDetailView(childId: item.child.childId)
                                 } label: {
                                     AlertRow(
                                         child: item.child,
                                         event: item.event,
-                                        accepted: false
+                                        accepted: false,
+                                        siteRequest: false
                                     )
                                 }
                                 .buttonStyle(PressableStyle())
                                 .tint(.primary)
-                            } else {
-                                AlertRow(child: item.child, event: item.event, accepted: false)
                             }
 
                             if item.id != items.last?.id {
@@ -479,10 +586,6 @@ struct ParentAlertsPage: View {
                 }
             }
             .refreshable { await model.refresh() }
-            .onAppear { model.markAllViewed() }
-            .fullScreenCover(item: $reviewTarget) { target in
-                RequestReviewView(childId: target.childId, requestId: target.requestId)
-            }
         }
     }
 }
@@ -491,6 +594,7 @@ private struct AlertRow: View {
     let child: ChildRecord
     let event: ChildEvent
     var accepted: Bool = false
+    var siteRequest: Bool = false
 
     private var tint: Color {
         switch event.kind {
@@ -524,8 +628,16 @@ private struct AlertRow: View {
             Spacer(minLength: 8)
 
             if event.kind == "request" {
-                if accepted {
-                    StatusBadge(text: "Reviewed", tint: Theme.accent)
+                if siteRequest {
+                    if accepted {
+                        StatusBadge(text: "Reviewed", tint: Theme.accent)
+                    } else {
+                        StatusBadge(text: "Review", tint: Theme.orange)
+                    }
+                } else if event.decision == "allowed" {
+                    StatusBadge(text: "Accepted", tint: Theme.accent)
+                } else if event.decision == "denied" {
+                    StatusBadge(text: "Declined", tint: Theme.red)
                 } else {
                     StatusBadge(text: "Review", tint: Theme.orange)
                 }
@@ -534,7 +646,7 @@ private struct AlertRow: View {
             }
         }
         .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
+        .contentShape(Rectangle())
     }
 }
 

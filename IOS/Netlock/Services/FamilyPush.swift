@@ -47,8 +47,15 @@ final class FamilyPush: NSObject, UIApplicationDelegate, UNUserNotificationCente
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         let info = notification.request.content.userInfo
-        if info["kind"] != nil {
-            FamilyLinkController.shared.handlePush()
+        if let kind = info["kind"] as? String {
+            if kind == "request-answer" {
+                FamilyLinkController.shared.handleRequestAnswer(
+                    title: notification.request.content.title,
+                    body: notification.request.content.body
+                )
+            } else {
+                FamilyLinkController.shared.handlePush()
+            }
             return [.banner, .list, .sound]
         }
         return [.banner, .list, .sound]
@@ -59,8 +66,15 @@ final class FamilyPush: NSObject, UIApplicationDelegate, UNUserNotificationCente
         didReceive response: UNNotificationResponse
     ) async {
         let info = response.notification.request.content.userInfo
-        if info["kind"] != nil {
-            FamilyLinkController.shared.handlePush()
+        if let kind = info["kind"] as? String {
+            if kind == "request-answer" {
+                FamilyLinkController.shared.handleRequestAnswer(
+                    title: response.notification.request.content.title,
+                    body: response.notification.request.content.body
+                )
+            } else {
+                FamilyLinkController.shared.handlePush()
+            }
         }
     }
 }

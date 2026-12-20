@@ -148,7 +148,18 @@ data class ChildSettings(
 
 data class InstalledApp(val id: String, val name: String)
 
-data class ChildEvent(val id: String, val kind: String, val detail: String, val at: Long) {
+/** A setting change carried by a change request event. */
+data class ChildChange(val key: String, val value: String)
+
+data class ChildEvent(
+    val id: String,
+    val kind: String,
+    val detail: String,
+    val at: Long,
+    val decision: String? = null,
+    val decidedAt: Long? = null,
+    val change: ChildChange? = null
+) {
     fun title(): String = when (kind) {
         "pin" -> "Wrong PIN entered"
         "setting" -> "Setting changed on the child phone"
@@ -172,6 +183,14 @@ data class SiteRequest(
 ) {
     val isOpen: Boolean get() = state == "open"
     val wasAllowed: Boolean get() = state == "allowed"
+    val wasExpired: Boolean get() = state == "expired"
+    val stateLabel: String
+        get() = when {
+            isOpen -> "Waiting for an answer"
+            wasExpired -> "Expired"
+            wasAllowed -> "Allowed"
+            else -> "Denied"
+        }
 }
 
 data class ChildStatus(
@@ -261,9 +280,23 @@ object ParentAPI {
         )
     }
 
-    suspend fun updateSettings(token: String, childId: String, settings: ChildSettings): ChildSettings {
-        val data = send("POST", "/child/$childId/settings", token, settings.toJson())
+    suspend fun updateSettings(
+        token: String,
+        childId: String,
+        settings: ChildSettings,
+        quiet: Boolean = false
+    ): ChildSettings {
+        val body = settings.toJson()
+        if (quiet) body.put("quiet", true)
+        val data = send("POST", "/child/$childId/settings", token, body)
         return ChildSettings.fromJson(data.optJSONObject("settings") ?: JSONObject())
+    }
+
+    /** Accepts or declines a change request event the child phone sent. */
+    suspend fun answerEventRequest(token: String, childId: String, eventId: String, allow: Boolean): ChildEvent {
+        val body = JSONObject().put("eventId", eventId).put("allow", allow)
+        val data = send("POST", "/child/$childId/event-request", token, body)
+        return parseEvent(data.optJSONObject("event") ?: JSONObject())
     }
 
     suspend fun rename(token: String, childId: String, name: String): String {
@@ -343,6 +376,83 @@ object ParentAPI {
         }
     }
 
+    /** Parses the children saved on this phone for offline use. */
+    fun parseCachedChildren(text: String?): List<ChildRecord> {
+        if (text.isNullOrBlank()) return emptyList()
+        return try {
+            parseChildren(JSONArray(text))
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Encodes the children list as JSON for the offline cache. */
+    fun encodeChildren(children: List<ChildRecord>): String {
+        val array = JSONArray()
+        for (child in children) {
+            val status = JSONObject()
+                .put("running", child.status.running)
+                .put("paused", child.status.paused)
+                .put("revoked", child.status.revoked)
+                .put("pinSet", child.status.pinSet)
+                .put("queries", child.status.queries)
+                .put("blocked", child.status.blocked)
+                .put("canary", child.status.canary)
+                .put("appVersion", child.status.appVersion)
+                .put("lastSeen", child.status.lastSeen)
+            val events = JSONArray()
+            for (event in child.events) {
+                val item = JSONObject()
+                    .put("id", event.id)
+                    .put("kind", event.kind)
+                    .put("detail", event.detail)
+                    .put("at", event.at)
+                event.decision?.let { item.put("decision", it) }
+                event.decidedAt?.let { item.put("decidedAt", it) }
+                event.change?.let { change ->
+                    val value: Any = when (change.value) {
+                        "true" -> true
+                        "false" -> false
+                        else -> change.value.toLongOrNull() ?: change.value
+                    }
+                    item.put("change", JSONObject().put("key", change.key).put("value", value))
+                }
+                events.put(item)
+            }
+            val requests = JSONArray()
+            for (request in child.requests) {
+                val item = JSONObject()
+                    .put("id", request.id)
+                    .put("domain", request.domain)
+                    .put("note", request.note)
+                    .put("state", request.state)
+                    .put("at", request.at)
+                if (request.decidedAt != null) item.put("decidedAt", request.decidedAt) else item.put("decidedAt", JSONObject.NULL)
+                if (request.until != null) item.put("until", request.until) else item.put("until", JSONObject.NULL)
+                requests.put(item)
+            }
+            val apps = JSONArray()
+            for (app in child.installedApps) {
+                apps.put(JSONObject().put("id", app.id).put("name", app.name))
+            }
+            array.put(
+                JSONObject()
+                    .put("childId", child.childId)
+                    .put("name", child.name)
+                    .put("deviceName", child.deviceName)
+                    .put("platform", child.platform)
+                    .put("model", child.model)
+                    .put("linkedAt", child.linkedAt)
+                    .put("settings", child.settings.toJson())
+                    .put("status", status)
+                    .put("events", events)
+                    .put("requests", requests)
+                    .put("installedApps", apps)
+            )
+        }
+        return array.toString()
+    }
+
     private fun parseRequest(item: JSONObject): SiteRequest = SiteRequest(
         id = item.optString("id"),
         domain = item.optString("domain"),
@@ -353,21 +463,38 @@ object ParentAPI {
         until = if (item.has("until") && !item.isNull("until")) item.optLong("until").takeIf { it > 0 } else null
     )
 
+    private fun parseEvent(item: JSONObject): ChildEvent {
+        val at = item.optLong("at")
+        val changeJson = item.optJSONObject("change")
+        val change = if (changeJson != null) {
+            val key = changeJson.optString("key")
+            if (key.isBlank()) null else ChildChange(key, primitiveText(changeJson.opt("value")))
+        } else null
+        return ChildEvent(
+            id = item.optString("id").ifEmpty { "${item.optString("kind")}-$at-${item.optString("detail").hashCode()}" },
+            kind = item.optString("kind"),
+            detail = item.optString("detail"),
+            at = at,
+            decision = item.optString("decision").takeIf { it.isNotBlank() },
+            decidedAt = if (item.has("decidedAt") && !item.isNull("decidedAt")) item.optLong("decidedAt") else null,
+            change = change
+        )
+    }
+
+    private fun primitiveText(raw: Any?): String = when (raw) {
+        null, JSONObject.NULL -> ""
+        is String -> raw
+        is Boolean, is Number -> raw.toString()
+        else -> raw.toString()
+    }
+
     private fun parseChild(json: JSONObject): ChildRecord {
         val statusJson = json.optJSONObject("status") ?: JSONObject()
         val events = ArrayList<ChildEvent>()
         json.optJSONArray("events")?.let { array ->
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
-                val at = item.optLong("at")
-                events.add(
-                    ChildEvent(
-                        id = item.optString("id").ifEmpty { "${item.optString("kind")}-$at-${item.optString("detail").hashCode()}" },
-                        kind = item.optString("kind"),
-                        detail = item.optString("detail"),
-                        at = at
-                    )
-                )
+                events.add(parseEvent(item))
             }
         }
         val requests = ArrayList<SiteRequest>()

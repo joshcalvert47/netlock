@@ -352,6 +352,10 @@ final class FamilyLinkController {
     private(set) var lastError: String?
     /// Sites this phone asked a parent for, newest first.
     private(set) var requests: [ChildSiteRequest] = []
+
+    /// True while a sync was started by a push, so the sync does not raise a
+    /// second local notification for the same change.
+    private var suppressLocalSyncNote = false
     private(set) var isSyncing = false
     private(set) var isPairing = false
     private(set) var isRequesting = false
@@ -615,6 +619,9 @@ final class FamilyLinkController {
     func handlePush() {
         pushToken = defaults.string(forKey: Key.pushToken)
         guard linked, let model = attachedModel else { return }
+        // The push banner already told the user. Do not raise a second local
+        // notification for the same settings change.
+        suppressLocalSyncNote = true
         Task { [weak self] in
             await self?.tick(model: model, force: true)
         }
@@ -637,7 +644,10 @@ final class FamilyLinkController {
         }
         lastTickAt = .now
         isSyncing = true
-        defer { isSyncing = false }
+        defer {
+            isSyncing = false
+            suppressLocalSyncNote = false
+        }
 
         do {
             let data = try await send("GET", "/sync")
@@ -648,7 +658,15 @@ final class FamilyLinkController {
                 lastError = "A parent unlinked this phone."
                 return
             }
+            let previousStates = Dictionary(requests.map { ($0.id, $0.state) }, uniquingKeysWith: { first, _ in first })
             requests = response.requests ?? []
+            // Tell the child when a parent answers one of their site requests,
+            // even if the push was missed.
+            for request in requests where previousStates[request.id] == "open" && !request.isOpen {
+                lastSyncMessage = request.state == "allowed"
+                    ? "Your parent accepted \(request.domain)."
+                    : "Your parent declined \(request.domain)."
+            }
             parentName = response.parentName
             defaults.set(parentName, forKey: Key.parentName)
             lastSyncAt = .now
@@ -691,7 +709,9 @@ final class FamilyLinkController {
                         ? "The settings from \(parentName ?? "your parent") are now on this phone."
                         : "\(summary) from \(parentName ?? "your parent")."
                     lastSyncMessage = "Synced with parent"
-                    Notifier.post(title: "Synced with parent", body: body)
+                    if !suppressLocalSyncNote {
+                        Notifier.post(title: "Synced with parent", body: body)
+                    }
                 }
             }
             registerForPushIfPossible()
@@ -854,13 +874,43 @@ final class FamilyLinkController {
     /// Tells the parent phone that something changed on this phone, or that
     /// someone tried to change protection. Best effort: a failed report never
     /// disturbs the filter. The Worker drops repeats within one minute.
-    func report(kind: String, detail: String) {
+    func report(kind: String, detail: String, change: [String: Any]? = nil) {
         guard linked, hasCredentials else { return }
         Task { [weak self] in
             guard let self else { return }
-            let body: [String: Any] = ["kind": kind, "detail": detail]
+            var body: [String: Any] = ["kind": kind, "detail": detail]
+            if let change { body["change"] = change }
             _ = try? await self.send("POST", "/event", body: body)
         }
+    }
+
+    /// Turns the text of a PIN-gated request into the exact setting change the
+    /// child wants, so the parent app does not have to guess from the text.
+    static func changeRequest(for title: String) -> [String: Any]? {
+        let text = title.lowercased()
+        func change(_ key: String, _ value: Any) -> [String: Any] { ["key": key, "value": value] }
+        if text.contains("turn off adult content") { return change("adultFilter", false) }
+        if text.contains("turn off the skin filter") { return change("skinMask", false) }
+        if text.contains("turn off the filter vpn") { return change("filterVpn", false) }
+        if text.contains("pause restrictions") { return change("paused", true) }
+        if text.contains("turn off the schedule") { return change("scheduleOn", false) }
+        if text.contains("turn off the daily limit") { return change("dailyLimit", 0) }
+        if text.contains("turn off quiet hours") || text.contains("turn off bedtime") {
+            return change("quietOn", false)
+        }
+        if text.contains("allow new app installs") { return change("denyInstalls", false) }
+        if text.contains("allow netlock to be deleted") { return change("denyRemoval", false) }
+        return nil
+    }
+
+    /// Called when a push says the parent accepted or declined a request. The
+    /// banner already told the user; this adds an in-app line and refreshes.
+    func handleRequestAnswer(title: String, body: String) {
+        let accepted = title.localizedCaseInsensitiveContains("accepted")
+        let message = accepted ? "Your parent accepted your request." : "Your parent declined your request."
+        lastSyncMessage = message
+        attachedModel?.message = message
+        handlePush()
     }
 
     /// Sends the list of apps on this phone so the parent can pick which ones

@@ -8,6 +8,20 @@ struct RequestTarget: Identifiable, Equatable {
     var id: String { childId + "|" + requestId }
 }
 
+/// What an alert row or notification opens: the allow or deny screen for a
+/// site request, or the accept or decline screen for a change request.
+enum ParentReviewTarget: Identifiable, Equatable {
+    case site(childId: String, requestId: String)
+    case change(childId: String, eventId: String)
+
+    var id: String {
+        switch self {
+        case .site(let childId, let requestId): "site|" + childId + "|" + requestId
+        case .change(let childId, let eventId): "change|" + childId + "|" + eventId
+        }
+    }
+}
+
 enum AllowDuration: String, CaseIterable, Identifiable {
     case thirtyMinutes
     case oneHour
@@ -54,6 +68,7 @@ struct ChildDetailView: View {
     @State private var showUnlink = false
     @State private var answeringId: String?
     @State private var promptRequest: ChildRequest?
+    @State private var reviewRequest: ChildRequest?
     @State private var newKeyword = ""
 
     private var child: ChildRecord? { model.child(childId) }
@@ -149,6 +164,9 @@ struct ChildDetailView: View {
             }
         }
         .refreshable { await model.refresh() }
+        .fullScreenCover(item: $reviewRequest) { request in
+            RequestReviewView(childId: childId, requestId: request.id)
+        }
         .confirmationDialog(
             promptRequest.map { "Allow \($0.domain)?" } ?? "Site request",
             isPresented: Binding(
@@ -308,31 +326,41 @@ struct ChildDetailView: View {
             } else {
                 ForEach(requests) { request in
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack(alignment: .top, spacing: 12) {
-                            SymbolTile(symbol: "questionmark.bubble.fill", tint: request.isOpen ? Theme.orange : (request.state == "allowed" ? Theme.accent : Theme.red))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(request.domain)
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(Theme.ink)
-                                    .lineLimit(1)
-                                if let note = request.note, !note.isEmpty {
-                                    Text(note)
-                                        .font(.system(size: 13, weight: .semibold))
+                        Button {
+                            reviewRequest = request
+                        } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                SymbolTile(symbol: "questionmark.bubble.fill", tint: request.isOpen ? Theme.orange : (request.state == "allowed" ? Theme.accent : Theme.red))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(request.domain)
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(Theme.ink)
+                                        .lineLimit(1)
+                                    if let note = request.note, !note.isEmpty {
+                                        Text(note)
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(Theme.body)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    Text(request.isOpen ? request.timeText : request.stateText)
+                                        .font(.system(size: 12, weight: .semibold))
                                         .foregroundStyle(Theme.body)
-                                        .fixedSize(horizontal: false, vertical: true)
                                 }
-                                Text(request.isOpen ? request.timeText : request.stateText)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(Theme.body)
+                                Spacer(minLength: 8)
+                                if !request.isOpen {
+                                    StatusBadge(
+                                        text: request.state == "allowed" ? "Allowed" : "Denied",
+                                        tint: request.state == "allowed" ? Theme.accent : Theme.red
+                                    )
+                                } else {
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(Theme.body.opacity(0.6))
+                                }
                             }
-                            Spacer(minLength: 8)
-                            if !request.isOpen {
-                                StatusBadge(
-                                    text: request.state == "allowed" ? "Allowed" : "Denied",
-                                    tint: request.state == "allowed" ? Theme.accent : Theme.red
-                                )
-                            }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
 
                         if request.isOpen {
                             HStack(spacing: 10) {
@@ -638,7 +666,7 @@ struct ChildDetailView: View {
                         CardRow(
                             symbol: "app.badge.checkmark",
                             title: "Apps in the schedule",
-                            value: chosen.isEmpty ? "None" : "\(chosen.count) chosen",
+                            value: appListText(Array(chosen), in: child),
                             showsChevron: false
                         )
                     }
@@ -650,6 +678,14 @@ struct ChildDetailView: View {
 
     private func appName(_ id: String, in child: ChildRecord) -> String {
         child.installedAppList.first { $0.id == id }?.name ?? id
+    }
+
+    /// Joined app names for a summary row, for example "TikTok, Safari +2".
+    private func appListText(_ ids: [String], in child: ChildRecord) -> String {
+        let names = ids.map { appName($0, in: child) }
+        if names.isEmpty { return "None" }
+        if names.count <= 2 { return names.joined(separator: ", ") }
+        return names.prefix(2).joined(separator: ", ") + " +\(names.count - 2)"
     }
 
     private func addKeyword() {
@@ -1183,6 +1219,246 @@ struct ChildDetailView: View {
     private func dateText(_ milliseconds: Double) -> String {
         Date(timeIntervalSince1970: milliseconds / 1000)
             .formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+// MARK: - Change request screen
+
+/// A change request the child phone sent (for example a PIN-gated setting it
+/// asked a parent to change). The parent accepts or declines it here.
+struct ChangeRequestReviewView: View {
+    @Environment(ParentModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    let childId: String
+    let eventId: String
+
+    @State private var busy = false
+    @State private var result: String?
+    @State private var errorText: String?
+
+    private var child: ChildRecord? { model.child(childId) }
+    private var event: ChildEvent? { child?.eventList.first(where: { $0.id == eventId }) }
+
+    private var decisionText: String? {
+        if let result { return result }
+        switch event?.decision {
+        case "allowed": return "Accepted"
+        case "denied": return "Declined"
+        default: return nil
+        }
+    }
+
+    /// True when Accept can apply a setting change for this request.
+    private var hasChange: Bool {
+        guard let event else { return false }
+        return ParentModel.hasRequestedChange(event)
+    }
+
+    /// Exact change line, for example "Adult content filter: On → Off".
+    private var changeLine: String? {
+        guard let event, let change = event.change else { return nil }
+        let label = ParentModel.changeLabel(change.key)
+        let newText = ParentModel.newValueText(change)
+        if let child, let old = ParentModel.currentValueText(key: change.key, settings: child.settings) {
+            return "\(label): \(old) → \(newText)"
+        }
+        return "\(label): \(newText)"
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScreenScaffold(
+                symbol: "questionmark.bubble.fill",
+                title: "Request",
+                subtitle: child?.name ?? "Child phone",
+                tint: Theme.orange,
+                isRefreshing: busy,
+                onRefresh: { Task { await model.refresh(silent: true) } }
+            ) {
+                if let event {
+                    Card {
+                        HStack(spacing: 12) {
+                            SymbolTile(symbol: event.symbol, tint: Theme.orange)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Change request")
+                                    .font(.system(size: 18, weight: .bold))
+                                    .foregroundStyle(Theme.ink)
+                                Text(event.timeText)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Theme.body)
+                            }
+                        }
+                        if let changeLine {
+                            Text(changeLine)
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(Theme.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 4)
+                        }
+                        Text(event.detail)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.body)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if changeLine == nil {
+                            Text("The child asked to change: \(event.detail)")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Theme.body)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
+                    if let decisionText {
+                        Card {
+                            StatusBadge(
+                                text: decisionText,
+                                tint: decisionText == "Declined" || decisionText == "Request declined" ? Theme.red : Theme.accent
+                            )
+                            if decisionText == "Accepted" || decisionText == "Request accepted" {
+                                Text("Waiting for the child phone to sync the change.")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.body)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Button {
+                                dismiss()
+                            } label: {
+                                Text("Done")
+                            }
+                            .buttonStyle(GlassButtonStyle())
+                        }
+                    } else if hasChange {
+                        CardGroup(
+                            title: "Your answer",
+                            footer: "Accepting applies the change the child asked for. Declining keeps the current settings."
+                        ) {
+                            Button {
+                                answer(allow: true)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                    Text("Accept")
+                                    Spacer(minLength: 0)
+                                }
+                            }
+                            .buttonStyle(GlassButtonStyle(prominent: false))
+                            .disabled(busy)
+
+                            Divider()
+
+                            Button {
+                                answer(allow: false)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "xmark.circle.fill")
+                                    Text("Decline")
+                                    Spacer(minLength: 0)
+                                }
+                                .foregroundStyle(Theme.red)
+                            }
+                            .buttonStyle(GlassButtonStyle(prominent: false))
+                            .disabled(busy)
+                        }
+                    } else {
+                        CardGroup(
+                            title: "Your answer",
+                            footer: "This request has no setting to apply. Open the child page to change settings, or decline it."
+                        ) {
+                            NoticeCard(
+                                symbol: "info.circle.fill",
+                                tint: Theme.orange,
+                                title: "No setting to apply",
+                                message: "This request has no setting to apply. Open the child page to change settings."
+                            )
+                            Button {
+                                openChildPage()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "slider.horizontal.3")
+                                    Text("Open child page")
+                                    Spacer(minLength: 0)
+                                }
+                            }
+                            .buttonStyle(GlassButtonStyle(prominent: false))
+
+                            Divider()
+
+                            Button {
+                                answer(allow: false)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "xmark.circle.fill")
+                                    Text("Decline")
+                                    Spacer(minLength: 0)
+                                }
+                                .foregroundStyle(Theme.red)
+                            }
+                            .buttonStyle(GlassButtonStyle(prominent: false))
+                            .disabled(busy)
+                        }
+                    }
+
+                    if let text = errorText ?? model.message {
+                        Card {
+                            Text(text)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Theme.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                } else {
+                    Card {
+                        NoticeCard(
+                            symbol: "questionmark.bubble",
+                            tint: Theme.orange,
+                            title: "Request not found",
+                            message: "This request may already be answered or the child phone is no longer linked."
+                        )
+                        Button {
+                            dismiss()
+                        } label: {
+                            Text("Close")
+                        }
+                        .buttonStyle(GlassButtonStyle())
+                    }
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Close") { dismiss() }
+                        .font(.system(size: 16, weight: .semibold))
+                }
+            }
+        }
+        .task {
+            await model.refresh(silent: true)
+        }
+    }
+
+    private func answer(allow: Bool) {
+        guard !busy else { return }
+        busy = true
+        errorText = nil
+        Task {
+            let ok = await model.answerEventRequest(childId: childId, eventId: eventId, allow: allow)
+            busy = false
+            if ok {
+                result = allow ? "Request accepted" : "Request declined"
+            } else if let message = model.message {
+                errorText = message
+                model.message = nil
+            }
+        }
+    }
+
+    /// Closes this screen and opens the child page behind it.
+    private func openChildPage() {
+        ParentRoute.pendingChildId = childId
+        ParentRoute.pendingRequestId = nil
+        dismiss()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            NotificationCenter.default.post(name: .parentOpenChild, object: nil)
+        }
     }
 }
 

@@ -132,7 +132,11 @@ struct PINPromptView: View {
         guard !requested else { return }
         requested = true
         error = nil
-        FamilyLinkController.shared.report(kind: "request", detail: title)
+        FamilyLinkController.shared.report(
+            kind: "request",
+            detail: title,
+            change: FamilyLinkController.changeRequest(for: title)
+        )
         Task {
             try? await Task.sleep(for: .milliseconds(900))
             dismiss()

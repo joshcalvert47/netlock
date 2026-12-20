@@ -638,20 +638,24 @@ object FamilyLink {
 
     // MARK: - Events, apps, status
 
-    /** Tells the parent phone that something changed on this phone. Best effort. */
-    fun report(kind: String, detail: String) {
+    /** Tells the parent phone that something changed on this phone. Best effort.
+     * `change` is an optional structured setting change ({key, value}) so the
+     * parent app can apply the right change when a request is accepted. */
+    fun report(kind: String, detail: String, change: JSONObject? = null) {
         val ctx = appContext ?: return
         if (!_state.value.linked) return
         val childId = _state.value.childId ?: return
         val secret = prefs.getString(KEY_SECRET, null) ?: return
         scope.launch {
             try {
+                val body = JSONObject().put("kind", kind).put("detail", detail)
+                if (change != null) body.put("change", change)
                 request(
                     ctx,
                     "POST",
                     "/event",
                     headers = childHeaders(childId, secret),
-                    body = JSONObject().put("kind", kind).put("detail", detail)
+                    body = body
                 )
             } catch (error: Exception) {
                 // Best effort. The filter never depends on this.

@@ -34,6 +34,8 @@ const MAX_REQUESTS = 20;
 const MAX_OPEN_REQUESTS = 5;
 const MAX_PARENT_DEVICES = 10;
 const EVENT_DEDUPE_MS = 60 * 1000;
+// An open site request older than this stops counting as open.
+const REQUEST_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
 // MARK: - Small helpers
 
@@ -256,6 +258,46 @@ function sanitiseSettings(body, previous) {
   };
 }
 
+// Setting fields a child phone may ask to change through a structured event.
+// Only primitive settings are allowed: lists and objects are not changes.
+const EVENT_CHANGE_KEYS = {
+  adultFilter: "bool",
+  skinMask: "bool",
+  filterVpn: "bool",
+  safeSearch: "bool",
+  appsLocked: "bool",
+  scheduleOn: "bool",
+  scheduleStart: "number",
+  scheduleEnd: "number",
+  quietOn: "bool",
+  quietStart: "number",
+  quietEnd: "number",
+  paused: "bool",
+  dailyLimit: "number",
+  keepEssentials: "bool",
+  allowOtherVPN: "bool",
+  denyRemoval: "bool",
+  denyInstalls: "bool",
+  parentOnly: "bool",
+};
+
+function sanitiseChange(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const key = String(raw.key ?? "").trim();
+  const type = EVENT_CHANGE_KEYS[key];
+  if (!type) return undefined;
+  const value = raw.value;
+  if (type === "bool") {
+    if (typeof value !== "boolean") return undefined;
+    return { key, value };
+  }
+  if (type === "number") {
+    if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+    return { key, value: Math.round(value) };
+  }
+  return undefined;
+}
+
 function sanitiseEvent(body) {
   const kind = String(body.kind ?? "other").toLowerCase().replace(/[^a-z]/g, "").slice(0, 16) || "other";
   const detail = String(body.detail ?? "")
@@ -263,12 +305,15 @@ function sanitiseEvent(body) {
     .trim()
     .slice(0, 140);
   if (!detail) return null;
-  return {
+  const event = {
     id: randomToken().slice(0, 16),
     kind,
     detail,
     at: Date.now(),
   };
+  const change = sanitiseChange(body.change);
+  if (change) event.change = change;
+  return event;
 }
 
 /// The apps a child phone reported as installed. Only the bundle id and the
@@ -387,6 +432,23 @@ async function counterOver(env, key, limit) {
 
 // MARK: - Records
 
+/// Open site requests older than REQUEST_TTL_MS become expired, so they stop
+/// showing as waiting for an answer in both apps.
+function normaliseRequests(list, now = Date.now()) {
+  if (!Array.isArray(list)) return [];
+  return list.map((item) => {
+    if (
+      item &&
+      item.state === "open" &&
+      Number.isFinite(Number(item.at)) &&
+      now - Number(item.at) > REQUEST_TTL_MS
+    ) {
+      return { ...item, state: "expired" };
+    }
+    return item;
+  });
+}
+
 function summariseChild(childId, meta, settings, status, events, apps, requests) {
   return {
     childId,
@@ -398,7 +460,7 @@ function summariseChild(childId, meta, settings, status, events, apps, requests)
     settings: fullSettings(settings),
     status: status || {},
     events: Array.isArray(events) ? events : [],
-    requests: Array.isArray(requests) ? requests : [],
+    requests: normaliseRequests(requests),
     installedApps: Array.isArray(apps && apps.apps) ? apps.apps : [],
   };
 }
@@ -411,7 +473,7 @@ async function loadChild(env, familyId, childId) {
     env.NETLOCK.get(keyStatus(childId), "json"),
     env.NETLOCK.get(keyEvents(childId), "json"),
     env.NETLOCK.get(keyApps(childId), "json"),
-    env.NETLOCK.get(keyRequests(childId), "json"),
+    loadRequests(env, childId),
   ]);
   if (!meta) return null;
   return summariseChild(childId, meta, settings, status, events, apps, requests);
@@ -498,7 +560,20 @@ async function createParentToken(env, familyId) {
 
 async function loadRequests(env, childId) {
   const stored = await env.NETLOCK.get(keyRequests(childId), "json");
-  return Array.isArray(stored) ? stored : [];
+  const list = Array.isArray(stored) ? stored : [];
+  const normalised = normaliseRequests(list);
+  const changed = normalised.some(
+    (item, index) => item && list[index] && list[index].state === "open" && item.state === "expired"
+  );
+  if (changed) {
+    // Best effort: save the expired state so later reads see it too.
+    try {
+      await env.NETLOCK.put(keyRequests(childId), JSON.stringify(normalised));
+    } catch {
+      // Ignore a failed write; the answer is still normalised below.
+    }
+  }
+  return normalised;
 }
 
 async function appendEvent(env, childId, event) {
@@ -541,35 +616,54 @@ function pemToDer(pem) {
   return bytes;
 }
 
-async function apnsToken(env) {
+/// Picks the APNs key for one environment. Apple now lets a key be limited to
+/// sandbox or production, so a separate sandbox key is supported. When it is
+/// not set, the main key is used for both environments.
+function apnsCredentials(env, sandbox) {
+  const sandboxKey = sandbox ? String(env.APNS_KEY_P8_SANDBOX || "").trim() : "";
+  const sandboxId = sandbox ? String(env.APNS_KEY_ID_SANDBOX || "").trim() : "";
+  return {
+    key: sandboxKey || String(env.APNS_KEY_P8 || "").trim(),
+    keyId: sandboxId || String(env.APNS_KEY_ID || "").trim(),
+    teamId: String(env.APNS_TEAM_ID || "").trim(),
+  };
+}
+
+async function apnsToken(env, sandbox) {
   const now = Math.floor(Date.now() / 1000);
-  if (cachedApns && cachedApns.expiresAt > now + 60 && cachedApns.key === env.APNS_KEY_P8) {
+  const creds = apnsCredentials(env, sandbox);
+  const cacheKey = `${creds.key.slice(-24)}:${creds.keyId}:${creds.teamId}`;
+  if (cachedApns && cachedApns.expiresAt > now + 60 && cachedApns.cacheKey === cacheKey) {
     return cachedApns.token;
   }
   const key = await crypto.subtle.importKey(
     "pkcs8",
-    pemToDer(env.APNS_KEY_P8),
+    pemToDer(creds.key),
     { name: "ECDSA", namedCurve: "P-256" },
     false,
     ["sign"]
   );
-  const header = base64Url(new TextEncoder().encode(JSON.stringify({ alg: "ES256", kid: env.APNS_KEY_ID })));
-  const payload = base64Url(new TextEncoder().encode(JSON.stringify({ iss: env.APNS_TEAM_ID, iat: now })));
+  const header = base64Url(new TextEncoder().encode(JSON.stringify({ alg: "ES256", kid: creds.keyId })));
+  const payload = base64Url(new TextEncoder().encode(JSON.stringify({ iss: creds.teamId, iat: now })));
   const input = new TextEncoder().encode(`${header}.${payload}`);
   // WebCrypto returns the raw r||s pair, which is what ES256 JWT expects.
   const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, input);
   const token = `${header}.${payload}.${base64Url(signature)}`;
-  cachedApns = { token, expiresAt: now + 50 * 60, key: env.APNS_KEY_P8 };
+  cachedApns = { token, expiresAt: now + 50 * 60, cacheKey };
   return token;
 }
 
 async function sendApns(env, token, topic, message, forceSandbox) {
-  const jwt = await apnsToken(env);
   // Debug builds use the sandbox. Accept the common names for it.
   const apnsEnv = String(env.APNS_ENV || "").trim().toLowerCase();
   const sandbox = forceSandbox !== undefined
     ? forceSandbox
     : apnsEnv === "sandbox" || apnsEnv === "development" || apnsEnv === "dev";
+  const creds = apnsCredentials(env, sandbox);
+  if (!creds.key || !creds.keyId || !creds.teamId) {
+    return { ok: false, status: 0, reason: "APNs key is not set", gone: false };
+  }
+  const jwt = await apnsToken(env, sandbox);
   const host = sandbox ? "api.sandbox.push.apple.com" : "api.push.apple.com";
   const payload = {
     aps: {
@@ -678,20 +772,29 @@ async function sendFcm(env, token, message) {
 async function pushDevice(env, platform, token, message) {
   try {
     if (platform === "ios") {
-      if (!env.APNS_KEY_P8 || !env.APNS_KEY_ID || !env.APNS_TEAM_ID) return { sent: false };
+      const hasMain = !!(env.APNS_KEY_P8 && env.APNS_KEY_ID && env.APNS_TEAM_ID);
+      const hasSandbox = !!(env.APNS_KEY_P8_SANDBOX && env.APNS_KEY_ID_SANDBOX && env.APNS_TEAM_ID);
+      if (!hasMain && !hasSandbox) {
+        console.warn("APNs push skipped: APNS_KEY_P8, APNS_KEY_ID and APNS_TEAM_ID are not set");
+        return { sent: false };
+      }
       const topic = message.parent ? (env.APNS_TOPIC_PARENT || "com.joshc.Netlock.Parent") : (env.APNS_TOPIC_CHILD || "com.joshc.Netlock");
       const apnsEnv = String(env.APNS_ENV || "").trim().toLowerCase();
       const configuredSandbox = apnsEnv === "sandbox" || apnsEnv === "development" || apnsEnv === "dev";
       let result = await sendApns(env, token, topic, message, configuredSandbox);
       // A debug build has a sandbox token and a release build has a production
-      // token. If APNs says the token is bad, try the other environment once
-      // instead of throwing the push token away.
-      if (!result.ok && result.status === 400 && /BadDeviceToken|DeviceToken/i.test(result.reason)) {
+      // token. If APNs says the token or the key is for the other environment,
+      // try it once instead of throwing the push token away.
+      const wrongEnv = result.status === 400 && /BadDeviceToken|DeviceToken/i.test(result.reason || "");
+      const wrongKey = result.status === 403 && /BadEnvironmentKey|InvalidProviderToken/i.test(result.reason || "");
+      if (!result.ok && (wrongEnv || wrongKey)) {
         const other = await sendApns(env, token, topic, message, !configuredSandbox);
         if (other.ok) result = other;
-        else if (other.status === 410 || other.status === 400) result = other;
+        else result = { ...other, gone: result.gone && other.gone };
       }
-      if (!result.ok) console.warn(`APNs push failed: ${result.status} ${result.reason || ""}`.trim());
+      if (!result.ok) {
+        console.warn(`APNs push failed: ${result.status} ${result.reason || ""} (${configuredSandbox ? "sandbox" : "production"})`.trim());
+      }
       return { sent: result.ok, gone: result.gone && !result.ok };
     }
     if (platform === "android") {
@@ -748,6 +851,11 @@ export default {
 
     if (method === "OPTIONS") {
       return new Response(null, { status: 204, headers: securityHeaders(env, request) });
+    }
+
+    // Simple health check before any auth.
+    if (path === "/health" && method === "GET") {
+      return ok({ ok: true });
     }
 
     // Child starts a link. The child phone keeps childId and secret; the
@@ -1075,7 +1183,7 @@ export default {
     }
 
     // Parent routes for one child.
-    const childMatch = path.match(/^\/child\/([A-Za-z0-9]+)(?:\/(name|settings|unlink|request))?$/);
+    const childMatch = path.match(/^\/child\/([A-Za-z0-9]+)(?:\/(name|settings|unlink|request|event-request))?$/);
     if (childMatch) {
       const session = await parentSession(env, request);
       if (!session) return fail("This parent link has expired. Pair a child again.", 401);
@@ -1128,13 +1236,47 @@ export default {
           await env.NETLOCK.put(keySettings(childId), JSON.stringify(settings));
           const event = sanitiseEvent({ kind: "parent", detail: "Settings changed by a parent." });
           if (event) await appendEvent(env, childId, event);
-          await notifyChild(env, ctx, childId, {
-            title: "Settings changed by a parent",
-            body: "Open Netlock to apply the new settings.",
-            data: { kind: "settings", childId },
-          });
+          // A settings write made as part of answering a child request can ask
+          // for no extra push; the request answer already sends one.
+          if (body.quiet !== true) {
+            await notifyChild(env, ctx, childId, {
+              title: "Settings changed by a parent",
+              body: "Open Netlock to apply the new settings.",
+              data: { kind: "settings", childId },
+            });
+          }
           return ok({ settings });
         }
+      }
+
+      // Answers a change request the child phone sent as an event (for
+      // example a PIN-gated setting the child asked a parent to change).
+      if (action === "event-request" && method === "POST") {
+        const body = await readJson(request);
+        const eventId = String(body.eventId ?? "").trim();
+        const allow = body.allow === true;
+        const stored = await env.NETLOCK.get(keyEvents(childId), "json");
+        const list = Array.isArray(stored) ? stored : [];
+        const index = list.findIndex((item) => item && item.id === eventId && item.kind === "request");
+        if (index < 0) return fail("That request was not found.", 404);
+        if (list[index].decision) {
+          return json({ error: "This request was already answered.", event: list[index] }, 409, env, request);
+        }
+        const answered = {
+          ...list[index],
+          decision: allow ? "allowed" : "denied",
+          decidedAt: Date.now(),
+        };
+        list[index] = answered;
+        await env.NETLOCK.put(keyEvents(childId), JSON.stringify(list));
+        await notifyChild(env, ctx, childId, {
+          title: allow ? "Request accepted" : "Request declined",
+          body: allow
+            ? "Your parent accepted your request. Open Netlock to continue."
+            : "Your parent declined your request.",
+          data: { kind: "request-answer", childId },
+        });
+        return ok({ event: answered });
       }
 
       if (action === "request" && method === "POST") {

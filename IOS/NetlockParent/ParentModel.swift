@@ -29,6 +29,7 @@ final class ParentModel {
         static let tokenAccount = "parentToken"
         static let tokenExpiresAt = "parentTokenExpiresAt"
         static let acceptedRequests = "acceptedRequests"
+        static let cachedChildren = "cachedChildren"
         static func seen(_ childId: String) -> String { "seenEvents.\(childId)" }
         static func viewed(_ childId: String) -> String { "viewedEvents.\(childId)" }
     }
@@ -49,6 +50,9 @@ final class ParentModel {
     private(set) var isRefreshing = false
     private(set) var isWorking = false
     private(set) var pushRegistered = false
+    /// True when the last refresh failed and the shown data comes from the
+    /// local cache.
+    private(set) var isOffline = false
     var message: String?
 
     init() {
@@ -62,6 +66,12 @@ final class ParentModel {
         }
         if let stamp = defaults.object(forKey: Key.tokenExpiresAt) as? Double {
             tokenExpiresAt = Date(timeIntervalSince1970: stamp / 1000)
+        }
+        // Show the last known children at once when the app opens offline.
+        if token != nil,
+           let data = defaults.data(forKey: Key.cachedChildren),
+           let cached = try? JSONDecoder().decode([ChildRecord].self, from: data) {
+            children = cached
         }
         ParentNotifier.onForegroundPush = { [weak self] childId, eventId in
             self?.markPushedSeen(childId: childId, eventId: eventId)
@@ -97,9 +107,11 @@ final class ParentModel {
         tokenExpiresAt = nil
         children = []
         pushRegistered = false
+        isOffline = false
         ParentKeychain.set(nil, for: Key.tokenAccount)
         defaults.removeObject(forKey: Key.token)
         defaults.removeObject(forKey: Key.tokenExpiresAt)
+        defaults.removeObject(forKey: Key.cachedChildren)
     }
 
     /// Ends this phone's server link and removes its push device, then forgets
@@ -286,9 +298,13 @@ final class ParentModel {
             }
             handleChildEvents(response.children)
             children = response.children
+            isOffline = false
+            saveCache()
             // Keep this phone registered for remote push, so alerts arrive
-            // while the app is closed as well as when it is open.
+            // while the app is closed as well as when it is open. Ask APNs
+            // again in case the first request ran before the app was active.
             if !pushRegistered {
+                ParentNotifier.requestAuthorization()
                 await registerPush()
             }
             if let expiresAt = response.expiresAt {
@@ -302,9 +318,17 @@ final class ParentModel {
                 handle(error)
                 return
             }
+            isOffline = true
             if !silent, children.isEmpty {
                 message = error.localizedDescription
             }
+        }
+    }
+
+    /// Keeps the last child list on disk so the app can show it offline.
+    private func saveCache() {
+        if let data = try? JSONEncoder().encode(children) {
+            defaults.set(data, forKey: Key.cachedChildren)
         }
     }
 
@@ -441,12 +465,12 @@ final class ParentModel {
     /// server returns. A 409 means another parent phone changed the settings
     /// first: the returned settings replace the local copy.
     @discardableResult
-    func updateSettings(childId: String, settings: ChildSettings) async -> ChildSettings? {
+    func updateSettings(childId: String, settings: ChildSettings, quiet: Bool = false) async -> ChildSettings? {
         guard let api, let token else { return nil }
         isWorking = true
         defer { isWorking = false }
         do {
-            let saved = try await api.updateSettings(token: token, childId: childId, settings: settings)
+            let saved = try await api.updateSettings(token: token, childId: childId, settings: settings, quiet: quiet)
             replace(childId) { $0.settings = saved }
             message = nil
             return saved
@@ -490,6 +514,213 @@ final class ParentModel {
                     list.insert(response.request, at: 0)
                 }
                 child.requests = list
+            }
+            message = nil
+            return true
+        } catch let error as ParentAPIError where error.status == 409 {
+            await refresh(silent: true)
+            message = "This request was already answered."
+            return false
+        } catch is CancellationError {
+            return false
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    /// Applies the setting change a child asked for, when the request text
+    /// names one the parent app can make. Returns nil when there is no known
+    /// change to apply.
+    /// Friendly name for a setting key the child can ask to change.
+    static func changeLabel(_ key: String) -> String {
+        switch key {
+        case "adultFilter": return "Adult content filter"
+        case "skinMask": return "Skin filter"
+        case "filterVpn": return "Filter VPN"
+        case "safeSearch": return "Safe search"
+        case "paused": return "Pause restrictions"
+        case "scheduleOn": return "App schedule"
+        case "scheduleStart": return "Schedule start"
+        case "scheduleEnd": return "Schedule end"
+        case "scheduleApps": return "Scheduled apps"
+        case "dailyLimit": return "Daily screen time limit"
+        case "quietOn": return "Quiet hours"
+        case "quietStart": return "Quiet hours start"
+        case "quietEnd": return "Quiet hours end"
+        case "keepEssentials": return "Keep Phone and Messages usable"
+        case "allowOtherVPN": return "Allow other VPNs"
+        case "denyRemoval": return "Block Netlock removal"
+        case "denyInstalls": return "Block app installs"
+        case "parentOnly": return "Parent-only settings"
+        default: return key
+        }
+    }
+
+    static func clockText(_ minutes: Int) -> String {
+        let value = ((minutes % 1440) + 1440) % 1440
+        return String(format: "%02d:%02d", value / 60, value % 60)
+    }
+
+    /// Text for the current value of a setting, for the before and after line.
+    static func currentValueText(key: String, settings: ChildSettings) -> String? {
+        switch key {
+        case "adultFilter": return settings.adultFilter ? "On" : "Off"
+        case "skinMask": return settings.skinMask ? "On" : "Off"
+        case "filterVpn": return settings.filterVpn ? "On" : "Off"
+        case "safeSearch": return settings.safeSearch ? "On" : "Off"
+        case "paused": return settings.paused ? "On" : "Off"
+        case "scheduleOn": return settings.scheduleOn ? "On" : "Off"
+        case "scheduleStart": return clockText(settings.scheduleStart)
+        case "scheduleEnd": return clockText(settings.scheduleEnd)
+        case "dailyLimit": return "\(settings.dailyLimit) min"
+        case "quietOn": return settings.quietOn ? "On" : "Off"
+        case "quietStart": return clockText(settings.quietStart)
+        case "quietEnd": return clockText(settings.quietEnd)
+        case "keepEssentials": return settings.keepEssentials ? "On" : "Off"
+        case "allowOtherVPN": return settings.allowOtherVPN ? "On" : "Off"
+        case "denyRemoval": return settings.denyRemoval ? "On" : "Off"
+        case "denyInstalls": return settings.denyInstalls ? "On" : "Off"
+        case "parentOnly": return settings.parentOnly ? "On" : "Off"
+        default: return nil
+        }
+    }
+
+    /// Text for the new value a structured change asks for.
+    static func newValueText(_ change: ChildChange) -> String {
+        switch change.key {
+        case "scheduleStart", "scheduleEnd", "quietStart", "quietEnd":
+            if let value = change.value.numberValue { return clockText(Int(value)) }
+        case "dailyLimit":
+            if let value = change.value.numberValue { return "\(Int(value)) min" }
+        default:
+            break
+        }
+        return change.value.displayText
+    }
+
+    /// Applies a structured change to settings. Returns false for a key this
+    /// build does not know.
+    static func apply(change: ChildChange, to settings: inout ChildSettings) -> Bool {
+        let flag = change.value.boolValue
+        let number = change.value.numberValue
+        switch change.key {
+        case "adultFilter":
+            guard let flag else { return false }
+            settings.adultFilter = flag
+        case "skinMask":
+            guard let flag else { return false }
+            settings.skinMask = flag
+        case "filterVpn":
+            guard let flag else { return false }
+            settings.filterVpn = flag
+        case "safeSearch":
+            guard let flag else { return false }
+            settings.safeSearch = flag
+        case "paused":
+            guard let flag else { return false }
+            settings.paused = flag
+        case "scheduleOn":
+            guard let flag else { return false }
+            settings.scheduleOn = flag
+        case "scheduleStart":
+            guard let number else { return false }
+            settings.scheduleStart = min(max(Int(number), 0), 1439)
+        case "scheduleEnd":
+            guard let number else { return false }
+            settings.scheduleEnd = min(max(Int(number), 0), 1439)
+        case "dailyLimit":
+            guard let number else { return false }
+            settings.dailyLimit = min(max(Int(number), 0), 12 * 60)
+        case "quietOn":
+            guard let flag else { return false }
+            settings.quietOn = flag
+        case "quietStart":
+            guard let number else { return false }
+            settings.quietStart = min(max(Int(number), 0), 1439)
+        case "quietEnd":
+            guard let number else { return false }
+            settings.quietEnd = min(max(Int(number), 0), 1439)
+        case "keepEssentials":
+            guard let flag else { return false }
+            settings.keepEssentials = flag
+        case "allowOtherVPN":
+            guard let flag else { return false }
+            settings.allowOtherVPN = flag
+        case "denyRemoval":
+            guard let flag else { return false }
+            settings.denyRemoval = flag
+        case "denyInstalls":
+            guard let flag else { return false }
+            settings.denyInstalls = flag
+        case "parentOnly":
+            guard let flag else { return false }
+            settings.parentOnly = flag
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// The setting change a request asks for. A structured change from the
+    /// server wins; older requests fall back to the text of the detail.
+    static func requestedChange(detail: String, change: ChildChange? = nil) -> ((inout ChildSettings) -> Void)? {
+        if let change {
+            var probe = ChildSettings.defaults
+            if apply(change: change, to: &probe) {
+                return { settings in _ = apply(change: change, to: &settings) }
+            }
+        }
+        let text = detail.lowercased()
+        if text.contains("turn off adult content") { return { $0.adultFilter = false } }
+        if text.contains("turn off the skin filter") { return { $0.skinMask = false } }
+        if text.contains("turn off the filter vpn") { return { $0.filterVpn = false } }
+        if text.contains("allow other vpns") { return { $0.allowOtherVPN.toggle() } }
+        if text.contains("pause restrictions") { return { $0.paused = true } }
+        if text.contains("turn off the schedule") { return { $0.scheduleOn = false } }
+        if text.contains("turn off the daily limit") { return { $0.dailyLimit = 0 } }
+        if text.contains("turn off quiet hours") || text.contains("turn off bedtime") { return { $0.quietOn = false } }
+        if text.contains("allow new app installs") { return { $0.denyInstalls = false } }
+        if text.contains("allow netlock to be deleted") { return { $0.denyRemoval = false } }
+        return nil
+    }
+
+    /// True when Accept can apply a setting change for this event.
+    static func hasRequestedChange(_ event: ChildEvent) -> Bool {
+        requestedChange(detail: event.detail, change: event.change) != nil
+    }
+
+    /// Accepts or declines a change request the child phone sent as an event.
+    /// Accepting also applies the matching setting change when one is known.
+    @discardableResult
+    func answerEventRequest(childId: String, eventId: String, allow: Bool) async -> Bool {
+        guard let api, let token else { return false }
+        guard let child = child(childId),
+              let event = child.eventList.first(where: { $0.id == eventId })
+        else {
+            message = "That request is not on this phone any more."
+            return false
+        }
+        if allow, let change = Self.requestedChange(detail: event.detail, change: event.change) {
+            var settings = child.settings
+            change(&settings)
+            guard await updateSettings(childId: childId, settings: settings, quiet: true) != nil else { return false }
+        }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let answered = try await api.answerEventRequest(
+                token: token,
+                childId: childId,
+                eventId: eventId,
+                allow: allow
+            )
+            replace(childId) { child in
+                var list = child.events ?? []
+                if let index = list.firstIndex(where: { $0.id == eventId }) {
+                    list[index] = answered
+                }
+                child.events = list
             }
             message = nil
             return true
@@ -551,6 +782,7 @@ final class ParentModel {
     private func replace(_ childId: String, _ change: (inout ChildRecord) -> Void) {
         guard let index = children.firstIndex(where: { $0.childId == childId }) else { return }
         change(&children[index])
+        saveCache()
     }
 
     private func handle(_ error: Error) {

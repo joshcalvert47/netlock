@@ -463,6 +463,7 @@
     <string name="family_request_allowed">Allowed</string>
     <string name="family_request_allowed_until">Allowed until %1$s</string>
     <string name="family_request_denied">Not allowed</string>
+    <string name="family_request_expired">Expired</string>
     <string name="family_push_title">Netlock family link</string>
     <string name="family_push_body">Open Netlock to sync with your parent.</string>
     <string name="family_note">The parent phone can change the adult filter, blocked and allowed sites, quiet hours, the daily limit and app locks. Changes apply on this phone automatically. It cannot see browsing history. The filter keeps working when the phone is offline.</string>

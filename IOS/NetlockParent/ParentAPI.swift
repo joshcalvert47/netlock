@@ -175,6 +175,69 @@ struct InstalledApp: Codable, Equatable, Hashable, Identifiable {
     let name: String
 }
 
+/// A JSON value of any simple type, for setting change requests.
+enum JSONValue: Codable, Equatable {
+    case bool(Bool)
+    case number(Double)
+    case string(String)
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let value = try? container.decode(Bool.self) {
+            self = .bool(value)
+        } else if let value = try? container.decode(Double.self) {
+            self = .number(value)
+        } else if let value = try? container.decode(String.self) {
+            self = .string(value)
+        } else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unsupported JSON value"
+            )
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .bool(let value): try container.encode(value)
+        case .number(let value): try container.encode(value)
+        case .string(let value): try container.encode(value)
+        }
+    }
+
+    var boolValue: Bool? {
+        if case .bool(let value) = self { return value }
+        return nil
+    }
+
+    var numberValue: Double? {
+        if case .number(let value) = self { return value }
+        return nil
+    }
+
+    var stringValue: String? {
+        if case .string(let value) = self { return value }
+        return nil
+    }
+
+    var displayText: String {
+        switch self {
+        case .bool(let value): return value ? "On" : "Off"
+        case .number(let value):
+            if value == value.rounded() { return String(format: "%.0f", value) }
+            return String(format: "%.1f", value)
+        case .string(let value): return value
+        }
+    }
+}
+
+/// A setting change the child phone asked its parent to make.
+struct ChildChange: Codable, Equatable {
+    let key: String
+    var value: JSONValue
+}
+
 /// One thing the child phone reported to the parent: a change done on the child
 /// phone, a wrong PIN, or protection trouble.
 struct ChildEvent: Codable, Equatable, Identifiable {
@@ -182,6 +245,9 @@ struct ChildEvent: Codable, Equatable, Identifiable {
     let kind: String
     let detail: String
     let at: Double
+    var decision: String? = nil
+    var decidedAt: Double? = nil
+    var change: ChildChange? = nil
 
     var date: Date { Date(timeIntervalSince1970: at / 1000) }
 
@@ -238,6 +304,7 @@ struct ChildRequest: Codable, Equatable, Identifiable {
             if date <= .now { return "Allowed, expired" }
             return "Allowed until \(date.formatted(date: .abbreviated, time: .shortened))"
         case "denied": return "Denied"
+        case "expired": return "Expired"
         default: return "Waiting for an answer"
         }
     }
@@ -373,6 +440,10 @@ struct RequestAnswerResponse: Codable {
     let settings: ChildSettings
 }
 
+struct EventAnswerResponse: Codable {
+    let event: ChildEvent
+}
+
 struct ChildResponse: Codable {
     let child: ChildRecord
 }
@@ -466,6 +537,21 @@ struct ParentAPI {
         _ = try await send("DELETE", "/parent/push", token: token)
     }
 
+    func answerEventRequest(
+        token: String,
+        childId: String,
+        eventId: String,
+        allow: Bool
+    ) async throws -> ChildEvent {
+        let data = try await send(
+            "POST",
+            "/child/\(childId)/event-request",
+            token: token,
+            body: ["eventId": eventId, "allow": allow]
+        )
+        return try JSONDecoder().decode(EventAnswerResponse.self, from: data).event
+    }
+
     func answerRequest(
         token: String,
         childId: String,
@@ -487,9 +573,13 @@ struct ParentAPI {
         return try JSONDecoder().decode(ChildResponse.self, from: data).child
     }
 
-    func updateSettings(token: String, childId: String, settings: ChildSettings) async throws -> ChildSettings {
-        let body = try JSONEncoder().encode(settings)
-        let data = try await send("POST", "/child/\(childId)/settings", token: token, rawBody: body)
+    func updateSettings(token: String, childId: String, settings: ChildSettings, quiet: Bool = false) async throws -> ChildSettings {
+        var rawBody = try JSONEncoder().encode(settings)
+        if quiet, var object = try JSONSerialization.jsonObject(with: rawBody) as? [String: Any] {
+            object["quiet"] = true
+            rawBody = try JSONSerialization.data(withJSONObject: object)
+        }
+        let data = try await send("POST", "/child/\(childId)/settings", token: token, rawBody: rawBody)
         return try JSONDecoder().decode(SettingsResponse.self, from: data).settings
     }
 

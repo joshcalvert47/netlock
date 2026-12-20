@@ -1,12 +1,32 @@
 import SwiftUI
+import UIKit
+import UserNotifications
 
 struct ParentSettingsView: View {
     @Environment(ParentModel.self) private var model
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var showDisconnect = false
     @State private var showDeleteFamily = false
     @State private var invite: ParentInvite?
     @State private var inviteWorking = false
+    @State private var authStatus: UNAuthorizationStatus = .notDetermined
+
+    private var authText: String {
+        switch authStatus {
+        case .authorized: return "Allowed"
+        case .denied: return "Denied"
+        case .provisional: return "Quiet"
+        case .ephemeral: return "Temporary"
+        case .notDetermined: return "Not asked yet"
+        @unknown default: return "Unknown"
+        }
+    }
+
+    private var authIsOn: Bool {
+        authStatus == .authorized || authStatus == .provisional || authStatus == .ephemeral
+    }
 
     var body: some View {
         NavigationStack {
@@ -29,11 +49,43 @@ struct ParentSettingsView: View {
                     )
                     Divider()
                     StatusRow(
+                        symbol: "bell.fill",
+                        title: "Permission",
+                        value: authText,
+                        isOn: authIsOn
+                    )
+                    Divider()
+                    StatusRow(
                         symbol: "antenna.radiowaves.left.and.right",
                         title: "Push",
                         value: model.pushRegistered ? "On" : "Polling fallback",
                         isOn: model.pushRegistered
                     )
+                    Divider()
+                    Button {
+                        openURL(URL(string: UIApplication.openSettingsURLString)!)
+                    } label: {
+                        CardRow(
+                            symbol: "gearshape",
+                            title: "Open Notification Settings"
+                        )
+                    }
+                    .buttonStyle(PressableStyle())
+                    .tint(.primary)
+                    Divider()
+                    Button {
+                        ParentNotifier.requestAuthorization()
+                        Task { await refreshAuthStatus() }
+                    } label: {
+                        CardRow(
+                            symbol: "arrow.clockwise",
+                            title: "Register for Push",
+                            value: model.pushRegistered ? "On" : "Register",
+                            showsChevron: false
+                        )
+                    }
+                    .buttonStyle(PressableStyle())
+                    .tint(.primary)
                 }
 
                 CardGroup(
@@ -43,8 +95,8 @@ struct ParentSettingsView: View {
                     StatusRow(
                         symbol: "server.rack",
                         title: "Family server",
-                        value: "Connected",
-                        isOn: true
+                        value: model.isOffline ? "Offline — last data" : "Connected",
+                        isOn: !model.isOffline
                     )
                 }
 
@@ -135,6 +187,12 @@ struct ParentSettingsView: View {
                 }
             }
             .refreshable { await model.refresh() }
+            .task { await refreshAuthStatus() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    Task { await refreshAuthStatus() }
+                }
+            }
             .confirmationDialog(
                 "Disconnect this parent phone?",
                 isPresented: $showDisconnect,
@@ -164,5 +222,10 @@ struct ParentSettingsView: View {
 
     private func spacedCode(_ code: String) -> String {
         code.map(String.init).joined(separator: " ")
+    }
+
+    private func refreshAuthStatus() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        authStatus = settings.authorizationStatus
     }
 }

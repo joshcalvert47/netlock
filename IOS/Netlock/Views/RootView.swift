@@ -187,7 +187,11 @@ struct RootView: View {
         case .blockers: detail = "Child wants to change Blockers settings."
         case .settings, .protection: detail = "Child wants to change settings."
         }
-        FamilyLinkController.shared.report(kind: "request", detail: detail)
+        FamilyLinkController.shared.report(
+            kind: "request",
+            detail: detail,
+            change: FamilyLinkController.changeRequest(for: detail)
+        )
         model.message = "Request sent to your parent."
     }
 

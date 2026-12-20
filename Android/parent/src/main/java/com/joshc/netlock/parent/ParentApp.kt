@@ -1,5 +1,7 @@
 package com.joshc.netlock.parent
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
@@ -75,6 +78,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -88,6 +92,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import java.text.DateFormat
@@ -114,7 +119,8 @@ fun ParentApp(model: ParentModel) {
                     val child = state.children.firstOrNull { it.childId == target } ?: return@LaunchedEffect
                     val requestId = state.pendingRequestId
                     val isOpenRequest = requestId != null && child.requests.any { it.id == requestId && it.isOpen }
-                    if (!isOpenRequest) {
+                    val isChangeRequest = requestId != null && child.events.any { it.id == requestId && it.kind == "request" }
+                    if (!isOpenRequest && !isChangeRequest) {
                         openChildId = target
                         model.clearPendingRequest()
                         model.clearPendingChild()
@@ -158,7 +164,9 @@ fun ParentApp(model: ParentModel) {
                                     onRefresh = { model.refresh(silent = state.children.isNotEmpty()) },
                                     onViewed = model::markAllViewed,
                                     onUnlink = model::unlink,
-                                    onReviewRequest = model::reviewRequest
+                                    onReviewRequest = model::reviewRequest,
+                                    onOpenChange = model::openChangeRequest,
+                                    onOpenChild = { openChildId = it }
                                 )
 
                                 ParentTab.SETTINGS -> SettingsPage(
@@ -169,7 +177,8 @@ fun ParentApp(model: ParentModel) {
                                     onDismissMessage = model::dismissMessage,
                                     onInvite = model::createInvite,
                                     onClearInvite = model::clearInvite,
-                                    onDeleteFamily = model::deleteFamily
+                                    onDeleteFamily = model::deleteFamily,
+                                    onRegisterPush = model::registerPush
                                 )
                             }
                         }
@@ -192,6 +201,23 @@ fun ParentApp(model: ParentModel) {
                         state = state,
                         childId = reviewChildId,
                         requestId = reviewRequestId,
+                        onClose = {
+                            model.clearPendingRequest()
+                            model.clearPendingChild()
+                        }
+                    )
+                }
+
+                val changeChild = state.children.firstOrNull { it.childId == reviewChildId }
+                val changeEvent = changeChild?.events?.firstOrNull {
+                    it.id == reviewRequestId && it.kind == "request"
+                }
+                if (changeChild != null && changeEvent != null) {
+                    ChangeRequestDialog(
+                        model = model,
+                        state = state,
+                        child = changeChild,
+                        event = changeEvent,
                         onClose = {
                             model.clearPendingRequest()
                             model.clearPendingChild()
@@ -382,6 +408,17 @@ private fun ChildrenPage(
     ) {
         SummaryCard(state = state, onAddChild = onAddChild)
 
+        if (state.isOffline) {
+            SectionCard {
+                NoticeCard(
+                    symbol = Icons.Rounded.Info,
+                    title = "Offline",
+                    message = "Showing the last data saved on this phone. Tap refresh to try the family server again.",
+                    tint = palette.orange
+                )
+            }
+        }
+
         if (state.children.isEmpty()) {
             if (state.isLoading) {
                 SectionCard {
@@ -432,6 +469,7 @@ private fun SummaryCard(state: ParentModel.State, onAddChild: () -> Unit) {
                 tint = if (state.children.isEmpty()) p.orange else p.accent
             )
             Spacer(Modifier.weight(1f))
+            if (state.isOffline) StatusBadge(text = "Offline", tint = p.red)
             if (state.openRequests > 0) StatusBadge(text = "${state.openRequests} site request${if (state.openRequests == 1) "" else "s"}", tint = p.orange)
             if (state.hasUnseenAlerts) StatusBadge(text = "New alerts", tint = p.red)
         }
@@ -532,7 +570,9 @@ private fun AlertsPage(
     onRefresh: () -> Unit,
     onViewed: () -> Unit,
     onUnlink: (String) -> Unit,
-    onReviewRequest: (String, String) -> Unit
+    onReviewRequest: (String, String) -> Unit,
+    onOpenChange: (String, String) -> Unit,
+    onOpenChild: (String) -> Unit
 ) {
     val alerts = state.alerts
     var confirmUnlink by remember { mutableStateOf<AlertItem?>(null) }
@@ -558,21 +598,34 @@ private fun AlertsPage(
                 )
             }
         } else {
+            if (state.hasUnseenAlerts) {
+                GlassButton(
+                    text = "Mark all read",
+                    onClick = onViewed,
+                    prominent = false,
+                    icon = Icons.Rounded.CheckCircle
+                )
+            }
             CardGroup(
                 title = "Child activity",
-                footer = "Newest first. A notification is sent when a new event arrives."
+                footer = "Newest first. Tap a request to answer it, or any other alert to open the child page."
             ) {
                 val items = alerts.take(40)
                 items.forEachIndexed { index, item ->
+                    val isSiteRequest = item.event.kind == "request" &&
+                        item.child.requests.any { it.id == item.event.id }
+                    val openRow: () -> Unit = when {
+                        isSiteRequest -> { { onReviewRequest(item.child.childId, item.event.id) } }
+                        item.event.kind == "request" -> { { onOpenChange(item.child.childId, item.event.id) } }
+                        else -> { { onOpenChild(item.child.childId) } }
+                    }
                     AlertRow(
                         child = item.child,
                         event = item.event,
                         onUnlink = if (item.event.kind == "unlink") {
                             { confirmUnlink = item }
                         } else null,
-                        onOpen = if (item.event.kind == "request" && item.child.requests.any { it.id == item.event.id }) {
-                            { onReviewRequest(item.child.childId, item.event.id) }
-                        } else null
+                        onOpen = openRow
                     )
                     if (index != items.lastIndex) ParentDivider()
                 }
@@ -625,6 +678,27 @@ private fun AlertRow(
                 }
             }
         }
+        when {
+            event.kind == "request" || event.kind == "unlink" -> {
+                val badge = when (event.decision) {
+                    "allowed" -> "Accepted"
+                    "denied" -> "Declined"
+                    else -> "Review"
+                }
+                val badgeTint = when (event.decision) {
+                    "allowed" -> p.accent
+                    "denied" -> p.red
+                    else -> p.orange
+                }
+                StatusBadge(text = badge, tint = badgeTint)
+            }
+            onOpen != null -> Icon(
+                Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = p.body.copy(alpha = 0.6f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
 
@@ -639,12 +713,20 @@ private fun SettingsPage(
     onDismissMessage: () -> Unit,
     onInvite: () -> Unit,
     onClearInvite: () -> Unit,
-    onDeleteFamily: () -> Unit
+    onDeleteFamily: () -> Unit,
+    onRegisterPush: () -> Unit
 ) {
+    val context = LocalContext.current
     var name by remember(state.parentName) { mutableStateOf(state.parentName) }
     var confirmDisconnect by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var notificationsOn by remember {
+        mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        notificationsOn = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
     LaunchedEffect(state.inviteCode) {
         while (state.inviteCode != null) {
             now = System.currentTimeMillis()
@@ -662,6 +744,19 @@ private fun SettingsPage(
             title = "Notifications",
             footer = "Android asks for permission the first time the app opens. You can change it later in the Settings app."
         ) {
+            StatusRow(
+                symbol = Icons.Rounded.Notifications,
+                title = "App notifications",
+                value = if (notificationsOn) "On" else "Off",
+                isOn = notificationsOn
+            )
+            ParentDivider()
+            StatusRow(
+                symbol = Icons.Rounded.Dns,
+                title = "Push registration",
+                value = if (state.pushOn) "On" else "Off",
+                isOn = state.pushOn
+            )
             NoticeCard(
                 symbol = Icons.Rounded.Notifications,
                 title = "Child alerts",
@@ -672,6 +767,30 @@ private fun SettingsPage(
                 },
                 tint = palette.accent
             )
+            GlassButton(
+                text = "Open Notification Settings",
+                onClick = {
+                    try {
+                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                    } catch (_: Exception) {
+                        // Some phones do not expose this screen.
+                    }
+                },
+                prominent = false,
+                icon = Icons.Rounded.Notifications
+            )
+            if (state.token != null) {
+                GlassButton(
+                    text = if (state.pushOn) "Refresh Push Registration" else "Retry Push Registration",
+                    onClick = onRegisterPush,
+                    prominent = false,
+                    icon = Icons.Rounded.Notifications
+                )
+            }
         }
 
         CardGroup(
@@ -989,9 +1108,15 @@ private fun ChildDetailScreen(
                 onReload = { model.refresh(silent = true) }
             ) {
                 statusSection(child)
-                requestsSection(child) { request, allow, minutes ->
-                    model.answerRequest(child.childId, request.id, allow, minutes)
-                }
+                requestsSection(
+                    child = child,
+                    onAnswer = { request, allow, minutes ->
+                        model.answerRequest(child.childId, request.id, allow, minutes)
+                    },
+                    onOpen = { request ->
+                        model.reviewRequest(child.childId, request.id)
+                    }
+                )
                 filtersSection(child, draft, ::set)
                 keywordsSection(draft, ::set, newKeyword, { newKeyword = it }, { localError = it })
                 blockedSitesSection(child, draft, ::set, newSite, { newSite = it }, { localError = it })
@@ -1682,7 +1807,11 @@ private fun allowedSitesSection(
 }
 
 @Composable
-private fun requestsSection(child: ChildRecord, onAnswer: (SiteRequest, Boolean, Long?) -> Unit) {
+private fun requestsSection(
+    child: ChildRecord,
+    onAnswer: (SiteRequest, Boolean, Long?) -> Unit,
+    onOpen: (SiteRequest) -> Unit
+) {
     val p = palette
     CardGroup(
         title = "Site requests",
@@ -1698,11 +1827,13 @@ private fun requestsSection(child: ChildRecord, onAnswer: (SiteRequest, Boolean,
         } else {
             val requests = child.requests
                 .sortedWith(compareByDescending<SiteRequest> { it.isOpen }.thenByDescending { it.at })
-                .take(10)
+                .take(20)
             requests.forEachIndexed { index, request ->
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (request.isOpen) Modifier.clickable { onOpen(request) } else Modifier),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1734,6 +1865,14 @@ private fun requestsSection(child: ChildRecord, onAnswer: (SiteRequest, Boolean,
                                 color = p.body
                             )
                         }
+                        if (request.isOpen) {
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = p.body.copy(alpha = 0.6f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                     if (request.isOpen) {
                         Row(
@@ -1751,8 +1890,16 @@ private fun requestsSection(child: ChildRecord, onAnswer: (SiteRequest, Boolean,
                         }
                     } else {
                         StatusBadge(
-                            text = if (request.wasAllowed) "Allowed · ${expiryText(request.until)}" else "Denied",
-                            tint = if (request.wasAllowed) p.accent else p.red
+                            text = when {
+                                request.wasExpired -> "Expired"
+                                request.wasAllowed -> "Allowed · ${expiryText(request.until)}"
+                                else -> "Denied"
+                            },
+                            tint = when {
+                                request.wasExpired -> p.body
+                                request.wasAllowed -> p.accent
+                                else -> p.red
+                            }
                         )
                     }
                 }
@@ -2153,6 +2300,125 @@ private fun eventSymbol(event: ChildEvent): ImageVector = when (event.kind) {
     else -> Icons.Rounded.Notifications
 }
 
+// MARK: - Change request dialog
+
+/** What Accept will change for a request event, when the parent app knows it. */
+private fun describeChange(event: ChildEvent): String? {
+    val change = event.change
+    if (change != null) {
+        val key = change.key.trim().lowercase()
+        val value = change.value.trim().lowercase()
+        val label = when (key) {
+            "adultfilter" -> "Adult content filter"
+            "skinmask" -> "Skin filter"
+            "filtervpn" -> "Filter VPN"
+            "safesearch" -> "Safe search"
+            "allowothervpn" -> "Allow other VPNs"
+            "paused" -> "Pause restrictions"
+            "scheduleon" -> "App schedule"
+            "quieton" -> "Quiet hours"
+            "dailylimit" -> "Daily screen time limit"
+            "keepessentials" -> "Keep Phone and Messages usable"
+            "denyremoval" -> "Block Netlock removal"
+            "denyinstalls" -> "Block new app installs"
+            "parentonly" -> "Parent-only settings"
+            "appslocked" -> "Locked apps"
+            else -> null
+        }
+        if (label != null) {
+            val shown = when (value) {
+                "true" -> "On"
+                "false" -> "Off"
+                else -> value
+            }
+            return "$label: $shown"
+        }
+    }
+    val text = event.detail.lowercase()
+    return when {
+        text.contains("turn off adult content") -> "Adult content filter: Off"
+        text.contains("turn off the skin filter") -> "Skin filter: Off"
+        text.contains("turn off the filter vpn") -> "Filter VPN: Off"
+        text.contains("allow other vpns") -> "Allow other VPNs: change the current setting"
+        text.contains("pause restrictions") -> "Pause restrictions: On"
+        text.contains("turn off the schedule") -> "App schedule: Off"
+        text.contains("turn off the daily limit") -> "Daily screen time limit: Off"
+        text.contains("turn off quiet hours") || text.contains("turn off bedtime") -> "Quiet hours: Off"
+        text.contains("allow new app installs") -> "Block new app installs: Off"
+        text.contains("allow netlock to be deleted") -> "Block Netlock removal: Off"
+        else -> null
+    }
+}
+
+/**
+ * Accept or decline a change request the child phone sent. Accept applies the
+ * requested setting when the app knows it, then answers the request.
+ */
+@Composable
+private fun ChangeRequestDialog(
+    model: ParentModel,
+    state: ParentModel.State,
+    child: ChildRecord,
+    event: ChildEvent,
+    onClose: () -> Unit
+) {
+    val p = palette
+    var busy by remember(event.id) { mutableStateOf(false) }
+    val decision = event.decision
+    LaunchedEffect(decision, state.error) {
+        if (decision != null || state.error != null) busy = false
+    }
+    val changeText = describeChange(event)
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        title = { Text(event.title()) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(child.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = p.ink)
+                Text(event.detail, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+                Text(timeText(event.at), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+                when (decision) {
+                    "allowed" -> StatusBadge(text = "Accepted", tint = p.accent)
+                    "denied" -> StatusBadge(text = "Declined", tint = p.red)
+                    null -> {
+                        if (busy) {
+                            Text("Sending…", fontSize = 14.sp, color = p.body)
+                        } else {
+                            if (changeText != null) {
+                                Text(
+                                    "Accept will set $changeText on the child phone.",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.body
+                                )
+                            }
+                            AnswerChip("Accept", Modifier.fillMaxWidth()) {
+                                if (!busy) {
+                                    busy = true
+                                    model.answerEventRequest(child.childId, event.id, true)
+                                }
+                            }
+                            AnswerChip("Decline", Modifier.fillMaxWidth(), danger = true) {
+                                if (!busy) {
+                                    busy = true
+                                    model.answerEventRequest(child.childId, event.id, false)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (decision != null) {
+                TextButton(onClick = onClose) { Text("Close") }
+            } else {
+                TextButton(onClick = onClose, enabled = !busy) { Text("Cancel") }
+            }
+        }
+    )
+}
+
 // MARK: - Site request screen
 
 /**
@@ -2269,8 +2535,16 @@ private fun RequestReviewScreen(
                     }
                     else -> SectionCard {
                         StatusBadge(
-                            text = if (request.wasAllowed) "Allowed · ${expiryText(request.until)}" else "Denied",
-                            tint = if (request.wasAllowed) p.accent else p.red
+                            text = when {
+                                request.wasExpired -> "Expired"
+                                request.wasAllowed -> "Allowed · ${expiryText(request.until)}"
+                                else -> "Denied"
+                            },
+                            tint = when {
+                                request.wasExpired -> p.body
+                                request.wasAllowed -> p.accent
+                                else -> p.red
+                            }
                         )
                         GlassButton(text = "Done", onClick = onClose)
                     }

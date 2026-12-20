@@ -453,6 +453,125 @@ check("child record is gone after family delete", delSync.status === 401);
 const delList = await call("GET", "/children", { token: delToken });
 check("parent token is gone after family delete", delList.status === 401);
 
+// 17b. Health check needs no auth.
+const health = await call("GET", "/health");
+check("health check returns ok", health.status === 200 && health.data.ok === true);
+
+// 17c. Structured change requests on events.
+const changeEvent = await childCall("POST", "/event", childExtras, {
+  kind: "request",
+  detail: "Turn off the adult filter.",
+  change: { key: "adultFilter", value: false },
+});
+check(
+  "structured event change is stored",
+  changeEvent.status === 200 &&
+    changeEvent.data.event.change?.key === "adultFilter" &&
+    changeEvent.data.event.change?.value === false
+);
+const changeRead = await call("GET", `/child/${childExtras.childId}`, { token: otherToken });
+const storedChange = changeRead.data.child.events.find((e) => e.id === changeEvent.data.event.id);
+check("parent sees the structured change", storedChange && storedChange.change?.key === "adultFilter" && storedChange.change?.value === false);
+const changeList = await call("GET", "/children", { token: otherToken });
+const listedChange = changeList.data.children
+  .find((c) => c.childId === childExtras.childId)
+  .events.find((e) => e.id === changeEvent.data.event.id);
+check("children list carries the structured change", listedChange && listedChange.change?.value === false);
+const badKey = await childCall("POST", "/event", childExtras, {
+  kind: "request",
+  detail: "Unknown setting change.",
+  change: { key: "appLimits", value: [] },
+});
+check("unknown change key is dropped", badKey.status === 200 && !badKey.data.event.change);
+const badValue = await childCall("POST", "/event", childExtras, {
+  kind: "request",
+  detail: "Bad value for a known setting.",
+  change: { key: "adultFilter", value: "off" },
+});
+check("bad change value is dropped", badValue.status === 200 && !badValue.data.event.change);
+const numberChange = await childCall("POST", "/event", childExtras, {
+  kind: "request",
+  detail: "Change the daily limit.",
+  change: { key: "dailyLimit", value: 90 },
+});
+check(
+  "number change is stored",
+  numberChange.status === 200 && numberChange.data.event.change?.key === "dailyLimit" && numberChange.data.event.change?.value === 90
+);
+
+// 17d. Answering an event request (change request).
+const answerChange = await call("POST", `/child/${childExtras.childId}/event-request`, {
+  token: otherToken,
+  body: { eventId: changeEvent.data.event.id, allow: true },
+});
+check(
+  "parent accepts a change request",
+  answerChange.status === 200 &&
+    answerChange.data.event.decision === "allowed" &&
+    answerChange.data.event.decidedAt > 0
+);
+const answerChangeAgain = await call("POST", `/child/${childExtras.childId}/event-request`, {
+  token: otherToken,
+  body: { eventId: changeEvent.data.event.id, allow: false },
+});
+check("answered change request cannot be answered twice", answerChangeAgain.status === 409);
+const answerDecline = await call("POST", `/child/${childExtras.childId}/event-request`, {
+  token: otherToken,
+  body: { eventId: numberChange.data.event.id, allow: false },
+});
+check(
+  "parent declines a change request",
+  answerDecline.status === 200 && answerDecline.data.event.decision === "denied"
+);
+const answerUnknown = await call("POST", `/child/${childExtras.childId}/event-request`, {
+  token: otherToken,
+  body: { eventId: "missing-event", allow: true },
+});
+check("unknown event request is not found", answerUnknown.status === 404);
+const answerWrongFamily = await call("POST", `/child/${childExtras.childId}/event-request`, {
+  token,
+  body: { eventId: numberChange.data.event.id, allow: true },
+});
+check("other family cannot answer a change request", answerWrongFamily.status === 404);
+const answerBadAuth = await call("POST", `/child/${childExtras.childId}/event-request`, {
+  body: { eventId: numberChange.data.event.id, allow: true },
+});
+check("change request answer needs a parent token", answerBadAuth.status === 401);
+
+// 17e. Open site requests expire after the TTL.
+const oldReqRes = await childCall("POST", "/request", childExtras, { domain: "old.example.com" });
+check("child can ask for a site before expiry test", oldReqRes.status === 200 && oldReqRes.data.request.state === "open");
+const freshReqRes = await childCall("POST", "/request", childExtras, { domain: "fresh.example.com" });
+const reqKey = `child:${childExtras.childId}:requests`;
+const storedReqs = await env.NETLOCK.get(reqKey, "json");
+const oldAt = Date.now() - 15 * 24 * 60 * 60 * 1000;
+for (const item of storedReqs) {
+  if (item.id === oldReqRes.data.request.id) item.at = oldAt;
+}
+await env.NETLOCK.put(reqKey, JSON.stringify(storedReqs));
+const expiredRead = await call("GET", `/child/${childExtras.childId}`, { token: otherToken });
+const expiredItem = expiredRead.data.child.requests.find((r) => r.id === oldReqRes.data.request.id);
+const freshItem = expiredRead.data.child.requests.find((r) => r.id === freshReqRes.data.request.id);
+check("old open request is shown as expired", expiredItem && expiredItem.state === "expired");
+check("fresh open request stays open", freshItem && freshItem.state === "open");
+const expiredStored = await env.NETLOCK.get(reqKey, "json");
+check(
+  "expired state is saved on load",
+  expiredStored.find((r) => r.id === oldReqRes.data.request.id)?.state === "expired"
+);
+const syncExpired = await childCall("GET", "/sync", childExtras);
+check(
+  "child sync shows the request as expired",
+  syncExpired.data.requests.find((r) => r.id === oldReqRes.data.request.id)?.state === "expired"
+);
+const expiredAnswer = await call("POST", `/child/${childExtras.childId}/request`, {
+  token: otherToken,
+  body: { id: oldReqRes.data.request.id, allow: true },
+});
+check("expired request cannot be answered", expiredAnswer.status === 409);
+const openCount = expiredRead.data.child.requests.filter((r) => r.state === "open").length;
+check("expired request does not count as open", openCount === 1 && freshItem.state === "open");
+
 // 18. Optional CORS origin.
 const corsEnv = { ...env, CORS_ORIGIN: "https://app.example" };
 const corsReq = new Request("https://worker.test/children", { headers: { origin: "https://app.example" } });

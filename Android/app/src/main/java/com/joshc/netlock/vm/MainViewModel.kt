@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -272,8 +273,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun askParent(detail: String) {
         if (!_state.value.family.linked) return
-        FamilyLink.report("request", detail)
+        FamilyLink.report("request", detail, buildChange(detail))
         _state.update { it.copy(message = text(R.string.parent_request_sent)) }
+    }
+
+    /**
+     * Maps a PIN-gated request title to a structured setting change for the
+     * parent app. Returns null when the request is not a known setting change.
+     */
+    private fun buildChange(detail: String): JSONObject? {
+        val lower = detail.lowercase()
+        return when {
+            lower.contains("turn off adult content") ||
+                lower.contains(text(R.string.pin_adult_off_title).lowercase()) ->
+                JSONObject().put("key", "adultFilter").put("value", false)
+            lower.contains("turn off the skin filter") ->
+                JSONObject().put("key", "skinMask").put("value", false)
+            lower.contains("turn off the filter vpn") ||
+                lower.contains(text(R.string.pin_stop_title).lowercase()) ->
+                JSONObject().put("key", "filterVpn").put("value", false)
+            lower.contains("allow other vpn") ->
+                JSONObject().put("key", "allowOtherVPN").put("value", !Prefs.allowOtherVPN)
+            lower.contains("pause restrictions") ||
+                lower.contains(text(R.string.pin_pause_title).lowercase()) ->
+                JSONObject().put("key", "paused").put("value", true)
+            lower.contains("turn off the schedule") ->
+                JSONObject().put("key", "scheduleOn").put("value", false)
+            lower.contains("turn off the daily limit") ->
+                JSONObject().put("key", "dailyLimit").put("value", 0)
+            lower.contains("turn off quiet hours") || lower.contains("turn off bedtime") ->
+                JSONObject().put("key", "quietOn").put("value", false)
+            lower.contains("allow new app installs") ->
+                JSONObject().put("key", "denyInstalls").put("value", false)
+            lower.contains("allow netlock to be deleted") ||
+                lower.contains(text(R.string.pin_uninstall_title).lowercase()) ->
+                JSONObject().put("key", "denyRemoval").put("value", false)
+            lower.contains("turn off safe search") ||
+                lower.contains(text(R.string.pin_safe_search_title).lowercase()) ->
+                JSONObject().put("key", "safeSearch").put("value", false)
+            else -> null
+        }
     }
 
     // MARK: - Filter

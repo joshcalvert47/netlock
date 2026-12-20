@@ -260,7 +260,8 @@ private fun AskParentCard(
     val p = palette
     var domain by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
-    val sent = remember(requests) { requests.map { it.domain }.toSet() }
+    // Only one open request per site. A denied or expired request can be sent again.
+    val sent = remember(requests) { requests.filter { it.state == "open" }.map { it.domain }.toSet() }
     val openCount = requests.count { it.state == "open" }
     CardGroup(title = stringResource(R.string.family_request_title)) {
         Text(
@@ -333,9 +334,13 @@ private fun AskParentCard(
 private fun RequestsCard(requests: List<SiteRequest>) {
     val p = palette
     CardGroup(title = stringResource(R.string.family_requests_title)) {
+        val now = System.currentTimeMillis()
         for (request in requests.take(10)) {
-            val (label, tint) = when (request.state) {
-                "allowed" -> {
+            val expired = request.state == "expired" ||
+                (request.state == "allowed" && request.until != null && request.until in 1 until now)
+            val (label, tint) = when {
+                expired -> stringResource(R.string.family_request_expired) to p.body
+                request.state == "allowed" -> {
                     val until = request.until
                     val text = if (until == null || until <= 0) {
                         stringResource(R.string.family_request_allowed)
@@ -347,7 +352,7 @@ private fun RequestsCard(requests: List<SiteRequest>) {
                     }
                     text to p.accent
                 }
-                "denied" -> stringResource(R.string.family_request_denied) to p.red
+                request.state == "denied" -> stringResource(R.string.family_request_denied) to p.red
                 else -> stringResource(R.string.family_request_open) to p.orange
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

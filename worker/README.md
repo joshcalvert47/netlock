@@ -85,6 +85,8 @@ Settings, Variables and Secrets):
 |---|---|
 | `APNS_KEY_P8` | The `.p8` key from the Apple developer account (whole text, newlines may be literal `\n`) |
 | `APNS_KEY_ID` | Key ID of the APNs key |
+| `APNS_KEY_P8_SANDBOX` | Optional. A second `.p8` key for debug builds when the main key is sandbox-restricted or production-only |
+| `APNS_KEY_ID_SANDBOX` | Key ID of the sandbox key |
 | `APNS_TEAM_ID` | Apple team ID |
 | `APNS_TOPIC_PARENT` | Parent bundle id (default `com.joshc.Netlock.Parent`) |
 | `APNS_TOPIC_CHILD` | Child bundle id (default `com.joshc.Netlock`) |
@@ -113,6 +115,7 @@ Parent routes need `Authorization: Bearer <token>`. Child routes need
 `Authorization: Bearer <secret>` and `X-Child-Id: <childId>`. The old
 `?childId=&secret=` query form is accepted for older app builds only.
 
+- `GET /health` - no auth. Returns `{ ok: true }`.
 - `POST /pair/start` - child starts linking. Body `{ name, platform, model, settings? }`.
   Returns `{ childId, secret, code, expiresIn }`. Limited to 10 per IP per hour.
   Unclaimed records expire after 24 hours.
@@ -130,6 +133,11 @@ Parent routes need `Authorization: Bearer <token>`. Child routes need
 - `POST /child/{childId}/request` - parent answers a site request. Body
   `{ id, allow, minutes }` (`minutes` null = always). Allowing adds the site to
   the child's `allow` list and bumps the settings version. Returns `{ request, settings }`.
+  Open requests older than 14 days are marked `expired` when loaded.
+- `POST /child/{childId}/event-request` - parent answers a change request event.
+  Body `{ eventId, allow }`. Sets `decision` (`allowed` or `denied`) and
+  `decidedAt` on the event and pushes the child phone. Returns `{ event }`.
+  404 for an unknown event, 409 if it was already answered.
 - `POST /child/{childId}/unlink` - parent removes the child and deletes its records.
 - `POST /parent/push` - parent registers its push token `{ platform, token }`.
   `DELETE /parent/push` removes it.
@@ -148,7 +156,10 @@ Parent routes need `Authorization: Bearer <token>`. Child routes need
   `DELETE /push` removes it.
 - `POST /request` - child asks for a blocked site. Body `{ domain, note? }`.
   Returns `{ request }`. One open request per domain, at most 5 open.
-- `POST /event` - child reports an event. Body `{ kind, detail }`.
+- `POST /event` - child reports an event. Body `{ kind, detail, change? }`.
+  `change` is optional `{ key, value }` for a setting change request; only known
+  primitive settings keys with a matching bool or number value are kept, and
+  the worker stores them on the event as `change`.
 - `POST /unlink` - child asks to end the link. It does not end it: the server
   records an `unlink` event and pushes the parent, who confirms from the parent app.
 

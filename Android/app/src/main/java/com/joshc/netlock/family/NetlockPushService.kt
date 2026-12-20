@@ -33,11 +33,14 @@ class NetlockPushService : FirebaseMessagingService() {
         val ctx = applicationContext
         FamilyLink.tick(ctx, force = true)
 
-        val title = message.notification?.title
-            ?: message.data["title"]
+        // A message with a notification payload is already shown by Android
+        // while the app is in the background. Posting it again here would show
+        // two notifications for one push, so only post data-only messages.
+        if (message.notification != null) return
+
+        val title = message.data["title"]
             ?: getString(R.string.family_push_title)
-        val body = message.notification?.body
-            ?: message.data["body"]
+        val body = message.data["body"]
             ?: getString(R.string.family_push_body)
         post(ctx, title, body)
     }

@@ -323,9 +323,12 @@ Push is optional. Without the secrets the apps compile and poll instead.
   `com.joshc.Netlock.Parent` App IDs. Create an APNs `.p8` key in the Apple
   developer account. Set these Worker secrets (see `worker/README.md`):
   `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC_PARENT`,
-  `APNS_TOPIC_CHILD`, and `APNS_ENV=sandbox` for debug builds. Both apps already
-  have the `aps-environment` entitlement. The apps register their device token
-  with the Worker; no Firebase SDK is needed on iOS.
+  `APNS_TOPIC_CHILD`, and `APNS_ENV=sandbox` for debug builds. Apple can limit a
+  key to sandbox or production only. If the main key fails in sandbox with
+  `BadEnvironmentKeyInToken`, create a key with Sandbox & Production (or
+  Sandbox) scope and set `APNS_KEY_P8_SANDBOX` and `APNS_KEY_ID_SANDBOX`. Both
+  apps already have the `aps-environment` entitlement. The apps register their
+  device token with the Worker; no Firebase SDK is needed on iOS.
 - **Android (FCM).** Create a Firebase project, add both Android apps
   (`com.joshc.netlock` and `com.joshc.netlock.parent`), put
   `google-services.json` in `Android/app/` and `Android/parent/`, and set the
