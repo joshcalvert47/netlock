@@ -12,14 +12,16 @@ struct OnboardingView: View {
     /// When setup is reopened from the dashboard, pick up at the first missing
     /// layer instead of replaying the introduction and finished steps.
     var startAtFirstIncomplete = false
+    /// Parent protecting their own phone: stays on one device and does not show the parent link step.
+    var forOwnDevice = false
 
     private enum Step: Int, CaseIterable, Identifiable {
-        case welcome, safari, screenTime, adult, dns, apps, link, pin, done
+        case welcome, safari, screenTime, dns, adult, apps, schedule, link, done
 
         var id: Int { rawValue }
 
         /// The hands-on steps, in order. Welcome and the summary are not counted.
-        static let tasks: [Step] = [.safari, .screenTime, .adult, .dns, .apps, .link, .pin]
+        static let tasks: [Step] = [.safari, .screenTime, .dns, .adult, .apps, .schedule, .link]
 
         var isTask: Bool { Self.tasks.contains(self) }
 
@@ -36,8 +38,8 @@ struct OnboardingView: View {
             case .adult: "hand.raised.fill"
             case .dns: "network"
             case .apps: "lock.fill"
-            case .link: "person.2.fill"
-            case .pin: "person.badge.key.fill"
+            case .schedule: "calendar.badge.clock"
+            case .link: "person.badge.key.fill"
             case .done: "checkmark.shield.fill"
             }
         }
@@ -51,8 +53,8 @@ struct OnboardingView: View {
             case .adult: "Filter adult websites"
             case .dns: "Turn on the filter VPN"
             case .apps: "Lock apps (optional)"
-            case .link: "Link to a parent (optional)"
-            case .pin: "Set a parent PIN"
+            case .schedule: "Choose a schedule (optional)"
+            case .link: "Set a parent PIN and link a parent"
             case .done: "You're all set"
             }
         }
@@ -71,10 +73,10 @@ struct OnboardingView: View {
                 "Netlock runs the VPN connection itself and filters DNS inside it, so every app is covered. You can allow another VPN to run for up to 1 hour in the VPN tab; then Netlock reconnects."
             case .apps:
                 "Selected apps can't be opened while protection is on. This step is optional."
+            case .schedule:
+                "Set quiet hours, a daily time limit or a block schedule for chosen apps. Every part of this step is optional."
             case .link:
-                "A linked parent phone can change filters, sites and app locks from their own phone. The filter keeps working when this phone is offline. This step is optional."
-            case .pin:
-                "The PIN is required before protection can be turned off inside Netlock. A Screen Time passcode stops Settings being changed — set one here, or on the family organizer's iPhone."
+                "The PIN is required before protection can be turned off inside Netlock. Linking a parent phone is optional. A Screen Time passcode stops Settings being changed — set one here, or on the family organizer's iPhone."
             case .done:
                 "Protection is running. You can change any layer later from the tabs in the app."
             }
@@ -89,8 +91,8 @@ struct OnboardingView: View {
             case .adult: "Let's keep adult sites out of reach."
             case .dns: "Netlock becomes the VPN, so nothing slips past the filter."
             case .apps: "Anything you'd rather lock away? Pick it here."
-            case .link: "Want a parent phone to manage this iPhone? Link it here."
-            case .pin: "Almost done: a PIN only a parent knows."
+            case .schedule: "Pick quiet hours or a daily limit if you want them."
+            case .link: "Almost done: set a PIN, and link a parent phone if you want one."
             case .done: "All set. This iPhone is safer now."
             }
         }
@@ -222,7 +224,7 @@ struct OnboardingView: View {
         if !model.adultFilterOn { return .adult }
         if !(model.dnsInstalled && model.dnsEnabled) { return .dns }
         if model.lockedAppsCount > 0, !model.appsShielded { return .apps }
-        if !model.pinSet || !model.screenTimePasscodeConfirmed { return .pin }
+        if !model.pinSet || !model.screenTimePasscodeConfirmed { return .link }
         return nil
     }
 
@@ -448,8 +450,8 @@ struct OnboardingView: View {
         case .adult: adultContent
         case .dns: dnsContent
         case .apps: appsContent
-        case .link: linkContent
-        case .pin: pinContent
+        case .schedule: scheduleContent
+        case .link: pinAndLinkContent
         case .done: doneContent
         }
     }
@@ -477,34 +479,28 @@ struct OnboardingView: View {
     private var safariContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             card {
-                statusLine(
+                safariRow(
                     "Content blocker",
                     value: model.safariEnabled == true ? "Enabled" : "Not enabled",
-                    isOn: model.safariEnabled
+                    isOn: model.safariEnabled,
+                    identifier: SafariBlockerController.identifier
                 )
-                if model.safariEnabled == false, SystemSettings.canOpenSafariExtensions {
-                    secondaryButton("Turn On Content Blocker") {
-                        SystemSettings.openSafariExtensions(for: SafariBlockerController.identifier)
-                    }
-                }
                 Divider()
-                statusLine(
+                safariRow(
                     "Skin filter",
                     value: model.skinExtensionEnabled == true ? "Enabled" : "Not enabled",
-                    isOn: model.skinExtensionEnabled
+                    isOn: model.skinExtensionEnabled,
+                    identifier: SafariBlockerController.skinIdentifier
                 )
-                if model.skinExtensionEnabled == false, SystemSettings.canOpenSafariExtensions {
-                    secondaryButton("Turn On Skin Filter") {
-                        SystemSettings.openSafariExtensions(for: SafariBlockerController.skinIdentifier)
-                    }
-                }
             }
 
             secondaryButton("Check again", systemImage: "arrow.clockwise") {
                 Task { await model.refresh() }
             }
 
-            note("Turn on both Netlock extensions under Safari → Extensions. Set each one to Allow on All Websites, then come back here.")
+            note(SystemSettings.canOpenSafariExtensions
+                ? "Tap an extension to open its settings. Turn it on, set it to Allow on All Websites, then come back and tap Check again."
+                : "Open Settings → Safari → Extensions. Turn on both Netlock extensions, set each one to Allow on All Websites, then come back and tap Check again.")
         }
     }
 
@@ -628,6 +624,56 @@ struct OnboardingView: View {
             }
 
             note("App locking is optional. Tap Continue without choosing any apps.")
+        }
+    }
+
+    private var scheduleContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            card {
+                CardToggle(
+                    symbol: "moon.stars.fill",
+                    title: "Quiet hours",
+                    subtitle: "Blocks chosen apps and most other apps at night",
+                    isOn: Binding(
+                        get: { model.bedtimeOn },
+                        set: { model.setBedtime(on: $0) }
+                    )
+                )
+
+                Divider()
+
+                CardToggle(
+                    symbol: "hourglass",
+                    title: "Daily screen time limit",
+                    subtitle: model.dailyLimitMinutes > 0 ? "\(model.dailyLimitMinutes) minutes a day" : "Two hours a day",
+                    isOn: Binding(
+                        get: { model.dailyLimitMinutes > 0 },
+                        set: { model.setDailyLimit(minutes: $0 ? 120 : nil) }
+                    )
+                )
+
+                Divider()
+
+                CardToggle(
+                    symbol: "calendar.badge.clock",
+                    title: "Block chosen apps on a schedule",
+                    subtitle: "Uses the apps picked for limits",
+                    isOn: Binding(
+                        get: { model.limitScheduleOn },
+                        set: { model.setLimitSchedule(on: $0) }
+                    )
+                )
+            }
+
+            note("All of these are optional. You can change the times later in the Blockers tab.")
+        }
+    }
+
+    @ViewBuilder
+    private var pinAndLinkContent: some View {
+        pinContent
+        if !forOwnDevice {
+            linkContent
         }
     }
 
@@ -755,8 +801,8 @@ struct OnboardingView: View {
         case .adult: "Turn on adult filtering"
         case .dns: "Turn on the filter VPN"
         case .apps: "Continue"
-        case .link: "Continue"
-        case .pin: model.pinSet ? "Set a Screen Time passcode" : "Set a parent PIN"
+        case .schedule: "Continue"
+        case .link: model.pinSet ? "Set a Screen Time passcode" : "Set a parent PIN"
         case .done: "Finish every step to continue"
         case .welcome: "Continue"
         }
@@ -779,10 +825,11 @@ struct OnboardingView: View {
         case .apps:
             // Optional: the parent may skip locking any apps.
             return true
-        case .link:
-            // Optional: the parent may skip linking a parent phone.
+        case .schedule:
+            // Optional: every part of the schedule can stay off.
             return true
-        case .pin:
+        case .link:
+            // The PIN is required; linking a parent phone stays optional.
             return model.pinSet && model.screenTimePasscodeConfirmed
         case .done:
             return allTasksComplete
@@ -851,6 +898,35 @@ struct OnboardingView: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .sectionCard()
+    }
+
+    /// One Safari extension row. Tapping the row opens that extension's own
+    /// settings page when iOS supports the deep link.
+    @ViewBuilder
+    private func safariRow(
+        _ title: String,
+        value: String,
+        isOn: Bool?,
+        identifier: String
+    ) -> some View {
+        if SystemSettings.canOpenSafariExtensions {
+            Button {
+                SystemSettings.openSafariExtensions(for: identifier) {
+                    model.message = "Safari settings did not open. Open Settings → Apps → Safari → Extensions, turn on Netlock, then come back and tap Check again."
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    statusLine(title, value: value, isOn: isOn)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else {
+            statusLine(title, value: value, isOn: isOn)
+        }
     }
 
     private func statusLine(

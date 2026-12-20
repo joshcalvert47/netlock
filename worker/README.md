@@ -88,8 +88,8 @@ Settings, Variables and Secrets):
 | `APNS_KEY_P8_SANDBOX` | Optional. A second `.p8` key for debug builds when the main key is sandbox-restricted or production-only |
 | `APNS_KEY_ID_SANDBOX` | Key ID of the sandbox key |
 | `APNS_TEAM_ID` | Apple team ID |
-| `APNS_TOPIC_PARENT` | Parent bundle id (default `com.joshc.Netlock.Parent`) |
-| `APNS_TOPIC_CHILD` | Child bundle id (default `com.joshc.Netlock`) |
+| `APNS_TOPIC_PARENT` | Old separate parent app bundle id. Not used by the unified app |
+| `APNS_TOPIC_CHILD` | Unified app bundle id (default `com.joshc.Netlock`) |
 | `APNS_ENV` | `sandbox` for debug builds, unset or `production` for release. `development` and `dev` also mean sandbox. |
 | `FCM_SERVICE_ACCOUNT` | The whole Firebase service account JSON as one string (project with the Android apps) |
 | `CORS_ORIGIN` | Optional. Only set it if a web page must call the API |

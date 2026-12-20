@@ -778,7 +778,9 @@ async function pushDevice(env, platform, token, message) {
         console.warn("APNs push skipped: APNS_KEY_P8, APNS_KEY_ID and APNS_TEAM_ID are not set");
         return { sent: false };
       }
-      const topic = message.parent ? (env.APNS_TOPIC_PARENT || "com.joshc.Netlock.Parent") : (env.APNS_TOPIC_CHILD || "com.joshc.Netlock");
+      // One app now serves both parent and child mode, so one bundle id gets
+      // every push.
+      const topic = env.APNS_TOPIC_CHILD || env.APNS_TOPIC_PARENT || "com.joshc.Netlock";
       const apnsEnv = String(env.APNS_ENV || "").trim().toLowerCase();
       const configuredSandbox = apnsEnv === "sandbox" || apnsEnv === "development" || apnsEnv === "dev";
       let result = await sendApns(env, token, topic, message, configuredSandbox);
@@ -1379,13 +1381,26 @@ export default {
       if (!auth) return fail("This link is not valid any more.", 401);
       const { childId } = auth;
       const existing = await env.NETLOCK.get(keyStatus(childId), "json");
-      // Limit writes to one per 20 seconds per child so a retry loop cannot
-      // use up the KV write allowance.
-      if (existing && existing.lastSeen && Date.now() - existing.lastSeen < 20_000) {
-        return ok({ ok: true, throttled: true });
-      }
       const body = await readJson(request);
       const status = sanitiseStatus(body);
+      // KV allows only 1,000 writes a day on the free plan. A status write
+      // every sync would use that up with one phone. Write at once when the
+      // state changes, otherwise refresh the heartbeat every 15 minutes.
+      const core = (value) => JSON.stringify({
+        running: !!value.running,
+        paused: !!value.paused,
+        revoked: !!value.revoked,
+        pinSet: !!value.pinSet,
+        canary: value.canary || "unknown",
+        appVersion: value.appVersion || "",
+        deviceName: value.deviceName || "",
+        deviceModel: value.deviceModel || "",
+      });
+      const unchanged = existing && core(existing) === core(status);
+      const fresh = existing && existing.lastSeen && Date.now() - existing.lastSeen < 15 * 60 * 1000;
+      if (unchanged && fresh) {
+        return ok({ ok: true, throttled: true });
+      }
       await env.NETLOCK.put(keyStatus(childId), JSON.stringify(status));
       // Keep the device name and model the child phone reports, so a parent
       // phone always sees which phone it is looking at.

@@ -80,16 +80,16 @@ struct ChildDetailView: View {
             if let child {
                 content(child)
             } else {
-                DetailScaffold(
+                ParentDetailScaffold(
                     symbol: "iphone.slash",
                     title: "Child",
                     subtitle: "Not linked",
                     onRefresh: nil
                 ) {
-                    Card {
-                        NoticeCard(
+                    ParentCard {
+                        ParentNoticeCard(
                             symbol: "iphone.slash",
-                            tint: Theme.orange,
+                            tint: ParentTheme.orange,
                             title: "Child not found",
                             message: "This child is no longer linked to this parent phone."
                         )
@@ -131,7 +131,7 @@ struct ChildDetailView: View {
 
     @ViewBuilder
     private func content(_ child: ChildRecord) -> some View {
-        DetailScaffold(
+        ParentDetailScaffold(
             symbol: "iphone",
             title: child.name,
             subtitle: child.status.stateText,
@@ -155,10 +155,10 @@ struct ChildDetailView: View {
             thisChildSection(child)
 
             if let message = model.message {
-                Card {
+                ParentCard {
                     Text(message)
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.red)
+                        .foregroundStyle(ParentTheme.red)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -208,9 +208,9 @@ struct ChildDetailView: View {
     }
 
     private func statusTint(_ status: ChildStatus) -> Color {
-        if status.revoked == true { return Theme.red }
-        if status.paused == true { return Theme.orange }
-        return status.isHealthy ? Theme.accent : Color.secondary
+        if status.revoked == true { return ParentTheme.red }
+        if status.paused == true { return ParentTheme.orange }
+        return status.isHealthy ? ParentTheme.accent : Color.secondary
     }
 
     // MARK: - Sections
@@ -223,18 +223,18 @@ struct ChildDetailView: View {
     private func statusSection(_ child: ChildRecord) -> some View {
         let status = child.status
         let tint = statusTint(status)
-        return CardGroup(title: "Status") {
+        return ParentCardGroup(title: "Status") {
             HStack(alignment: .center) {
-                StatusBadge(text: status.stateText, tint: tint)
+                ParentStatusBadge(text: status.stateText, tint: tint)
                 Spacer(minLength: 0)
                 Text(status.lastSeenText)
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.body)
+                    .foregroundStyle(ParentTheme.body)
             }
 
             Divider()
 
-            StatusRow(
+            ParentStatusRow(
                 symbol: "hand.raised.fill",
                 title: "Blocked today",
                 value: "\(status.blocked ?? 0)",
@@ -243,7 +243,7 @@ struct ChildDetailView: View {
 
             Divider()
 
-            StatusRow(
+            ParentStatusRow(
                 symbol: "magnifyingglass",
                 title: "Lookups today",
                 value: "\(status.queries ?? 0)",
@@ -252,7 +252,7 @@ struct ChildDetailView: View {
 
             Divider()
 
-            StatusRow(
+            ParentStatusRow(
                 symbol: "checkmark.seal",
                 title: "Leak check",
                 value: status.canaryText,
@@ -261,7 +261,7 @@ struct ChildDetailView: View {
 
             Divider()
 
-            StatusRow(
+            ParentStatusRow(
                 symbol: "person.badge.key",
                 title: "Parent PIN",
                 value: status.pinSet == true ? "Set" : "Not set",
@@ -270,7 +270,7 @@ struct ChildDetailView: View {
 
             Divider()
 
-            StatusRow(
+            ParentStatusRow(
                 symbol: "iphone",
                 title: "Device name",
                 value: child.reportedDeviceName,
@@ -280,7 +280,7 @@ struct ChildDetailView: View {
             if let model = child.model, !model.isEmpty {
                 Divider()
 
-                StatusRow(
+                ParentStatusRow(
                     symbol: "cpu",
                     title: "Device model",
                     value: model,
@@ -291,7 +291,7 @@ struct ChildDetailView: View {
             if let version = status.appVersion, !version.isEmpty {
                 Divider()
 
-                StatusRow(
+                ParentStatusRow(
                     symbol: "info.circle",
                     title: "App version",
                     value: version,
@@ -302,7 +302,7 @@ struct ChildDetailView: View {
             if let linkedAt = child.linkedAt, linkedAt > 0 {
                 Divider()
 
-                StatusRow(
+                ParentStatusRow(
                     symbol: "link",
                     title: "Linked",
                     value: dateText(linkedAt),
@@ -314,14 +314,14 @@ struct ChildDetailView: View {
 
     private func requestsSection(_ child: ChildRecord) -> some View {
         let requests = child.requestList
-        return CardGroup(
+        return ParentCardGroup(
             title: "Site requests",
             footer: "Your child asks for a blocked site from the child app. Allowing a site adds it to the allow list for the chosen time and is applied when the child phone next syncs."
         ) {
             if requests.isEmpty {
                 Text("No site requests from this child phone yet.")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.body)
+                    .foregroundStyle(ParentTheme.body)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 ForEach(requests) { request in
@@ -330,32 +330,32 @@ struct ChildDetailView: View {
                             reviewRequest = request
                         } label: {
                             HStack(alignment: .top, spacing: 12) {
-                                SymbolTile(symbol: "questionmark.bubble.fill", tint: request.isOpen ? Theme.orange : (request.state == "allowed" ? Theme.accent : Theme.red))
+                                ParentSymbolTile(symbol: "questionmark.bubble.fill", tint: request.isOpen ? ParentTheme.orange : (request.state == "allowed" ? ParentTheme.accent : ParentTheme.red))
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(request.domain)
                                         .font(.system(size: 15, weight: .bold))
-                                        .foregroundStyle(Theme.ink)
+                                        .foregroundStyle(ParentTheme.ink)
                                         .lineLimit(1)
                                     if let note = request.note, !note.isEmpty {
                                         Text(note)
                                             .font(.system(size: 13, weight: .semibold))
-                                            .foregroundStyle(Theme.body)
+                                            .foregroundStyle(ParentTheme.body)
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
                                     Text(request.isOpen ? request.timeText : request.stateText)
                                         .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(Theme.body)
+                                        .foregroundStyle(ParentTheme.body)
                                 }
                                 Spacer(minLength: 8)
                                 if !request.isOpen {
-                                    StatusBadge(
+                                    ParentStatusBadge(
                                         text: request.state == "allowed" ? "Allowed" : "Denied",
-                                        tint: request.state == "allowed" ? Theme.accent : Theme.red
+                                        tint: request.state == "allowed" ? ParentTheme.accent : ParentTheme.red
                                     )
                                 } else {
                                     Image(systemName: "chevron.right")
                                         .font(.system(size: 13, weight: .bold))
-                                        .foregroundStyle(Theme.body.opacity(0.6))
+                                        .foregroundStyle(ParentTheme.body.opacity(0.6))
                                 }
                             }
                             .contentShape(Rectangle())
@@ -376,7 +376,7 @@ struct ChildDetailView: View {
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 9)
-                                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .background(ParentTheme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 }
                                 .disabled(answeringId != nil)
 
@@ -385,10 +385,10 @@ struct ChildDetailView: View {
                                 } label: {
                                     Text("Deny")
                                         .font(.system(size: 14, weight: .bold))
-                                        .foregroundStyle(Theme.red)
+                                        .foregroundStyle(ParentTheme.red)
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 9)
-                                        .background(Theme.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .background(ParentTheme.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(answeringId != nil)
@@ -434,11 +434,11 @@ struct ChildDetailView: View {
     }
 
     private func protectionSection(_ child: ChildRecord) -> some View {
-        CardGroup(
+        ParentCardGroup(
             title: "Filters & VPN",
             footer: "The filter VPN sends every app's lookups through Netlock. Turning it off stops filtering every app on the child phone."
         ) {
-            CardToggle(
+            ParentCardToggle(
                 symbol: "shield.lefthalf.filled",
                 title: "Filter all apps (VPN)",
                 subtitle: draft.filterVpn ? "Every app is filtered" : "Filter VPN is off",
@@ -450,7 +450,7 @@ struct ChildDetailView: View {
 
             Divider()
 
-            CardToggle(
+            ParentCardToggle(
                 symbol: "hand.raised.fill",
                 title: "Adult content filter",
                 isOn: Binding(
@@ -462,7 +462,7 @@ struct ChildDetailView: View {
             if child.platform != "android" {
                 Divider()
 
-                CardToggle(
+                ParentCardToggle(
                     symbol: "eye.slash.fill",
                     title: "Safari skin filter",
                     isOn: Binding(
@@ -473,7 +473,7 @@ struct ChildDetailView: View {
             } else {
                 Divider()
 
-                CardToggle(
+                ParentCardToggle(
                     symbol: "magnifyingglass.circle",
                     title: "Safe search",
                     subtitle: "Forces safe results in search engines",
@@ -487,16 +487,16 @@ struct ChildDetailView: View {
     }
 
     private var keywordsSection: some View {
-        CardGroup(
+        ParentCardGroup(
             title: "Blocked keywords",
             footer: "Built-in words are always on. Extra words block any site with that word in its name in every app. Up to 50 words."
         ) {
             ForEach(draft.keywords, id: \.self) { word in
                 HStack(spacing: 12) {
-                    SymbolTile(symbol: "textformat.abc", tint: .secondary)
+                    ParentSymbolTile(symbol: "textformat.abc", tint: .secondary)
                     Text(word)
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
+                        .foregroundStyle(ParentTheme.ink)
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     Button {
@@ -515,7 +515,7 @@ struct ChildDetailView: View {
             }
 
             HStack(spacing: 12) {
-                SymbolTile(symbol: "plus", tint: .secondary)
+                ParentSymbolTile(symbol: "plus", tint: .secondary)
                 TextField("Add a word", text: $newKeyword)
                     .font(.system(size: 15, weight: .semibold))
                     .textInputAutocapitalization(.never)
@@ -534,26 +534,26 @@ struct ChildDetailView: View {
         let apps = child.installedAppList
         let limited = Set(draft.appLimits.map(\.id))
         let available = apps.filter { !limited.contains($0.id) }
-        return CardGroup(
+        return ParentCardGroup(
             title: "App time limits",
             footer: "Each chosen app is blocked on the child phone after its daily minutes run out."
         ) {
             if draft.appLimits.isEmpty {
                 Text("No app limits yet.")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.body)
+                    .foregroundStyle(ParentTheme.body)
             } else {
                 ForEach(draft.appLimits) { limit in
                     HStack(spacing: 12) {
-                        SymbolTile(symbol: "hourglass", tint: .secondary)
+                        ParentSymbolTile(symbol: "hourglass", tint: .secondary)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(appName(limit.id, in: child))
                                 .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.ink)
+                                .foregroundStyle(ParentTheme.ink)
                                 .lineLimit(1)
                             Text("\(limit.minutes) min a day")
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Theme.body)
+                                .foregroundStyle(ParentTheme.body)
                         }
                         Spacer(minLength: 8)
                         Button {
@@ -593,7 +593,7 @@ struct ChildDetailView: View {
             if available.isEmpty {
                 Text(apps.isEmpty ? "The child phone has not shared its app list yet." : "All shared apps already have a limit.")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.body)
+                    .foregroundStyle(ParentTheme.body)
             } else {
                 Menu {
                     ForEach(available.prefix(100)) { app in
@@ -602,7 +602,7 @@ struct ChildDetailView: View {
                         }
                     }
                 } label: {
-                    CardRow(
+                    ParentCardRow(
                         symbol: "plus.circle.fill",
                         title: "Add an app limit",
                         value: "\(available.count) apps",
@@ -617,11 +617,11 @@ struct ChildDetailView: View {
     private func scheduleSection(_ child: ChildRecord) -> some View {
         let apps = child.installedAppList
         let chosen = Set(draft.scheduleApps)
-        return CardGroup(
+        return ParentCardGroup(
             title: "App schedule",
             footer: "During this window the chosen apps are blocked on the child phone. Other apps keep working."
         ) {
-            CardToggle(
+            ParentCardToggle(
                 symbol: "calendar.badge.clock",
                 title: "Block chosen apps on a schedule",
                 isOn: Binding(
@@ -646,7 +646,7 @@ struct ChildDetailView: View {
                 if apps.isEmpty {
                     Text("The child phone has not shared its app list yet.")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.body)
+                        .foregroundStyle(ParentTheme.body)
                 } else {
                     Menu {
                         ForEach(apps.prefix(100)) { app in
@@ -663,7 +663,7 @@ struct ChildDetailView: View {
                             }
                         }
                     } label: {
-                        CardRow(
+                        ParentCardRow(
                             symbol: "app.badge.checkmark",
                             title: "Apps in the schedule",
                             value: appListText(Array(chosen), in: child),
@@ -709,11 +709,11 @@ struct ChildDetailView: View {
     }
 
     private var quietHoursSection: some View {
-        CardGroup(
+        ParentCardGroup(
             title: "Quiet hours",
             footer: "During quiet hours every app except Netlock, Phone, FaceTime and Messages is shielded on the child phone."
         ) {
-            CardToggle(
+            ParentCardToggle(
                 symbol: "moon.stars.fill",
                 title: "Quiet hours",
                 isOn: Binding(
@@ -745,11 +745,11 @@ struct ChildDetailView: View {
     }
 
     private var dailyLimitSection: some View {
-        CardGroup(
+        ParentCardGroup(
             title: "Screen time limit & pause",
             footer: "The daily limit stops all apps after the chosen minutes. Pausing lifts app limits, quiet hours and the schedule until you turn it off."
         ) {
-            CardToggle(
+            ParentCardToggle(
                 symbol: "hourglass",
                 title: "Daily screen time limit",
                 isOn: Binding(
@@ -764,10 +764,10 @@ struct ChildDetailView: View {
                 Divider()
 
                 HStack(spacing: 12) {
-                    SymbolTile(symbol: "hourglass", tint: .secondary)
+                    ParentSymbolTile(symbol: "hourglass", tint: .secondary)
                     Text("Minutes a day")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
+                        .foregroundStyle(ParentTheme.ink)
                     Spacer(minLength: 8)
                     Button {
                         set { $0.dailyLimit = min(max($0.dailyLimit - 15, 15), 12 * 60) }
@@ -781,7 +781,7 @@ struct ChildDetailView: View {
 
                     Text("\(draft.dailyLimit)")
                         .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Theme.ink)
+                        .foregroundStyle(ParentTheme.ink)
                         .monospacedDigit()
                         .frame(minWidth: 36)
 
@@ -799,9 +799,9 @@ struct ChildDetailView: View {
 
             Divider()
 
-            CardToggle(
+            ParentCardToggle(
                 symbol: "pause.circle.fill",
-                tint: draft.paused ? Theme.orange : Theme.accent,
+                tint: draft.paused ? ParentTheme.orange : ParentTheme.accent,
                 title: "Pause restrictions",
                 subtitle: "Lifts app limits and quiet hours until turned off",
                 isOn: Binding(
@@ -813,11 +813,11 @@ struct ChildDetailView: View {
     }
 
     private var deviceProtectionSection: some View {
-        CardGroup(
+        ParentCardGroup(
             title: "Phone locks",
             footer: "These locks work with Screen Time. Changes apply when the child phone next syncs."
         ) {
-            CardToggle(
+            ParentCardToggle(
                 symbol: "phone.arrow.up.right",
                 title: "Keep Phone and Messages usable",
                 subtitle: "During quiet hours and lockdown",
@@ -829,7 +829,7 @@ struct ChildDetailView: View {
 
             Divider()
 
-            CardToggle(
+            ParentCardToggle(
                 symbol: "arrow.triangle.branch",
                 title: "Allow other VPNs",
                 subtitle: "Lets another VPN run for 1 hour",
@@ -841,7 +841,7 @@ struct ChildDetailView: View {
 
             Divider()
 
-            CardToggle(
+            ParentCardToggle(
                 symbol: "trash.slash",
                 title: "Prevent Netlock from being deleted",
                 isOn: Binding(
@@ -852,7 +852,7 @@ struct ChildDetailView: View {
 
             Divider()
 
-            CardToggle(
+            ParentCardToggle(
                 symbol: "arrow.down.app",
                 title: "Block new app installs",
                 isOn: Binding(
@@ -863,7 +863,7 @@ struct ChildDetailView: View {
 
             Divider()
 
-            CardToggle(
+            ParentCardToggle(
                 symbol: "lock.slash.fill",
                 title: "Only parent changes settings",
                 subtitle: "Greys out settings on the child phone and turns off its PIN",
@@ -877,11 +877,11 @@ struct ChildDetailView: View {
 
     private var blockedAppsSection: some View {
         let count = draft.blockedApps.count
-        return CardGroup(
+        return ParentCardGroup(
             title: "Blocked apps",
             footer: "Chosen apps are locked on the child phone by Screen Time until you turn them off here. Blocking an app turns on Block apps on both phones. The child phone shares its app list when it syncs."
         ) {
-            CardToggle(
+            ParentCardToggle(
                 symbol: "lock.fill",
                 title: "Block chosen apps",
                 subtitle: count == 0
@@ -906,30 +906,30 @@ struct ChildDetailView: View {
             NavigationLink {
                 BlockedAppsView(childId: childId, draft: $draft, onSet: { set($0) })
             } label: {
-                CardRow(
+                ParentCardRow(
                     symbol: "app.badge.fill",
-                    tint: count == 0 ? .secondary : Theme.red,
+                    tint: count == 0 ? .secondary : ParentTheme.red,
                     title: "Choose apps to block",
                     value: count == 0 ? "None" : "\(count) blocked",
-                    valueTint: count == 0 ? Theme.body : Theme.red
+                    valueTint: count == 0 ? ParentTheme.body : ParentTheme.red
                 )
             }
-            .buttonStyle(PressableStyle())
+            .buttonStyle(ParentPressableStyle())
             .tint(.primary)
         }
     }
 
     private var blockedSitesSection: some View {
-        CardGroup(
+        ParentCardGroup(
             title: "Blocked sites",
             footer: "Up to 50 sites. These are blocked in every app by the filter VPN and in \(browserName)."
         ) {
             ForEach(draft.sites, id: \.self) { site in
                 HStack(spacing: 12) {
-                    SymbolTile(symbol: "globe", tint: .secondary)
+                    ParentSymbolTile(symbol: "globe", tint: .secondary)
                     Text(site)
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
+                        .foregroundStyle(ParentTheme.ink)
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     Button {
@@ -948,7 +948,7 @@ struct ChildDetailView: View {
             }
 
             HStack(spacing: 12) {
-                SymbolTile(symbol: "plus", tint: .secondary)
+                ParentSymbolTile(symbol: "plus", tint: .secondary)
                 TextField("Add a site, like example.com", text: $newSite)
                     .font(.system(size: 15, weight: .semibold))
                     .textInputAutocapitalization(.never)
@@ -965,21 +965,21 @@ struct ChildDetailView: View {
     }
 
     private var allowedSitesSection: some View {
-        CardGroup(
+        ParentCardGroup(
             title: "Allowed sites",
             footer: "An allowed site wins over the blocklist and the keyword list on the child phone. A timed site stops working when its time runs out."
         ) {
             ForEach(draft.allow) { site in
                 HStack(spacing: 12) {
-                    SymbolTile(symbol: "checkmark.shield", tint: Theme.accent)
+                    ParentSymbolTile(symbol: "checkmark.shield", tint: ParentTheme.accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(site.domain)
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.ink)
+                            .foregroundStyle(ParentTheme.ink)
                             .lineLimit(1)
                         Text(site.expiryText)
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.body)
+                            .foregroundStyle(ParentTheme.body)
                     }
                     Spacer(minLength: 8)
                     Button {
@@ -998,7 +998,7 @@ struct ChildDetailView: View {
             }
 
             HStack(spacing: 12) {
-                SymbolTile(symbol: "plus", tint: .secondary)
+                ParentSymbolTile(symbol: "plus", tint: .secondary)
                 TextField("Add a site, like example.com", text: $newAllow)
                     .font(.system(size: 15, weight: .semibold))
                     .textInputAutocapitalization(.never)
@@ -1022,34 +1022,34 @@ struct ChildDetailView: View {
             } label: {
                 Text("Allow Site")
             }
-            .buttonStyle(GlassButtonStyle(prominent: false))
+            .buttonStyle(ParentGlassButtonStyle(prominent: false))
             .disabled(newAllow.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
 
     private func activitySection(_ child: ChildRecord) -> some View {
         let events = Array(child.eventList.prefix(10))
-        return CardGroup(
+        return ParentCardGroup(
             title: "Child activity",
             footer: "Newest first. A notification is sent when a new event arrives."
         ) {
             if events.isEmpty {
                 Text("No activity reported by this child phone yet.")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.body)
+                    .foregroundStyle(ParentTheme.body)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 ForEach(events) { event in
                     HStack(alignment: .top, spacing: 12) {
-                        SymbolTile(symbol: event.symbol, tint: eventTint(event))
+                        ParentSymbolTile(symbol: event.symbol, tint: eventTint(event))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(event.detail)
                                 .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Theme.ink)
+                                .foregroundStyle(ParentTheme.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(event.timeText)
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Theme.body)
+                                .foregroundStyle(ParentTheme.body)
                         }
                         Spacer(minLength: 8)
                         if event.kind == "unlink" {
@@ -1058,9 +1058,9 @@ struct ChildDetailView: View {
                             }
                             .buttonStyle(.borderless)
                             .font(.system(size: 13, weight: .bold))
-                            .tint(Theme.red)
+                            .tint(ParentTheme.red)
                         } else if event.kind == "request", model.isAccepted(event.id) {
-                            StatusBadge(text: "Reviewed", tint: Theme.accent)
+                            ParentStatusBadge(text: "Reviewed", tint: ParentTheme.accent)
                         }
                     }
                     .padding(.vertical, 2)
@@ -1075,14 +1075,14 @@ struct ChildDetailView: View {
 
     private func eventTint(_ event: ChildEvent) -> Color {
         switch event.kind {
-        case "tamper": return Theme.red
-        case "pin", "request", "unlink": return Theme.orange
-        default: return Theme.accent
+        case "tamper": return ParentTheme.red
+        case "pin", "request", "unlink": return ParentTheme.orange
+        default: return ParentTheme.accent
         }
     }
 
     private func thisChildSection(_ child: ChildRecord) -> some View {
-        CardGroup(
+        ParentCardGroup(
             title: "This child",
             footer: "Unlinking removes the child from this parent phone and stops sync. The child phone keeps filtering."
         ) {
@@ -1098,7 +1098,7 @@ struct ChildDetailView: View {
             } label: {
                 Text("Save Name")
             }
-            .buttonStyle(GlassButtonStyle(prominent: false))
+            .buttonStyle(ParentGlassButtonStyle(prominent: false))
             .disabled(nameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || nameDraft == child.name)
 
             Divider()
@@ -1106,16 +1106,16 @@ struct ChildDetailView: View {
             Button(role: .destructive) {
                 showUnlink = true
             } label: {
-                CardRow(
+                ParentCardRow(
                     symbol: "iphone.slash",
-                    tint: Theme.red,
+                    tint: ParentTheme.red,
                     title: "Unlink This Child",
-                    valueTint: Theme.red,
+                    valueTint: ParentTheme.red,
                     showsChevron: false
                 )
             }
-            .buttonStyle(PressableStyle())
-            .tint(Theme.red)
+            .buttonStyle(ParentPressableStyle())
+            .tint(ParentTheme.red)
         }
     }
 
@@ -1175,7 +1175,7 @@ struct ChildDetailView: View {
         newAllow = ""
         set { settings in
             settings.allow.removeAll { $0.domain == domain }
-            settings.allow.append(AllowedSite(domain: domain, until: until))
+            settings.allow.append(ParentAllowedSite(domain: domain, until: until))
         }
     }
 
@@ -1268,56 +1268,56 @@ struct ChangeRequestReviewView: View {
 
     var body: some View {
         NavigationStack {
-            ScreenScaffold(
+            ParentScreenScaffold(
                 symbol: "questionmark.bubble.fill",
                 title: "Request",
                 subtitle: child?.name ?? "Child phone",
-                tint: Theme.orange,
+                tint: ParentTheme.orange,
                 isRefreshing: busy,
                 onRefresh: { Task { await model.refresh(silent: true) } }
             ) {
                 if let event {
-                    Card {
+                    ParentCard {
                         HStack(spacing: 12) {
-                            SymbolTile(symbol: event.symbol, tint: Theme.orange)
+                            ParentSymbolTile(symbol: event.symbol, tint: ParentTheme.orange)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Change request")
                                     .font(.system(size: 18, weight: .bold))
-                                    .foregroundStyle(Theme.ink)
+                                    .foregroundStyle(ParentTheme.ink)
                                 Text(event.timeText)
                                     .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(Theme.body)
+                                    .foregroundStyle(ParentTheme.body)
                             }
                         }
                         if let changeLine {
                             Text(changeLine)
                                 .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(Theme.ink)
+                                .foregroundStyle(ParentTheme.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(.top, 4)
                         }
                         Text(event.detail)
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.body)
+                            .foregroundStyle(ParentTheme.body)
                             .fixedSize(horizontal: false, vertical: true)
                         if changeLine == nil {
                             Text("The child asked to change: \(event.detail)")
                                 .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Theme.body)
+                                .foregroundStyle(ParentTheme.body)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
 
                     if let decisionText {
-                        Card {
-                            StatusBadge(
+                        ParentCard {
+                            ParentStatusBadge(
                                 text: decisionText,
-                                tint: decisionText == "Declined" || decisionText == "Request declined" ? Theme.red : Theme.accent
+                                tint: decisionText == "Declined" || decisionText == "Request declined" ? ParentTheme.red : ParentTheme.accent
                             )
                             if decisionText == "Accepted" || decisionText == "Request accepted" {
                                 Text("Waiting for the child phone to sync the change.")
                                     .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(Theme.body)
+                                    .foregroundStyle(ParentTheme.body)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Button {
@@ -1325,10 +1325,10 @@ struct ChangeRequestReviewView: View {
                             } label: {
                                 Text("Done")
                             }
-                            .buttonStyle(GlassButtonStyle())
+                            .buttonStyle(ParentGlassButtonStyle())
                         }
                     } else if hasChange {
-                        CardGroup(
+                        ParentCardGroup(
                             title: "Your answer",
                             footer: "Accepting applies the change the child asked for. Declining keeps the current settings."
                         ) {
@@ -1341,7 +1341,7 @@ struct ChangeRequestReviewView: View {
                                     Spacer(minLength: 0)
                                 }
                             }
-                            .buttonStyle(GlassButtonStyle(prominent: false))
+                            .buttonStyle(ParentGlassButtonStyle(prominent: false))
                             .disabled(busy)
 
                             Divider()
@@ -1354,19 +1354,19 @@ struct ChangeRequestReviewView: View {
                                     Text("Decline")
                                     Spacer(minLength: 0)
                                 }
-                                .foregroundStyle(Theme.red)
+                                .foregroundStyle(ParentTheme.red)
                             }
-                            .buttonStyle(GlassButtonStyle(prominent: false))
+                            .buttonStyle(ParentGlassButtonStyle(prominent: false))
                             .disabled(busy)
                         }
                     } else {
-                        CardGroup(
+                        ParentCardGroup(
                             title: "Your answer",
                             footer: "This request has no setting to apply. Open the child page to change settings, or decline it."
                         ) {
-                            NoticeCard(
+                            ParentNoticeCard(
                                 symbol: "info.circle.fill",
-                                tint: Theme.orange,
+                                tint: ParentTheme.orange,
                                 title: "No setting to apply",
                                 message: "This request has no setting to apply. Open the child page to change settings."
                             )
@@ -1379,7 +1379,7 @@ struct ChangeRequestReviewView: View {
                                     Spacer(minLength: 0)
                                 }
                             }
-                            .buttonStyle(GlassButtonStyle(prominent: false))
+                            .buttonStyle(ParentGlassButtonStyle(prominent: false))
 
                             Divider()
 
@@ -1391,26 +1391,26 @@ struct ChangeRequestReviewView: View {
                                     Text("Decline")
                                     Spacer(minLength: 0)
                                 }
-                                .foregroundStyle(Theme.red)
+                                .foregroundStyle(ParentTheme.red)
                             }
-                            .buttonStyle(GlassButtonStyle(prominent: false))
+                            .buttonStyle(ParentGlassButtonStyle(prominent: false))
                             .disabled(busy)
                         }
                     }
 
                     if let text = errorText ?? model.message {
-                        Card {
+                        ParentCard {
                             Text(text)
                                 .font(.footnote.weight(.semibold))
-                                .foregroundStyle(Theme.red)
+                                .foregroundStyle(ParentTheme.red)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 } else {
-                    Card {
-                        NoticeCard(
+                    ParentCard {
+                        ParentNoticeCard(
                             symbol: "questionmark.bubble",
-                            tint: Theme.orange,
+                            tint: ParentTheme.orange,
                             title: "Request not found",
                             message: "This request may already be answered or the child phone is no longer linked."
                         )
@@ -1419,7 +1419,7 @@ struct ChangeRequestReviewView: View {
                         } label: {
                             Text("Close")
                         }
-                        .buttonStyle(GlassButtonStyle())
+                        .buttonStyle(ParentGlassButtonStyle())
                     }
                 }
             }
@@ -1491,40 +1491,40 @@ struct RequestReviewView: View {
 
     var body: some View {
         NavigationStack {
-            ScreenScaffold(
+            ParentScreenScaffold(
                 symbol: "questionmark.bubble.fill",
                 title: "Site request",
                 subtitle: child?.name ?? "Child phone",
-                tint: Theme.orange,
+                tint: ParentTheme.orange,
                 isRefreshing: busy,
                 onRefresh: { Task { await model.refresh(silent: true) } }
             ) {
                 if let request {
-                    Card {
+                    ParentCard {
                         HStack(spacing: 12) {
-                            SymbolTile(symbol: "globe", tint: result == nil ? Theme.orange : Theme.accent)
+                            ParentSymbolTile(symbol: "globe", tint: result == nil ? ParentTheme.orange : ParentTheme.accent)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(request.domain)
                                     .font(.system(size: 20, weight: .bold))
-                                    .foregroundStyle(Theme.ink)
+                                    .foregroundStyle(ParentTheme.ink)
                                 Text(request.timeText)
                                     .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(Theme.body)
+                                    .foregroundStyle(ParentTheme.body)
                             }
                         }
                         if let note = request.note, !note.isEmpty {
                             Text("\"\(note)\"")
                                 .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.body)
+                                .foregroundStyle(ParentTheme.body)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
 
                     if let result {
-                        Card {
-                            NoticeCard(
+                        ParentCard {
+                            ParentNoticeCard(
                                 symbol: "checkmark.circle.fill",
-                                tint: Theme.accent,
+                                tint: ParentTheme.accent,
                                 title: result,
                                 message: "The child phone gets the change on its next sync or push."
                             )
@@ -1533,10 +1533,10 @@ struct RequestReviewView: View {
                             } label: {
                                 Text("Done")
                             }
-                            .buttonStyle(GlassButtonStyle())
+                            .buttonStyle(ParentGlassButtonStyle())
                         }
                     } else if request.isOpen {
-                        CardGroup(
+                        ParentCardGroup(
                             title: "Your answer",
                             footer: "Allowing adds this site to the child's allow list for the time you pick. Denying keeps it blocked."
                         ) {
@@ -1550,7 +1550,7 @@ struct RequestReviewView: View {
                                         Spacer(minLength: 0)
                                     }
                                 }
-                                .buttonStyle(GlassButtonStyle(prominent: false))
+                                .buttonStyle(ParentGlassButtonStyle(prominent: false))
                                 .disabled(busy)
                             }
 
@@ -1564,39 +1564,39 @@ struct RequestReviewView: View {
                                     Text("Deny")
                                     Spacer(minLength: 0)
                                 }
-                                .foregroundStyle(Theme.red)
+                                .foregroundStyle(ParentTheme.red)
                             }
-                            .buttonStyle(GlassButtonStyle(prominent: false))
+                            .buttonStyle(ParentGlassButtonStyle(prominent: false))
                             .disabled(busy)
                         }
                     } else {
-                        Card {
-                            StatusBadge(
+                        ParentCard {
+                            ParentStatusBadge(
                                 text: request.stateText,
-                                tint: request.state == "allowed" ? Theme.accent : Theme.red
+                                tint: request.state == "allowed" ? ParentTheme.accent : ParentTheme.red
                             )
                             Button {
                                 dismiss()
                             } label: {
                                 Text("Done")
                             }
-                            .buttonStyle(GlassButtonStyle())
+                            .buttonStyle(ParentGlassButtonStyle())
                         }
                     }
 
                     if let text = errorText ?? model.message {
-                        Card {
+                        ParentCard {
                             Text(text)
                                 .font(.footnote.weight(.semibold))
-                                .foregroundStyle(Theme.red)
+                                .foregroundStyle(ParentTheme.red)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 } else {
-                    Card {
-                        NoticeCard(
+                    ParentCard {
+                        ParentNoticeCard(
                             symbol: "questionmark.bubble",
-                            tint: Theme.orange,
+                            tint: ParentTheme.orange,
                             title: "Request not found",
                             message: "This request may already be answered or the child phone is no longer linked."
                         )
@@ -1605,7 +1605,7 @@ struct RequestReviewView: View {
                         } label: {
                             Text("Close")
                         }
-                        .buttonStyle(GlassButtonStyle())
+                        .buttonStyle(ParentGlassButtonStyle())
                     }
                 }
             }

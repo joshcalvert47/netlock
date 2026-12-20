@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The same colours as the child app: a deep navy field with a pale blue
 /// shield. Blue carries the healthy state, orange warns and red reports a gap.
-enum Theme {
+enum ParentTheme {
     static let accent = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0.42, green: 0.66, blue: 1.00, alpha: 1)
@@ -57,12 +57,12 @@ enum Theme {
 
 // MARK: - Backdrop
 
-struct ThemeBackdrop: View {
+struct ParentThemeBackdrop: View {
     var body: some View {
         ZStack {
-            Theme.background
+            ParentTheme.background
             LinearGradient(
-                colors: [Theme.backgroundTop, Theme.accentSoft.opacity(0.45)],
+                colors: [ParentTheme.backgroundTop, ParentTheme.accentSoft.opacity(0.45)],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -72,39 +72,39 @@ struct ThemeBackdrop: View {
 }
 
 extension View {
-    func themeBackdrop() -> some View {
-        background { ThemeBackdrop() }
+    func parentThemeBackdrop() -> some View {
+        background { ParentThemeBackdrop() }
     }
 }
 
 // MARK: - Surfaces
 
-private struct SectionCardModifier: ViewModifier {
+private struct ParentSectionCardModifier: ViewModifier {
     var cornerRadius: CGFloat
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
         content
-            .background(shape.fill(Theme.card))
+            .background(shape.fill(ParentTheme.card))
             .background {
                 shape
-                    .fill(Theme.cardEdge)
+                    .fill(ParentTheme.cardEdge)
                     .offset(y: 3)
             }
-            .overlay(shape.strokeBorder(Theme.cardLine, lineWidth: 2))
+            .overlay(shape.strokeBorder(ParentTheme.cardLine, lineWidth: 2))
     }
 }
 
 extension View {
     /// The shared panel treatment for every card and tile.
-    func sectionCard(cornerRadius: CGFloat = Theme.corner) -> some View {
-        modifier(SectionCardModifier(cornerRadius: cornerRadius))
+    func parentSectionCard(cornerRadius: CGFloat = ParentTheme.corner) -> some View {
+        modifier(ParentSectionCardModifier(cornerRadius: cornerRadius))
     }
 
     /// Liquid Glass on iOS 26, a thin material before it, for small controls.
     @ViewBuilder
-    func glassControl(cornerRadius: CGFloat = 14) -> some View {
+    func parentGlassControl(cornerRadius: CGFloat = 14) -> some View {
         if #available(iOS 26.0, *) {
             glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))
         } else {
@@ -114,7 +114,7 @@ extension View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Theme.hairline, lineWidth: 1)
+                    .strokeBorder(ParentTheme.hairline, lineWidth: 1)
             )
         }
     }
@@ -122,21 +122,29 @@ extension View {
 
 // MARK: - Buttons
 
-struct GlassButtonStyle: ButtonStyle {
+struct ParentGlassButtonStyle: ButtonStyle {
     var prominent = true
     var tint: Color?
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(prominent ? Color.white : (tint ?? Theme.ink))
+            .foregroundStyle(prominent ? Color.white : (tint ?? ParentTheme.ink))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
             .padding(.horizontal, 18)
+            .contentShape(RoundedRectangle(cornerRadius: ParentTheme.corner, style: .continuous))
             .background { background }
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .opacity(configuration.isPressed ? 0.92 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .overlay {
+                RoundedRectangle(cornerRadius: ParentTheme.corner, style: .continuous)
+                    .fill(Color.white.opacity(configuration.isPressed ? (prominent ? 0.14 : 0.08) : 0))
+                    .allowsHitTesting(false)
+            }
+            .scaleEffect(configuration.isPressed ? 0.955 : 1)
+            .brightness(configuration.isPressed ? 0.04 : 0)
+            .opacity(configuration.isPressed ? 0.94 : 1)
+            .animation(.spring(response: 0.26, dampingFraction: 0.66), value: configuration.isPressed)
+            .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: configuration.isPressed) { _, pressed in pressed }
     }
 
     @ViewBuilder
@@ -144,24 +152,24 @@ struct GlassButtonStyle: ButtonStyle {
         if #available(iOS 26.0, *) {
             if prominent {
                 Color.clear.glassEffect(
-                    .regular.tint(tint ?? Theme.accent).interactive(),
-                    in: .rect(cornerRadius: Theme.corner)
+                    .regular.tint(tint ?? ParentTheme.accent).interactive(),
+                    in: .rect(cornerRadius: ParentTheme.corner)
                 )
             } else {
                 Color.clear.glassEffect(
                     .regular.interactive(),
-                    in: .rect(cornerRadius: Theme.corner)
+                    in: .rect(cornerRadius: ParentTheme.corner)
                 )
             }
         } else if prominent {
-            RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                .fill(tint ?? Theme.accent)
+            RoundedRectangle(cornerRadius: ParentTheme.corner, style: .continuous)
+                .fill(tint ?? ParentTheme.accent)
         } else {
-            RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
+            RoundedRectangle(cornerRadius: ParentTheme.corner, style: .continuous)
                 .fill(.regularMaterial)
                 .overlay(
-                    RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                        .strokeBorder(Theme.hairline, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: ParentTheme.corner, style: .continuous)
+                        .strokeBorder(ParentTheme.hairline, lineWidth: 1)
                 )
         }
     }

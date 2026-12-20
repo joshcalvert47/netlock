@@ -198,8 +198,10 @@ check("children list carries installed apps", listedApps && listedApps.installed
 const appsBadAuth = await call("POST", `/apps?childId=${childA.childId}&secret=wrong`, { body: { apps: [] } });
 check("app list needs the child secret", appsBadAuth.status === 401);
 
-const throttled = await childCall("POST", "/status", childA, { running: false, queries: 999 });
-check("status is throttled within 20 seconds", throttled.data.throttled === true);
+const throttled = await childCall("POST", "/status", childA, { running: true, paused: false, revoked: false, pinSet: true, queries: 999, blocked: 1, canary: "filtered", appVersion: "1.7" });
+check("unchanged status is throttled within the heartbeat", throttled.data.throttled === true);
+const changedStatus = await childCall("POST", "/status", childA, { running: false, paused: false, revoked: false, pinSet: true, queries: 999, canary: "filtered", appVersion: "1.7" });
+check("changed status is written at once", changedStatus.status === 200 && !changedStatus.data.throttled);
 
 // 6. Ownership: another parent family cannot read or change this child.
 const otherChild = await startChild("Other child");

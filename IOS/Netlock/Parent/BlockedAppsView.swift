@@ -40,9 +40,9 @@ struct BlockedAppsView: View {
                 list
             }
         }
-        .themeBackdrop()
+        .parentThemeBackdrop()
         .toolbar(.hidden, for: .navigationBar)
-        .swipeToGoBack()
+        .parentSwipeToGoBack()
     }
 
     // MARK: - Header
@@ -54,19 +54,19 @@ struct BlockedAppsView: View {
             } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(ParentTheme.accent)
                     .frame(width: 44, height: 44)
-                    .glassControl(cornerRadius: 22)
+                    .parentGlassControl(cornerRadius: 22)
             }
-            .buttonStyle(PressableStyle())
+            .buttonStyle(ParentPressableStyle())
             .accessibilityLabel("Back")
 
             ZStack {
                 RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .fill(Theme.accent.opacity(0.16))
+                    .fill(ParentTheme.accent.opacity(0.16))
                 Image(systemName: "app.badge.fill")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(ParentTheme.accent)
             }
             .frame(width: 46, height: 46)
             .accessibilityHidden(true)
@@ -74,12 +74,12 @@ struct BlockedAppsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Blocked apps")
                     .font(.system(size: 24, weight: .bold))
-                    .foregroundStyle(Theme.ink)
+                    .foregroundStyle(ParentTheme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 Text(blockedCount == 0 ? "None selected" : "\(blockedCount) selected")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.body)
+                    .foregroundStyle(ParentTheme.body)
                     .lineLimit(1)
             }
 
@@ -96,7 +96,7 @@ struct BlockedAppsView: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.body)
+                .foregroundStyle(ParentTheme.body)
             TextField("Search apps", text: $query)
                 .font(.system(size: 15, weight: .semibold))
                 .textInputAutocapitalization(.never)
@@ -115,7 +115,7 @@ struct BlockedAppsView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(
-            Theme.track.opacity(0.6),
+            ParentTheme.track.opacity(0.6),
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
         .padding(.horizontal, 20)
@@ -133,8 +133,8 @@ struct BlockedAppsView: View {
                 if items.isEmpty {
                     Text("No apps match “\(query)”.")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.body)
-                        .listRowBackground(Theme.card)
+                        .foregroundStyle(ParentTheme.body)
+                        .listRowBackground(ParentTheme.card)
                 } else {
                     ForEach(items) { app in
                         appRow(app)
@@ -143,7 +143,7 @@ struct BlockedAppsView: View {
             } footer: {
                 Text("Chosen apps are locked on the child phone by Screen Time until you turn them off here. Turning on any app turns on Block apps on both phones. Changes apply when the child phone next syncs.")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.body)
+                    .foregroundStyle(ParentTheme.body)
             }
         }
         .listStyle(.plain)
@@ -154,10 +154,10 @@ struct BlockedAppsView: View {
     private func appRow(_ app: InstalledApp) -> some View {
         let isBlocked = draft.blockedApps.contains(app.id)
         return HStack(spacing: 12) {
-            SymbolTile(symbol: "app.fill", tint: isBlocked ? Theme.red : .secondary)
+            ParentSymbolTile(symbol: "app.fill", tint: isBlocked ? ParentTheme.red : .secondary)
             Text(app.name)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.ink)
+                .foregroundStyle(ParentTheme.ink)
                 .lineLimit(1)
             Spacer(minLength: 8)
             Toggle("Block \(app.name)", isOn: Binding(
@@ -165,18 +165,18 @@ struct BlockedAppsView: View {
                 set: { value in setBlocked(app, value) }
             ))
             .labelsHidden()
-            .tint(Theme.red)
+            .tint(ParentTheme.red)
         }
-        .listRowBackground(Theme.card)
-        .listRowSeparatorTint(Theme.hairline)
+        .listRowBackground(ParentTheme.card)
+        .listRowSeparatorTint(ParentTheme.hairline)
     }
 
     private var emptyState: some View {
         ScrollView {
-            Card {
+            ParentCard {
                 Text("The child phone has not sent its app list yet. It sends the list when it next syncs with the parent app.")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.body)
+                    .foregroundStyle(ParentTheme.body)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 20)

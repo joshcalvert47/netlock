@@ -1,29 +1,10 @@
 import SwiftUI
 import UIKit
 
-@main
-struct NetlockParentApp: App {
-    @UIApplicationDelegateAdaptor(ParentAppDelegate.self) private var appDelegate
-    @State private var model: ParentModel
-
-    init() {
-        ParentNotifier.setup()
-        let model = ParentModel()
-        _model = State(initialValue: model)
-        ParentBackgroundRefresh.register(model)
-    }
-
-    var body: some Scene {
-        WindowGroup {
-            ParentRootView()
-                .environment(model)
-        }
-    }
-}
-
 struct ParentRootView: View {
     @Environment(ParentModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("protectThisPhone") private var protectThisPhone = false
 
     @State private var tab: ParentTab = .children
     @State private var opened: Set<ParentTab> = [.children]
@@ -44,17 +25,51 @@ struct ParentRootView: View {
                 if opened.contains(.children) {
                     page(.children) { ParentChildrenPage(showAdd: $showAdd, path: $childrenPath) }
                 }
+                if protectThisPhone, opened.contains(.protection) {
+                    page(.protection) {
+                        VStack(spacing: 0) {
+                            HStack {
+                                Button {
+                                    tab = .children
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "chevron.left")
+                                        Text("Parent")
+                                    }
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(ParentTheme.accent)
+                                    .padding(.vertical, 8)
+                                    .padding(.trailing, 12)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 16)
+                            .background(ParentTheme.card)
+                            Divider()
+                            RootView()
+                        }
+                    }
+                }
                 if opened.contains(.settings) {
                     page(.settings) { ParentSettingsView() }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            ParentTabBar(tab: $tab, hasAlerts: hasUnseenAlerts)
+            if !(protectThisPhone && tab == .protection) {
+                ParentTabBar(tab: $tab, hasAlerts: hasUnseenAlerts, showsProtection: protectThisPhone)
+            }
         }
-        .themeBackdrop()
+        .parentThemeBackdrop()
         .onChange(of: tab) { _, value in
             opened.insert(value)
+        }
+        .onChange(of: protectThisPhone) { _, on in
+            if !on && tab == .protection {
+                tab = .children
+            }
         }
         .sheet(isPresented: $showAdd) {
             AddChildView()
@@ -70,7 +85,7 @@ struct ParentRootView: View {
         .task {
             await model.refresh()
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(15))
+                try? await Task.sleep(for: .seconds(120))
                 await model.refresh(silent: true)
             }
         }
@@ -185,7 +200,7 @@ struct ParentChildrenPage: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScreenScaffold(
+            ParentScreenScaffold(
                 symbol: "person.2.fill",
                 title: "Netlock Parent",
                 subtitle: subtitle,
@@ -210,17 +225,17 @@ struct ParentChildrenPage: View {
     }
 
     private var welcomeCard: some View {
-        Card {
+        ParentCard {
             HStack(spacing: 12) {
-                SymbolTile(symbol: "person.2.fill", tint: Theme.accent)
+                ParentSymbolTile(symbol: "person.2.fill", tint: ParentTheme.accent)
                 Text("Link a child phone")
                     .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(Theme.ink)
+                    .foregroundStyle(ParentTheme.ink)
             }
 
             Text("On the child's phone, open Netlock, go to Settings, then Family link, then Link to a Parent. Tap Get Link Code. Type that code here.")
                 .font(.footnote)
-                .foregroundStyle(Theme.body)
+                .foregroundStyle(ParentTheme.body)
                 .fixedSize(horizontal: false, vertical: true)
 
             Button {
@@ -228,18 +243,18 @@ struct ParentChildrenPage: View {
             } label: {
                 Text("Add a Child")
             }
-            .buttonStyle(GlassButtonStyle())
+            .buttonStyle(ParentGlassButtonStyle())
 
             Button {
                 showJoin = true
             } label: {
                 Text("Join a Family")
             }
-            .buttonStyle(GlassButtonStyle(prominent: false))
+            .buttonStyle(ParentGlassButtonStyle(prominent: false))
 
             Text("Join a family when another parent phone already linked the children. That phone shows an 8-character invite code under Settings.")
                 .font(.footnote)
-                .foregroundStyle(Theme.body)
+                .foregroundStyle(ParentTheme.body)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -247,20 +262,20 @@ struct ParentChildrenPage: View {
     private var summaryCard: some View {
         let healthy = model.children.filter { $0.status.isHealthy }.count
         let alerts = model.alerts.count
-        return Card {
+        return ParentCard {
             HStack(alignment: .center) {
-                StatusBadge(
+                ParentStatusBadge(
                     text: model.children.isEmpty ? "No children" : "Family link on",
-                    tint: model.children.isEmpty ? Theme.orange : Theme.accent
+                    tint: model.children.isEmpty ? ParentTheme.orange : ParentTheme.accent
                 )
                 Spacer(minLength: 0)
                 if hasUnseenAlerts {
-                    StatusBadge(text: "New alerts", tint: Theme.red)
+                    ParentStatusBadge(text: "New alerts", tint: ParentTheme.red)
                 }
             }
 
             if model.isOffline {
-                StatusBadge(text: "Offline — showing last data", tint: Theme.orange)
+                ParentStatusBadge(text: "Offline — showing last data", tint: ParentTheme.orange)
             }
 
             HStack(spacing: 14) {
@@ -268,19 +283,19 @@ struct ParentChildrenPage: View {
                     symbol: "iphone",
                     title: "Children",
                     value: "\(model.children.count)",
-                    tint: Theme.accent
+                    tint: ParentTheme.accent
                 )
                 summaryTile(
                     symbol: "checkmark.shield.fill",
                     title: "Protected",
                     value: "\(healthy)",
-                    tint: healthy == model.children.count && !model.children.isEmpty ? Theme.accent : Theme.orange
+                    tint: healthy == model.children.count && !model.children.isEmpty ? ParentTheme.accent : ParentTheme.orange
                 )
                 summaryTile(
                     symbol: "bell.fill",
                     title: "Alerts",
                     value: "\(alerts)",
-                    tint: alerts > 0 ? Theme.orange : Theme.body
+                    tint: alerts > 0 ? ParentTheme.orange : ParentTheme.body
                 )
             }
 
@@ -293,7 +308,7 @@ struct ParentChildrenPage: View {
                     Spacer(minLength: 0)
                 }
             }
-            .buttonStyle(GlassButtonStyle(prominent: false))
+            .buttonStyle(ParentGlassButtonStyle(prominent: false))
         }
     }
 
@@ -311,27 +326,27 @@ struct ParentChildrenPage: View {
 
             Text(value)
                 .font(.system(size: 24, weight: .bold))
-                .foregroundStyle(Theme.ink)
+                .foregroundStyle(ParentTheme.ink)
                 .monospacedDigit()
             Text(title)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.body)
+                .foregroundStyle(ParentTheme.body)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.track.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(ParentTheme.track.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
     private var childrenGroup: some View {
         if model.children.isEmpty {
-            CardGroup(title: "Children") {
-                NoticeCard(
+            ParentCardGroup(title: "Children") {
+                ParentNoticeCard(
                     symbol: "plus.circle",
-                    tint: Theme.accent,
+                    tint: ParentTheme.accent,
                     title: "No children yet",
                     message: "Tap Add a Child and type the 8-character code from the child phone."
                 )
@@ -340,10 +355,10 @@ struct ParentChildrenPage: View {
                 } label: {
                     Text("Add a Child")
                 }
-                .buttonStyle(GlassButtonStyle())
+                .buttonStyle(ParentGlassButtonStyle())
             }
         } else {
-            CardGroup(
+            ParentCardGroup(
                 title: "Children",
                 footer: "Tap a child to see its state and change its settings. Children check for changes every few seconds while the app is open."
             ) {
@@ -351,7 +366,7 @@ struct ParentChildrenPage: View {
                     NavigationLink(value: child.childId) {
                         ChildRow(child: child, hasAlert: model.hasUnseenEvents(child))
                     }
-                    .buttonStyle(PressableStyle())
+                    .buttonStyle(ParentPressableStyle())
                     .tint(.primary)
 
                     if child.id != model.children.last?.id {
@@ -370,38 +385,38 @@ private struct ChildRow: View {
     private var tint: Color {
         if child.status.revoked == true { return .red }
         if child.status.paused == true { return .orange }
-        return child.status.isHealthy ? Theme.accent : .secondary
+        return child.status.isHealthy ? ParentTheme.accent : .secondary
     }
 
     var body: some View {
         HStack(spacing: 12) {
-            SymbolTile(symbol: "iphone", tint: tint)
+            ParentSymbolTile(symbol: "iphone", tint: tint)
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(child.name)
                         .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(Theme.ink)
+                        .foregroundStyle(ParentTheme.ink)
                         .lineLimit(1)
                     if hasAlert {
                         Circle()
-                            .fill(Theme.red)
+                            .fill(ParentTheme.red)
                             .frame(width: 8, height: 8)
                             .accessibilityLabel("New alert")
                     }
                 }
                 Text(child.deviceText)
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.body)
+                    .foregroundStyle(ParentTheme.body)
                 HStack(spacing: 6) {
                     Text(child.status.stateText)
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(tint)
                     Text("·")
-                        .foregroundStyle(Theme.body)
+                        .foregroundStyle(ParentTheme.body)
                     Text(child.status.lastSeenText)
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.body)
+                        .foregroundStyle(ParentTheme.body)
                 }
             }
 
@@ -409,7 +424,7 @@ private struct ChildRow: View {
 
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Theme.body.opacity(0.6))
+                .foregroundStyle(ParentTheme.body.opacity(0.6))
                 .accessibilityHidden(true)
         }
         .contentShape(Rectangle())
@@ -476,15 +491,15 @@ struct ParentAlertsPage: View {
 
     var body: some View {
         NavigationStack {
-            ScreenScaffold(
+            ParentScreenScaffold(
                 symbol: "bell.fill",
                 title: "Alerts",
                 subtitle: subtitle,
-                tint: alerts.isEmpty ? Theme.accent : Theme.orange,
+                tint: alerts.isEmpty ? ParentTheme.accent : ParentTheme.orange,
                 isRefreshing: model.isRefreshing,
                 onRefresh: { Task { await model.refresh() } }
             ) {
-                Card {
+                ParentCard {
                     Picker("Show", selection: $filter) {
                         ForEach(AlertFilter.allCases) { item in
                             Text(item.label).tag(item)
@@ -495,7 +510,7 @@ struct ParentAlertsPage: View {
                     HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Theme.body)
+                            .foregroundStyle(ParentTheme.body)
                         TextField("Search child or alert", text: $query)
                             .font(.system(size: 15, weight: .semibold))
                             .textInputAutocapitalization(.never)
@@ -503,7 +518,7 @@ struct ParentAlertsPage: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
-                    .background(Theme.track.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(ParentTheme.track.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                     Button {
                         model.markAllViewed()
@@ -514,14 +529,14 @@ struct ParentAlertsPage: View {
                             Spacer(minLength: 0)
                         }
                     }
-                    .buttonStyle(GlassButtonStyle(prominent: false))
+                    .buttonStyle(ParentGlassButtonStyle(prominent: false))
                 }
 
                 if filteredAlerts.isEmpty {
-                    Card {
-                        NoticeCard(
+                    ParentCard {
+                        ParentNoticeCard(
                             symbol: "checkmark.shield.fill",
-                            tint: Theme.accent,
+                            tint: ParentTheme.accent,
                             title: alerts.isEmpty ? "No child activity yet" : "No alerts match",
                             message: alerts.isEmpty
                                 ? "This phone notifies you when a child phone changes a setting, enters a wrong PIN, or loses protection."
@@ -529,7 +544,7 @@ struct ParentAlertsPage: View {
                         )
                     }
                 } else {
-                    CardGroup(
+                    ParentCardGroup(
                         title: "Child activity",
                         footer: "Newest first. A notification is sent when a new event arrives. Tap a row to open it."
                     ) {
@@ -548,7 +563,7 @@ struct ParentAlertsPage: View {
                                         siteRequest: true
                                     )
                                 }
-                                .buttonStyle(PressableStyle())
+                                .buttonStyle(ParentPressableStyle())
                                 .tint(.primary)
                             } else if item.event.kind == "request" {
                                 Button {
@@ -561,7 +576,7 @@ struct ParentAlertsPage: View {
                                         siteRequest: false
                                     )
                                 }
-                                .buttonStyle(PressableStyle())
+                                .buttonStyle(ParentPressableStyle())
                                 .tint(.primary)
                             } else {
                                 NavigationLink {
@@ -574,7 +589,7 @@ struct ParentAlertsPage: View {
                                         siteRequest: false
                                     )
                                 }
-                                .buttonStyle(PressableStyle())
+                                .buttonStyle(ParentPressableStyle())
                                 .tint(.primary)
                             }
 
@@ -598,31 +613,31 @@ private struct AlertRow: View {
 
     private var tint: Color {
         switch event.kind {
-        case "tamper": return Theme.red
-        case "pin": return Theme.orange
-        case "request", "unlink": return Theme.orange
-        default: return Theme.accent
+        case "tamper": return ParentTheme.red
+        case "pin": return ParentTheme.orange
+        case "request", "unlink": return ParentTheme.orange
+        default: return ParentTheme.accent
         }
     }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            SymbolTile(symbol: event.symbol, tint: tint)
+            ParentSymbolTile(symbol: event.symbol, tint: tint)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(child.name)
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.ink)
+                    .foregroundStyle(ParentTheme.ink)
                 Text(event.title)
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(tint)
                 Text(event.detail)
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.body)
+                    .foregroundStyle(ParentTheme.body)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(event.timeText)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.body)
+                    .foregroundStyle(ParentTheme.body)
             }
 
             Spacer(minLength: 8)
@@ -630,19 +645,19 @@ private struct AlertRow: View {
             if event.kind == "request" {
                 if siteRequest {
                     if accepted {
-                        StatusBadge(text: "Reviewed", tint: Theme.accent)
+                        ParentStatusBadge(text: "Reviewed", tint: ParentTheme.accent)
                     } else {
-                        StatusBadge(text: "Review", tint: Theme.orange)
+                        ParentStatusBadge(text: "Review", tint: ParentTheme.orange)
                     }
                 } else if event.decision == "allowed" {
-                    StatusBadge(text: "Accepted", tint: Theme.accent)
+                    ParentStatusBadge(text: "Accepted", tint: ParentTheme.accent)
                 } else if event.decision == "denied" {
-                    StatusBadge(text: "Declined", tint: Theme.red)
+                    ParentStatusBadge(text: "Declined", tint: ParentTheme.red)
                 } else {
-                    StatusBadge(text: "Review", tint: Theme.orange)
+                    ParentStatusBadge(text: "Review", tint: ParentTheme.orange)
                 }
             } else if event.kind == "unlink" {
-                StatusBadge(text: "Review", tint: Theme.orange)
+                ParentStatusBadge(text: "Review", tint: ParentTheme.orange)
             }
         }
         .padding(.vertical, 2)
@@ -670,30 +685,30 @@ struct AddChildView: View {
                 }
 
                 HStack(spacing: 12) {
-                    SymbolTile(symbol: "person.badge.plus", tint: Theme.accent)
+                    ParentSymbolTile(symbol: "person.badge.plus", tint: ParentTheme.accent)
                     Text("Add a Child")
                         .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(Theme.ink)
+                        .foregroundStyle(ParentTheme.ink)
                 }
 
-                CardGroup(title: "Code from the child phone") {
+                ParentCardGroup(title: "Code from the child phone") {
                     Text("On the child's phone, open Netlock, go to Settings, then Family link, then Link to a Parent. Type the 8-character code here.")
                         .font(.footnote)
-                        .foregroundStyle(Theme.body)
+                        .foregroundStyle(ParentTheme.body)
                         .fixedSize(horizontal: false, vertical: true)
 
                     Divider()
 
                     TextField("ABCD2345", text: $code)
                         .font(.system(size: 28, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Theme.ink)
+                        .foregroundStyle(ParentTheme.ink)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                         .multilineTextAlignment(.center)
                         .padding(.vertical, 10)
                         .frame(maxWidth: .infinity)
                         .background(
-                            Theme.accent.opacity(0.10),
+                            ParentTheme.accent.opacity(0.10),
                             in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                         )
                         .onChange(of: code) { _, value in
@@ -702,7 +717,7 @@ struct AddChildView: View {
                         }
                 }
 
-                CardGroup(title: "This parent phone") {
+                ParentCardGroup(title: "This parent phone") {
                     CardField(
                         symbol: "iphone",
                         placeholder: "Parent name",
@@ -713,10 +728,10 @@ struct AddChildView: View {
                 }
 
                 if let message = model.message {
-                    Card {
+                    ParentCard {
                         Text(message)
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Theme.red)
+                            .foregroundStyle(ParentTheme.red)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -739,14 +754,14 @@ struct AddChildView: View {
                         Text(isWorking ? "Adding…" : "Add Child")
                     }
                 }
-                .buttonStyle(GlassButtonStyle())
+                .buttonStyle(ParentGlassButtonStyle())
                 .disabled(code.count != 8 || isWorking)
             }
             .padding(20)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .themeBackdrop()
+        .parentThemeBackdrop()
         .presentationDetents([.large])
     }
 }
@@ -772,30 +787,30 @@ struct JoinFamilyView: View {
                 }
 
                 HStack(spacing: 12) {
-                    SymbolTile(symbol: "person.2.badge.gearshape", tint: Theme.accent)
+                    ParentSymbolTile(symbol: "person.2.badge.gearshape", tint: ParentTheme.accent)
                     Text("Join a Family")
                         .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(Theme.ink)
+                        .foregroundStyle(ParentTheme.ink)
                 }
 
-                CardGroup(title: "Invite code from the other parent phone") {
+                ParentCardGroup(title: "Invite code from the other parent phone") {
                     Text("On the parent phone that is already linked, open Settings, tap Add Another Parent, and type the 8-character code here.")
                         .font(.footnote)
-                        .foregroundStyle(Theme.body)
+                        .foregroundStyle(ParentTheme.body)
                         .fixedSize(horizontal: false, vertical: true)
 
                     Divider()
 
                     TextField("ABCD2345", text: $code)
                         .font(.system(size: 28, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Theme.ink)
+                        .foregroundStyle(ParentTheme.ink)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                         .multilineTextAlignment(.center)
                         .padding(.vertical, 10)
                         .frame(maxWidth: .infinity)
                         .background(
-                            Theme.accent.opacity(0.10),
+                            ParentTheme.accent.opacity(0.10),
                             in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                         )
                         .onChange(of: code) { _, value in
@@ -804,7 +819,7 @@ struct JoinFamilyView: View {
                         }
                 }
 
-                CardGroup(title: "This parent phone") {
+                ParentCardGroup(title: "This parent phone") {
                     CardField(
                         symbol: "iphone",
                         placeholder: "Parent name",
@@ -815,10 +830,10 @@ struct JoinFamilyView: View {
                 }
 
                 if let message = model.message {
-                    Card {
+                    ParentCard {
                         Text(message)
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Theme.red)
+                            .foregroundStyle(ParentTheme.red)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -841,14 +856,14 @@ struct JoinFamilyView: View {
                         Text(isWorking ? "Joining…" : "Join Family")
                     }
                 }
-                .buttonStyle(GlassButtonStyle())
+                .buttonStyle(ParentGlassButtonStyle())
                 .disabled(code.count != 8 || isWorking)
             }
             .padding(20)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .themeBackdrop()
+        .parentThemeBackdrop()
         .presentationDetents([.large])
     }
 }

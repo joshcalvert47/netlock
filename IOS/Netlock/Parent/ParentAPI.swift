@@ -2,7 +2,7 @@ import Foundation
 
 /// A site a parent allowed, with an optional end time in milliseconds since
 /// 1970. `until` nil means always. Matches the Worker's JSON shape.
-struct AllowedSite: Codable, Equatable, Hashable, Identifiable {
+struct ParentAllowedSite: Codable, Equatable, Hashable, Identifiable {
     var domain: String
     var until: Double?
 
@@ -29,7 +29,7 @@ struct ChildSettings: Codable, Equatable {
     var filterVpn: Bool
     var safeSearch: Bool
     var sites: [String]
-    var allow: [AllowedSite]
+    var allow: [ParentAllowedSite]
     var keywords: [String]
     var blockedApps: [String]
     var appsLocked: Bool
@@ -86,7 +86,7 @@ struct ChildSettings: Codable, Equatable {
         filterVpn: Bool,
         safeSearch: Bool,
         sites: [String],
-        allow: [AllowedSite],
+        allow: [ParentAllowedSite],
         keywords: [String],
         blockedApps: [String],
         appsLocked: Bool,
@@ -145,7 +145,7 @@ struct ChildSettings: Codable, Equatable {
         filterVpn = try c.decodeIfPresent(Bool.self, forKey: .filterVpn) ?? true
         safeSearch = try c.decodeIfPresent(Bool.self, forKey: .safeSearch) ?? true
         sites = try c.decodeIfPresent([String].self, forKey: .sites) ?? []
-        allow = try c.decodeIfPresent([AllowedSite].self, forKey: .allow) ?? []
+        allow = try c.decodeIfPresent([ParentAllowedSite].self, forKey: .allow) ?? []
         keywords = try c.decodeIfPresent([String].self, forKey: .keywords) ?? []
         blockedApps = try c.decodeIfPresent([String].self, forKey: .blockedApps) ?? []
         appsLocked = try c.decodeIfPresent(Bool.self, forKey: .appsLocked) ?? false

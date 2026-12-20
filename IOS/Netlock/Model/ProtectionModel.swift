@@ -379,6 +379,61 @@ final class ProtectionModel {
         reportChildChange("Restrictions were resumed on the child phone.")
     }
 
+    /// Clears in-memory protection state after a local factory reset. Storage
+    /// is wiped by `LocalReset` before this runs.
+    func resetLocalState() {
+        authorizationStatus = AuthorizationCenter.shared.authorizationStatus
+        dnsInstalled = false
+        dnsEnabled = false
+        tunnelConnecting = false
+        safariEnabled = nil
+        skinExtensionEnabled = nil
+        adultFilterOn = false
+        appsShielded = false
+        browsersShielded = false
+        vpnConnected = false
+        lockdownOn = false
+        tamperLog = []
+        sharedEvents = NetlockShared.events()
+        canaryResult = nil
+        lastCanaryCheck = nil
+        keepEssentialsOn = NetlockShared.essentialsOn
+        skinFilterOn = NetlockShared.skinFilterOn
+        appRemovalBlocked = false
+        appInstallsBlocked = false
+        detectedBrowsers = []
+        blockedBrowserIDs = []
+        appSelection = FamilyActivitySelection()
+        browserSelection = FamilyActivitySelection()
+        parentBlockedApps = []
+        dismissedParentBlockedApps = []
+        parentAppLimits = []
+        parentScheduleApps = []
+        blockedDomains = []
+        allowedSites = NetlockShared.allowedSites.map { AllowedSite(domain: $0.domain, until: $0.until) }
+        userKeywords = NetlockShared.userKeywords
+        pinSet = false
+        screenTimePasscodeConfirmed = false
+        filterPaused = false
+        otherVPNUntil = nil
+        parentOnlySettings = false
+        allowOtherVPN = NetlockShared.allowOtherVPN
+        weekly = NetlockShared.weeklyStats()
+        limitRules = []
+        limitScheduleOn = NetlockShared.scheduleOn
+        limitScheduleStart = NetlockShared.scheduleStart
+        limitScheduleEnd = NetlockShared.scheduleEnd
+        limitScheduleSelection = FamilyActivitySelection()
+        bedtimeOn = NetlockShared.bedtimeOn
+        bedtimeStart = NetlockShared.bedtimeStart
+        bedtimeEnd = NetlockShared.bedtimeEnd
+        dailyLimitMinutes = NetlockShared.dailyLimitMinutes
+        restrictionsPausedUntil = NetlockShared.pauseUntil
+        isWorking = false
+        isRefreshing = false
+        message = nil
+    }
+
     // MARK: - Derived state
 
     /// iOS 26.4 answers `.approvedWithDataAccess` when the parent also allows

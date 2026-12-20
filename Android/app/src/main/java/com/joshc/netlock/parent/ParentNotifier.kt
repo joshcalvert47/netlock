@@ -8,6 +8,8 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import com.joshc.netlock.MainActivity
+import com.joshc.netlock.R
 
 /** Notifications for child alerts: local events and remote push from the Worker. */
 object ParentNotifier {
@@ -38,7 +40,7 @@ object ParentNotifier {
         createChannel(context)
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
-        val intent = Intent(context, MainActivity::class.java).apply {
+        val intent = Intent(context, com.joshc.netlock.MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             if (childId != null) putExtra("childId", childId)
             if (eventId != null) putExtra("eventId", eventId)

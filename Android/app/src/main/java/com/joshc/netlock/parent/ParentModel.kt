@@ -1,5 +1,6 @@
 package com.joshc.netlock.parent
 
+import com.joshc.netlock.R
 import android.app.Application
 import android.content.Context
 import android.os.Build
@@ -729,6 +730,15 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                 pendingChildId = null
             )
         }
+    }
+
+    /** Clears all local parent data after a factory reset on this phone. */
+    fun resetLocalState() {
+        pendingSettings.clear()
+        savingChildren.clear()
+        claiming = false
+        prefs.edit().clear().apply()
+        _state.value = State(parentName = Build.MODEL.ifBlank { "Parent phone" })
     }
 
     private fun replace(childId: String, change: (ChildRecord) -> ChildRecord) {

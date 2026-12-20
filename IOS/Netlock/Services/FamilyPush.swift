@@ -33,6 +33,7 @@ final class FamilyPush: NSObject, UIApplicationDelegate, UNUserNotificationCente
     ) {
         let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
         FamilyLinkController.shared.registerPushToken(hex)
+        ParentPush.didRegister(token: hex)
     }
 
     func application(
@@ -47,6 +48,14 @@ final class FamilyPush: NSObject, UIApplicationDelegate, UNUserNotificationCente
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         let info = notification.request.content.userInfo
+        // Parent pushes and local parent alerts carry childId and eventId.
+        if let childId = info["childId"] as? String, let eventId = info["eventId"] as? String {
+            await MainActor.run {
+                ParentNotifier.onForegroundPush?(childId, eventId)
+                NotificationCenter.default.post(name: .parentPushReceived, object: nil)
+            }
+            return [.banner, .list, .sound, .badge]
+        }
         if let kind = info["kind"] as? String {
             if kind == "request-answer" {
                 FamilyLinkController.shared.handleRequestAnswer(
@@ -66,6 +75,14 @@ final class FamilyPush: NSObject, UIApplicationDelegate, UNUserNotificationCente
         didReceive response: UNNotificationResponse
     ) async {
         let info = response.notification.request.content.userInfo
+        if let childId = info["childId"] as? String, let eventId = info["eventId"] as? String {
+            await MainActor.run {
+                ParentRoute.pendingChildId = childId
+                if !eventId.isEmpty { ParentRoute.pendingRequestId = eventId }
+                NotificationCenter.default.post(name: .parentOpenChild, object: nil)
+            }
+            return
+        }
         if let kind = info["kind"] as? String {
             if kind == "request-answer" {
                 FamilyLinkController.shared.handleRequestAnswer(

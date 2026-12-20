@@ -73,7 +73,9 @@ import com.joshc.netlock.vm.MainViewModel
 fun NetlockApp(
     model: MainViewModel,
     onTurnOn: () -> Unit,
-    onResume: () -> Unit
+    onResume: () -> Unit,
+    onSwitchMode: (() -> Unit)? = null,
+    embedded: Boolean = false
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val settingsLocked = state.parentOnly && !state.parentOnlyUnlocked && state.onboardingDone
@@ -96,7 +98,15 @@ fun NetlockApp(
         }
 
         NetlockBackdrop {
-            Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (embedded) Modifier else Modifier.statusBarsPadding())
+                    .imePadding()
+            ) {
+                if (embedded) {
+                    EmbeddedTabRow(current = tab, onSelect = { tab = it })
+                }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     Box(
                         Modifier
@@ -173,7 +183,8 @@ fun NetlockApp(
                             onRunSetup = {
                                 onboardingIncomplete = false
                                 showOnboarding = true
-                            }
+                            },
+                            onSwitchMode = onSwitchMode
                         )
                     }
                     }
@@ -205,7 +216,9 @@ fun NetlockApp(
                         }
                     }
                 }
-                TabBar(current = tab, onSelect = { tab = it })
+                if (!embedded) {
+                    TabBar(current = tab, onSelect = { tab = it })
+                }
             }
 
             if (showOnboarding && !settingsLocked) {
@@ -218,6 +231,8 @@ fun NetlockApp(
                     onEnableAdmin = model::openAdminSetup,
                     onEnableAppLock = model::openAppLockSetup,
                     onOpenUsageAccess = model::openUsageAccess,
+                    onOpenFamilyLink = model::openFamilyLink,
+                    onToggleSchedule = model::setAppScheduleEnabled,
                     onRefresh = model::refresh,
                     onComplete = {
                         model.completeOnboarding()
@@ -339,6 +354,57 @@ private val tabs = listOf(
     TabItem(AppTab.BLOCKERS, R.string.tab_blockers, Icons.Rounded.Block, Icons.Outlined.Block),
     TabItem(AppTab.SETTINGS, R.string.tab_settings, Icons.Rounded.Settings, Icons.Outlined.Settings)
 )
+
+@Composable
+private fun EmbeddedTabRow(current: AppTab, onSelect: (AppTab) -> Unit) {
+    val p = palette
+    Column(Modifier.fillMaxWidth().background(p.background)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .background(p.card, RoundedCornerShape(14.dp))
+                .padding(4.dp)
+        ) {
+            tabs.forEach { item ->
+                val selected = item.tab == current
+                val tint by animateColorAsState(
+                    targetValue = if (selected) p.accent else p.body,
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                    label = "tabTint"
+                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(
+                            if (selected) p.track else androidx.compose.ui.graphics.Color.Transparent,
+                            RoundedCornerShape(10.dp)
+                        )
+                        .pressable { if (!selected) onSelect(item.tab) }
+                        .padding(vertical = 9.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (selected) item.filled else item.outline,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        stringResource(item.title),
+                        color = tint,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(p.cardLine))
+    }
+}
 
 @Composable
 private fun TabBar(current: AppTab, onSelect: (AppTab) -> Unit) {

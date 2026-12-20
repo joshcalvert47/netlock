@@ -31,6 +31,28 @@ class NetlockPushService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
         val ctx = applicationContext
+        val mode = ctx.getSharedPreferences("netlock_unified", Context.MODE_PRIVATE)
+            .getString("mode", null)
+        if (mode == "parent") {
+            // Parent alerts: refresh the parent model and show one notification.
+            ctx.sendBroadcast(
+                Intent("com.joshc.netlock.parent.REFRESH").setPackage(ctx.packageName)
+            )
+            // A notification payload is already shown by Android itself.
+            if (message.notification != null) return
+            val data = message.data
+            val title = data["title"] ?: "Netlock Parent"
+            val body = data["body"] ?: "Child phone activity"
+            com.joshc.netlock.parent.ParentNotifier.post(
+                ctx,
+                title,
+                body,
+                data["childId"],
+                data["eventId"],
+                data["kind"]
+            )
+            return
+        }
         FamilyLink.tick(ctx, force = true)
 
         // A message with a notification payload is already shown by Android

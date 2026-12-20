@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
@@ -95,22 +96,46 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import com.joshc.netlock.data.PinStore
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
 @Composable
-fun ParentApp(model: ParentModel) {
+fun ParentApp(
+    model: ParentModel,
+    protectPhone: Boolean = false,
+    startOnProtection: Boolean = false,
+    onProtectPhoneChange: ((Boolean) -> Unit)? = null,
+    onResetPhone: (() -> Unit)? = null,
+    phoneProtectionContent: (@Composable () -> Unit)? = null
+) {
     val state by model.state.collectAsStateWithLifecycle()
+    val hasProtectionTab = protectPhone && phoneProtectionContent != null
 
     ParentTheme {
         Box(Modifier.fillMaxSize()) {
-            if (state.token == null) {
-                ConnectScreen(state = state, onClaim = model::claimCode, onJoin = model::joinFamily)
-            } else {
-                var tab by remember { mutableStateOf(ParentTab.CHILDREN) }
+            run {
+                var tab by remember { mutableStateOf(if (startOnProtection && hasProtectionTab) ParentTab.PROTECTION else ParentTab.CHILDREN) }
                 var openChildId by remember { mutableStateOf<String?>(null) }
                 var showAdd by remember { mutableStateOf(false) }
+                // The parent dashboard shows even before a family is linked.
+                // Linking opens on demand from the empty dashboard or Settings.
+                var showConnect by remember { mutableStateOf(false) }
+                LaunchedEffect(state.token) {
+                    if (state.token != null) showConnect = false
+                }
+                // Hide the protection tab again when this phone stops being filtered.
+                LaunchedEffect(hasProtectionTab, startOnProtection) {
+                    if (!hasProtectionTab && tab == ParentTab.PROTECTION) tab = ParentTab.CHILDREN
+                }
+                // Turning protection on from Settings opens the Protection tab so
+                // setup and controls are right there.
+                var wasProtected by remember { mutableStateOf(protectPhone) }
+                LaunchedEffect(protectPhone) {
+                    if (protectPhone && !wasProtected && hasProtectionTab) tab = ParentTab.PROTECTION
+                    wasProtected = protectPhone
+                }
 
                 // Tapping a push notification opens the request screen for an open
                 // site request, or the child page for any other event.
@@ -127,15 +152,15 @@ fun ParentApp(model: ParentModel) {
                     }
                 }
 
-                // System swipe back from another tab returns to the children page.
-                BackHandler(enabled = tab != ParentTab.CHILDREN && !showAdd) {
-                    tab = ParentTab.CHILDREN
+                // System swipe back returns to the children page, or leaves the link screen.
+                BackHandler(enabled = (tab != ParentTab.CHILDREN || showConnect) && !showAdd) {
+                    if (showConnect) showConnect = false else tab = ParentTab.CHILDREN
                 }
 
                 // Children check for changes every 15 seconds while the app is open.
                 LaunchedEffect(state.token) {
                     while (true) {
-                        delay(15_000)
+                        delay(120_000)
                         model.refresh(silent = true)
                     }
                 }
@@ -151,11 +176,19 @@ fun ParentApp(model: ParentModel) {
                             .imePadding()
                     ) {
                         Box(Modifier.fillMaxWidth().weight(1f)) {
-                            when (tab) {
+                            if (showConnect) {
+                                ConnectScreen(
+                                    state = state,
+                                    onClaim = model::claimCode,
+                                    onJoin = model::joinFamily,
+                                    onBack = { showConnect = false }
+                                )
+                            } else when (tab) {
                                 ParentTab.CHILDREN -> ChildrenPage(
                                     state = state,
                                     onRefresh = { model.refresh(silent = state.children.isNotEmpty()) },
                                     onAddChild = { showAdd = true },
+                                    onConnectFamily = if (state.token == null) ({ showConnect = true }) else null,
                                     onOpenChild = { openChildId = it }
                                 )
 
@@ -169,6 +202,8 @@ fun ParentApp(model: ParentModel) {
                                     onOpenChild = { openChildId = it }
                                 )
 
+                                ParentTab.PROTECTION -> phoneProtectionContent?.invoke()
+
                                 ParentTab.SETTINGS -> SettingsPage(
                                     state = state,
                                     onRefresh = { model.refresh(silent = state.children.isNotEmpty()) },
@@ -178,13 +213,21 @@ fun ParentApp(model: ParentModel) {
                                     onInvite = model::createInvite,
                                     onClearInvite = model::clearInvite,
                                     onDeleteFamily = model::deleteFamily,
-                                    onRegisterPush = model::registerPush
+                                    onRegisterPush = model::registerPush,
+                                    protectPhone = protectPhone,
+                                    onProtectPhoneChange = onProtectPhoneChange,
+                                    onOpenPhoneProtection = if (hasProtectionTab) {
+                                        { tab = ParentTab.PROTECTION }
+                                    } else null,
+                                    onConnectFamily = if (state.token == null) ({ showConnect = true }) else null,
+                                    onResetPhone = onResetPhone
                                 )
                             }
                         }
                         ParentTabBar(
                             current = tab,
                             hasAlerts = state.hasUnseenAlerts || state.openRequests > 0,
+                            showProtection = hasProtectionTab,
                             onSelect = { tab = it }
                         )
                     }
@@ -272,7 +315,8 @@ fun ParentApp(model: ParentModel) {
 private fun ConnectScreen(
     state: ParentModel.State,
     onClaim: (String) -> Unit,
-    onJoin: (String) -> Unit
+    onJoin: (String) -> Unit,
+    onBack: () -> Unit
 ) {
     var code by remember { mutableStateOf("") }
     var joinCode by remember { mutableStateOf("") }
@@ -285,7 +329,7 @@ private fun ConnectScreen(
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp),
-            verticalArrangement = Arrangement.Center,
+            verticalArrangement = Arrangement.Top,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Column(
@@ -296,10 +340,10 @@ private fun ConnectScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    SymbolTile(Icons.Rounded.People, size = 46.dp)
+                    BackCircle(onClick = onBack)
                     Column {
-                        Text("Netlock Parent", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = palette.ink)
-                        Text("Link this phone to your child's phone.", fontSize = 13.sp, color = palette.body)
+                        Text("Connect a family", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = palette.ink)
+                        Text("Add a child phone or join another parent's family.", fontSize = 13.sp, color = palette.body)
                     }
                 }
 
@@ -392,6 +436,7 @@ private fun ChildrenPage(
     state: ParentModel.State,
     onRefresh: () -> Unit,
     onAddChild: () -> Unit,
+    onConnectFamily: (() -> Unit)?,
     onOpenChild: (String) -> Unit
 ) {
     val subtitle = when (val count = state.children.size) {
@@ -433,11 +478,23 @@ private fun ChildrenPage(
                 CardGroup(title = "Children") {
                     NoticeCard(
                         symbol = Icons.Rounded.Add,
-                        title = "No children yet",
-                        message = "Tap Add a Child and type the 8-character code from the child phone.",
+                        title = if (state.token == null) "No family linked yet" else "No children yet",
+                        message = if (state.token == null) {
+                            "You can skip linking for now. Add a child with the 8-character code from their phone, or join another parent's family with an invite code. You can also protect this phone from Settings."
+                        } else {
+                            "Tap Add a Child and type the 8-character code from the child phone."
+                        },
                         tint = palette.accent
                     )
                     GlassButton(text = "Add a Child", onClick = onAddChild, icon = Icons.Rounded.Add)
+                    if (onConnectFamily != null) {
+                        GlassButton(
+                            text = "Connect a Family",
+                            onClick = onConnectFamily,
+                            prominent = false,
+                            icon = Icons.Rounded.Link
+                        )
+                    }
                 }
             }
         } else {
@@ -714,12 +771,21 @@ private fun SettingsPage(
     onInvite: () -> Unit,
     onClearInvite: () -> Unit,
     onDeleteFamily: () -> Unit,
-    onRegisterPush: () -> Unit
+    onRegisterPush: () -> Unit,
+    protectPhone: Boolean = false,
+    onProtectPhoneChange: ((Boolean) -> Unit)? = null,
+    onOpenPhoneProtection: (() -> Unit)? = null,
+    onConnectFamily: (() -> Unit)? = null,
+    onResetPhone: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     var name by remember(state.parentName) { mutableStateOf(state.parentName) }
     var confirmDisconnect by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmReset by remember { mutableStateOf(false) }
+    var resetPin by remember { mutableStateOf("") }
+    var resetError by remember { mutableStateOf<String?>(null) }
+    var resetPinLocked by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var notificationsOn by remember {
         mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
@@ -789,6 +855,19 @@ private fun SettingsPage(
                     onClick = onRegisterPush,
                     prominent = false,
                     icon = Icons.Rounded.Notifications
+                )
+            }
+        }
+
+        if (state.token == null && onConnectFamily != null) {
+            CardGroup(
+                title = "Family link",
+                footer = "Link this parent phone to a child phone or another parent's family."
+            ) {
+                CardRow(
+                    symbol = Icons.Rounded.Link,
+                    title = "Connect a Family",
+                    onClick = onConnectFamily
                 )
             }
         }
@@ -894,6 +973,111 @@ private fun SettingsPage(
                 color = palette.body
             )
         }
+
+        if (onProtectPhoneChange != null) {
+            CardGroup(
+                title = "This phone",
+                footer = "Protect this phone with the same filter, a PIN and a schedule. This phone is not linked to the server as a child. When it is on, a Protection tab appears at the bottom."
+            ) {
+                CardToggle(
+                    symbol = Icons.Rounded.PhoneAndroid,
+                    title = "Protect this phone too",
+                    isOn = protectPhone,
+                    onChange = { next -> onProtectPhoneChange(next) },
+                    subtitle = if (protectPhone) "Filtering this phone is on" else "Off"
+                )
+                if (protectPhone && onOpenPhoneProtection != null) {
+                    ParentDivider()
+                    CardRow(
+                        symbol = Icons.Rounded.Security,
+                        title = "Open Protection Controls",
+                        onClick = onOpenPhoneProtection
+                    )
+                }
+            }
+        }
+
+        if (onResetPhone != null) {
+            CardGroup(
+                title = "Reset this phone",
+                footer = "Removes all Netlock data on this phone: mode choice, family link, parent sign-in, filters, PIN and settings. Your family and children on the server are not changed. This cannot be undone."
+            ) {
+                CardRow(
+                    symbol = Icons.Rounded.Delete,
+                    tint = palette.red,
+                    title = "Reset This Phone",
+                    valueTint = palette.red,
+                    showsChevron = false,
+                    onClick = {
+                        resetPin = ""
+                        resetError = null
+                        resetPinLocked = PinStore.isSet && PinStore.isLockedOut
+                        confirmReset = true
+                    }
+                )
+            }
+        }
+    }
+
+    if (confirmReset) {
+        val needsPin = PinStore.isSet
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("Reset this phone?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("All Netlock data on this phone is removed: family link, parent sign-in, filters, PIN and settings. Your family and children on the server are not changed. This cannot be undone.")
+                    if (needsPin) {
+                        Text("Enter your parent PIN to reset this phone.", color = palette.body, fontSize = 13.sp)
+                        OutlinedTextField(
+                            value = resetPin,
+                            onValueChange = {
+                                resetPin = it.filter { c -> c.isDigit() }.take(PinStore.MAX_LENGTH)
+                                resetError = null
+                            },
+                            label = { Text("Parent PIN") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            isError = resetError != null,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        resetError?.let { Text(it, color = palette.red, fontSize = 13.sp) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (!needsPin) {
+                        confirmReset = false
+                        if (PinStore.isSet) PinStore.remove()
+                        onResetPhone?.invoke()
+                        return@TextButton
+                    }
+                    when {
+                        PinStore.isLockedOut -> {
+                            val seconds = (PinStore.remainingMillis() / 1000L).coerceAtLeast(1L)
+                            resetError = "Too many wrong PINs. Try again in $seconds seconds."
+                        }
+                        PinStore.verify(resetPin) -> {
+                            confirmReset = false
+                            resetPin = ""
+                            PinStore.remove()
+                            onResetPhone?.invoke()
+                        }
+                        else -> {
+                            resetError = "Wrong PIN"
+                            if (PinStore.isLockedOut) {
+                                val seconds = (PinStore.remainingMillis() / 1000L).coerceAtLeast(1L)
+                                resetError = "Too many wrong PINs. Try again in $seconds seconds."
+                            }
+                        }
+                    }
+                }) { Text("Reset This Phone", color = palette.red) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReset = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (confirmDisconnect) {

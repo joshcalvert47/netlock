@@ -31,22 +31,3 @@ enum ParentPush {
     }
 }
 
-/// App delegate only for remote notification registration. Everything else
-/// stays in SwiftUI and the notification delegate in ParentNotifier.
-@MainActor
-final class ParentAppDelegate: NSObject, UIApplicationDelegate {
-    func application(
-        _ application: UIApplication,
-        didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
-    ) {
-        let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
-        ParentPush.didRegister(token: hex)
-    }
-
-    func application(
-        _ application: UIApplication,
-        didFailToRegisterForRemoteNotificationsWithError error: Error
-    ) {
-        // Simulator or missing push entitlement: the app falls back to polling.
-    }
-}

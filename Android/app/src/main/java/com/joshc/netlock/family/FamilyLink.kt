@@ -431,7 +431,7 @@ object FamilyLink {
         val now = System.currentTimeMillis()
         if (!force) {
             val last = prefs.getLong(KEY_LAST_TICK, 0L)
-            if (now - last < 10_000L) return
+            if (now - last < 120_000L) return
         }
         prefs.edit().putLong(KEY_LAST_TICK, now).apply()
         if (current.isSyncing) return
@@ -845,6 +845,14 @@ object FamilyLink {
                 update { State(revision = it.revision + 1) }
             }
         }
+    }
+
+    /** Forgets the family link on this phone without contacting the family server. */
+    fun resetLocal(context: Context) {
+        appContext = context.applicationContext
+        clearStoredCredentials()
+        _state.value = State()
+        initialized = true
     }
 
     private fun clearStoredCredentials() {

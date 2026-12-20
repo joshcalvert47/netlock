@@ -63,10 +63,30 @@ enum SystemSettings {
 
     /// Opens Safari's extension settings. Pass one identifier to land on that
     /// extension's own page, or none to open the list with both Netlock rows.
+    /// The system API can fail or be rate-limited, so it is retried, then
+    /// older Safari pane links, and `onFailure` runs when nothing opened.
     @MainActor
-    static func openSafariExtensions(for identifier: String? = nil) {
-        if #available(iOS 26.2, *) {
-            SFSafariSettingsBridge.openExtensionSettings(for: identifier)
+    static func openSafariExtensions(
+        for identifier: String? = nil,
+        onFailure: @escaping () -> Void = {}
+    ) {
+        Task { @MainActor in
+            if #available(iOS 26.2, *) {
+                if await SFSafariSettingsBridge.openExtensionSettings(for: identifier) {
+                    return
+                }
+            }
+            let fallbacks = [
+                "settings-navigation://com.apple.Settings.Safari",
+                "prefs:root=SAFARI&path=WEB_EXTENSIONS",
+                "prefs:root=SAFARI",
+            ]
+            for text in fallbacks {
+                if let url = URL(string: text), await UIApplication.shared.open(url) {
+                    return
+                }
+            }
+            onFailure()
         }
     }
 
@@ -111,11 +131,26 @@ enum SystemSettings {
 /// small wrapper whose availability can be checked.
 private enum SFSafariSettingsBridge {
     @available(iOS 26.2, *)
-    static func openExtensionSettings(for identifier: String?) {
+    static func openExtensionSettings(for identifier: String?) async -> Bool {
         let identifiers = identifier.map { [$0] } ?? [
             SafariBlockerController.identifier,
             SafariBlockerController.skinIdentifier,
         ]
-        SFSafariSettings.openExtensionsSettings(forIdentifiers: identifiers) { _ in }
+        // A single identifier opens that extension's own detail page. iOS can
+        // report a random error or rate limit here, so retry with short waits.
+        let waits: [UInt64] = [0, 500, 1_200]
+        for wait in waits {
+            if wait > 0 {
+                try? await Task.sleep(for: .milliseconds(wait))
+            }
+            if Task.isCancelled { return false }
+            do {
+                try await SFSafariSettings.openExtensionsSettings(forIdentifiers: identifiers)
+                return true
+            } catch {
+                continue
+            }
+        }
+        return false
     }
 }

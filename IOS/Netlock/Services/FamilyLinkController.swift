@@ -639,7 +639,7 @@ final class FamilyLinkController {
             }
             return
         }
-        if !force, let lastTickAt, Date().timeIntervalSince(lastTickAt) < 10 {
+        if !force, let lastTickAt, Date().timeIntervalSince(lastTickAt) < 120 {
             return
         }
         lastTickAt = .now
@@ -986,6 +986,12 @@ final class FamilyLinkController {
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    /// Forgets the child link on this phone only. It does not contact the
+    /// server, so a local factory reset leaves the family and children alone.
+    func forgetLocalLink() {
+        clearCredentials()
     }
 
     private func clearCredentials() {

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
@@ -1518,7 +1519,8 @@ fun SettingsScreen(
     onAddKeyword: (String) -> Unit,
     onRemoveKeyword: (String) -> Unit,
     onOpenFamilyLink: () -> Unit,
-    onRunSetup: () -> Unit
+    onRunSetup: () -> Unit,
+    onSwitchMode: (() -> Unit)? = null
 ) {
     val p = palette
 
@@ -1692,6 +1694,15 @@ fun SettingsScreen(
                 showsChevron = false,
                 onClick = onRunSetup
             )
+            if (onSwitchMode != null) {
+                Hairline()
+                CardRow(
+                    symbol = Icons.Rounded.Person,
+                    title = stringResource(R.string.switch_to_parent_mode),
+                    showsChevron = false,
+                    onClick = onSwitchMode
+                )
+            }
         }
     }
 }

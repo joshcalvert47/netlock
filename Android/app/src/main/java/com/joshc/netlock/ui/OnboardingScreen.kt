@@ -45,6 +45,8 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,9 +67,15 @@ import com.joshc.netlock.R
 import com.joshc.netlock.vm.MainViewModel
 import kotlinx.coroutines.delay
 
-private enum class SetupStep { WELCOME, ADULT, PERMS, APPS, PIN, DONE }
+private enum class SetupStep { WELCOME, ADULT, PERMS, APPS, SCHEDULE, PINLINK, DONE }
 
-private val setupTasks = listOf(SetupStep.ADULT, SetupStep.PERMS, SetupStep.APPS, SetupStep.PIN)
+private val setupTasks = listOf(
+    SetupStep.ADULT,
+    SetupStep.PERMS,
+    SetupStep.APPS,
+    SetupStep.SCHEDULE,
+    SetupStep.PINLINK
+)
 
 private val SetupStep.isTask: Boolean get() = this in setupTasks
 private val SetupStep.taskNumber: Int? get() = setupTasks.indexOf(this).takeIf { it >= 0 }?.plus(1)
@@ -82,6 +90,8 @@ fun OnboardingScreen(
     onEnableAdmin: () -> Unit,
     onEnableAppLock: () -> Unit,
     onOpenUsageAccess: () -> Unit,
+    onOpenFamilyLink: () -> Unit,
+    onToggleSchedule: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onComplete: () -> Unit
 ) {
@@ -97,7 +107,7 @@ fun OnboardingScreen(
             positioned = true
             step = when {
                 !state.running -> SetupStep.ADULT
-                !state.pinSet -> SetupStep.PIN
+                !state.pinSet -> SetupStep.PINLINK
                 else -> SetupStep.DONE
             }
         }
@@ -136,7 +146,8 @@ fun OnboardingScreen(
         SetupStep.ADULT -> state.running
         SetupStep.PERMS -> true
         SetupStep.APPS -> true
-        SetupStep.PIN -> state.pinSet
+        SetupStep.SCHEDULE -> true
+        SetupStep.PINLINK -> state.pinSet
         SetupStep.DONE -> state.running && state.pinSet
     }
 
@@ -289,7 +300,8 @@ fun OnboardingScreen(
                                 onOpenUsageAccess
                             )
                             SetupStep.APPS -> AppsContent(state, onToggleApp, onEnableAdmin, onEnableAppLock)
-                            SetupStep.PIN -> PinContent(state, onSetPin)
+                            SetupStep.SCHEDULE -> ScheduleContent(state, onToggleSchedule)
+                            SetupStep.PINLINK -> PinLinkContent(state, onSetPin, onOpenFamilyLink)
                             SetupStep.DONE -> DoneContent(state)
                         }
                     }
@@ -313,7 +325,7 @@ fun OnboardingScreen(
                 val primaryTitle = when {
                     !canAdvance -> when (step) {
                         SetupStep.ADULT -> stringResource(R.string.onb_blocked_vpn)
-                        SetupStep.PIN -> stringResource(R.string.onb_blocked_pin)
+                        SetupStep.PINLINK -> stringResource(R.string.onb_blocked_pin)
                         SetupStep.DONE -> stringResource(R.string.onb_blocked_done)
                         else -> stringResource(R.string.onb_continue)
                     }
@@ -350,7 +362,8 @@ private fun OnboardingHero(step: SetupStep) {
             SetupStep.ADULT -> R.string.onb_adult_title
             SetupStep.PERMS -> R.string.onb_perms_title
             SetupStep.APPS -> R.string.onb_apps_title
-            SetupStep.PIN -> R.string.onb_pin_title
+            SetupStep.SCHEDULE -> R.string.onb_schedule_title
+            SetupStep.PINLINK -> R.string.onb_pinlink_title
             SetupStep.DONE -> R.string.onb_done_title
         }
     )
@@ -360,7 +373,8 @@ private fun OnboardingHero(step: SetupStep) {
             SetupStep.ADULT -> R.string.onb_adult_sub
             SetupStep.PERMS -> R.string.onb_perms_sub
             SetupStep.APPS -> R.string.onb_apps_sub
-            SetupStep.PIN -> R.string.onb_pin_sub
+            SetupStep.SCHEDULE -> R.string.onb_schedule_sub
+            SetupStep.PINLINK -> R.string.onb_pinlink_sub
             SetupStep.DONE -> R.string.onb_done_sub
         }
     )
@@ -370,7 +384,8 @@ private fun OnboardingHero(step: SetupStep) {
             SetupStep.ADULT -> R.string.onb_encourage_adult
             SetupStep.PERMS -> R.string.onb_encourage_perms
             SetupStep.APPS -> R.string.onb_encourage_apps
-            SetupStep.PIN -> R.string.onb_encourage_pin
+            SetupStep.SCHEDULE -> R.string.onb_schedule_encourage
+            SetupStep.PINLINK -> R.string.onb_pinlink_encourage
             SetupStep.DONE -> R.string.onb_encourage_done
         }
     )
@@ -379,7 +394,8 @@ private fun OnboardingHero(step: SetupStep) {
         SetupStep.ADULT -> Icons.Rounded.Lock
         SetupStep.PERMS -> Icons.Rounded.Shield
         SetupStep.APPS -> Icons.Rounded.Person
-        SetupStep.PIN -> Icons.Rounded.Key
+        SetupStep.SCHEDULE -> Icons.Rounded.Timer
+        SetupStep.PINLINK -> Icons.Rounded.Key
         SetupStep.DONE -> Icons.Rounded.CheckCircle
     }
     val shape = RoundedCornerShape(16.dp)
@@ -709,7 +725,39 @@ private fun AppsContent(
 }
 
 @Composable
-private fun PinContent(state: MainViewModel.UiState, onSetPin: () -> Unit) {
+private fun ScheduleContent(state: MainViewModel.UiState, onToggleSchedule: (Boolean) -> Unit) {
+    val p = palette
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SectionCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    stringResource(R.string.onb_schedule_toggle),
+                    color = p.ink,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = state.appScheduleOn,
+                    onCheckedChange = onToggleSchedule,
+                    colors = SwitchDefaults.colors(checkedTrackColor = p.accent)
+                )
+            }
+        }
+        Note(stringResource(R.string.onb_schedule_times))
+    }
+}
+
+@Composable
+private fun PinLinkContent(
+    state: MainViewModel.UiState,
+    onSetPin: () -> Unit,
+    onOpenFamilyLink: () -> Unit
+) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SectionCard {
             StatusRow(
@@ -725,6 +773,25 @@ private fun PinContent(state: MainViewModel.UiState, onSetPin: () -> Unit) {
             icon = Icons.Rounded.Key
         )
         Note(stringResource(R.string.onb_note_pin))
+        Hairline()
+        SectionCard {
+            StatusRow(
+                symbol = Icons.Rounded.Person,
+                title = stringResource(R.string.onb_link_button),
+                value = if (state.family.linked) {
+                    stringResource(R.string.onb_link_linked, state.family.parentName ?: stringResource(R.string.family_linked_default))
+                } else {
+                    stringResource(R.string.family_not_linked)
+                },
+                isOn = state.family.linked
+            )
+        }
+        GlassButton(
+            text = if (state.family.linked) stringResource(R.string.family_linked_to, state.family.parentName ?: stringResource(R.string.family_linked_default)) else stringResource(R.string.onb_link_button),
+            onClick = onOpenFamilyLink,
+            icon = Icons.Rounded.Person,
+            prominent = false
+        )
     }
 }
 

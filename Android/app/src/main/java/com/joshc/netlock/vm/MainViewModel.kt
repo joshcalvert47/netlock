@@ -184,6 +184,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         FamilyLink.tick(getApplication())
     }
 
+    /** Clears the in-memory child state after a factory reset on this phone. */
+    fun resetLocalState() {
+        pendingPin = null
+        appLockPromptShown = false
+        _state.value = UiState(
+            pinSet = PinStore.isSet,
+            keywords = Keywords.current(),
+            recoverySet = PinStore.hasRecovery,
+            scheduleOn = Schedule.enabled,
+            scheduleStart = Schedule.startMinute,
+            scheduleEnd = Schedule.endMinute,
+            onboardingDone = Prefs.onboardingDone,
+            adultFilter = Prefs.adultFilter,
+            safeSearch = Prefs.safeSearch,
+            allowOtherVPN = Prefs.allowOtherVPN,
+            family = FamilyLink.state.value
+        )
+    }
+
     /** Called when the app comes back to the foreground. */
     fun refresh() {
         refreshFlags()

@@ -38,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Notifications
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -655,6 +657,7 @@ fun GlassButton(
 enum class ParentTab(val title: String, val filled: ImageVector, val outline: ImageVector) {
     CHILDREN("Children", Icons.Rounded.People, Icons.Outlined.People),
     ALERTS("Alerts", Icons.Rounded.Notifications, Icons.Outlined.NotificationsNone),
+    PROTECTION("Protection", Icons.Rounded.Security, Icons.Outlined.Security),
     SETTINGS("Settings", Icons.Rounded.Settings, Icons.Outlined.Settings)
 }
 
@@ -662,6 +665,7 @@ enum class ParentTab(val title: String, val filled: ImageVector, val outline: Im
 fun ParentTabBar(
     current: ParentTab,
     hasAlerts: Boolean,
+    showProtection: Boolean = false,
     onSelect: (ParentTab) -> Unit
 ) {
     val p = palette
@@ -671,7 +675,7 @@ fun ParentTabBar(
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)
         ) {
-            ParentTab.entries.forEach { item ->
+            ParentTab.entries.filter { it != ParentTab.PROTECTION || showProtection }.forEach { item ->
                 val selected = item == current
                 val tint by animateColorAsState(
                     targetValue = if (selected) p.accent else p.body,

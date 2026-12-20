@@ -12,6 +12,7 @@ enum AppTab: Hashable {
 struct RootView: View {
     @Environment(ProtectionModel.self) private var model
     @AppStorage("didCompleteOnboarding") private var didCompleteOnboarding = false
+    @AppStorage("protectThisPhone") private var protectThisPhone = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var showOnboarding = false
     @State private var tab: AppTab = .protection
@@ -56,7 +57,7 @@ struct RootView: View {
             Task { await model.refresh() }
         }
         .fullScreenCover(isPresented: $showOnboarding) {
-            OnboardingView()
+            OnboardingView(forOwnDevice: protectThisPhone)
         }
         .onChange(of: model.parentOnlySettings) { _, locked in
             if locked { showOnboarding = false }

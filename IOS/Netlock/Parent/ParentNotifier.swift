@@ -25,7 +25,6 @@ enum ParentNotifier {
     static let requestCategory = "NETLOCK_REQUEST"
 
     private static let center = UNUserNotificationCenter.current()
-    private static let delegate = ParentNotificationDelegate()
 
     /// Called when the app gets a remote push in the foreground, so the model
     /// can mark that event as seen and skip a duplicate local notification.
@@ -42,7 +41,6 @@ enum ParentNotifier {
             options: []
         )
         center.setNotificationCategories([category])
-        center.delegate = delegate
     }
 
     /// Asks once. iOS ignores repeat requests, so calling it on every refresh is
@@ -92,42 +90,6 @@ enum ParentNotifier {
                 trigger: nil
             )
             center.add(request)
-        }
-    }
-}
-
-/// Shows notifications while the app is open, and routes taps and the Open
-/// action to the child's settings page.
-private final class ParentNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
-    func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        let info = notification.request.content.userInfo
-        if let childId = info["childId"] as? String, let eventId = info["eventId"] as? String {
-            await MainActor.run {
-                ParentNotifier.onForegroundPush?(childId, eventId)
-                NotificationCenter.default.post(name: .parentPushReceived, object: nil)
-            }
-        }
-        return [.banner, .list, .sound, .badge]
-    }
-
-    func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
-        let info = response.notification.request.content.userInfo
-        guard let childId = info["childId"] as? String else { return }
-        let eventId = info["eventId"] as? String
-        await MainActor.run {
-            ParentRoute.pendingChildId = childId
-            // The app checks the loaded data: an open site request opens the
-            // allow or deny screen, anything else opens the child page.
-            if let eventId, !eventId.isEmpty {
-                ParentRoute.pendingRequestId = eventId
-            }
-            NotificationCenter.default.post(name: .parentOpenChild, object: nil)
         }
     }
 }
