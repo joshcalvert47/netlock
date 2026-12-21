@@ -87,15 +87,18 @@ final class ActivityMonitor: DeviceActivityMonitor {
         guard !reached.isEmpty else { return }
         var apps: Set<ApplicationToken> = []
         var categories: Set<ActivityCategoryToken> = []
+        var sites: Set<WebDomainToken> = []
         for rule in NetlockShared.limitRules where reached.contains(rule.id) {
             let selection = decode(rule.selection)
             apps.formUnion(selection.applicationTokens)
             categories.formUnion(selection.categoryTokens)
+            sites.formUnion(selection.webDomainTokens)
         }
         if !apps.isEmpty { limits.shield.applications = apps }
         if !categories.isEmpty {
             limits.shield.applicationCategories = .specific(categories)
         }
+        if !sites.isEmpty { limits.shield.webDomains = sites }
     }
 
     private func applySchedule() {
@@ -113,6 +116,8 @@ final class ActivityMonitor: DeviceActivityMonitor {
         schedule.shield.applicationCategories = categories.isEmpty
             ? nil
             : .specific(categories)
+        let sites = selection.webDomainTokens
+        schedule.shield.webDomains = sites.isEmpty ? nil : sites
     }
 
     private func applyBedtime() {
@@ -142,21 +147,25 @@ final class ActivityMonitor: DeviceActivityMonitor {
     private func clearLimits() {
         limits.shield.applications = nil
         limits.shield.applicationCategories = nil
+        limits.shield.webDomains = nil
     }
 
     private func clearSchedule() {
         schedule.shield.applications = nil
         schedule.shield.applicationCategories = nil
+        schedule.shield.webDomains = nil
     }
 
     private func clearBedtime() {
         bedtime.shield.applications = nil
         bedtime.shield.applicationCategories = nil
+        bedtime.shield.webDomains = nil
     }
 
     private func clearDaily() {
         daily.shield.applications = nil
         daily.shield.applicationCategories = nil
+        daily.shield.webDomains = nil
     }
 
     private func clearAll() {

@@ -73,6 +73,7 @@
     <string name="pin_change">Change PIN</string>
     <string name="pin_remove">Remove PIN</string>
     <string name="pin_set">Set a PIN</string>
+    <string name="pin_set_parent">Set a Parent PIN</string>
     <string name="pin_dialog_title">Parent PIN</string>
     <string name="pin_hint">4 to 8 digits</string>
     <string name="recovery_title">Authenticator recovery</string>
@@ -272,6 +273,7 @@
     <string name="onb_managed_notice_title">Managed mode is off</string>
     <string name="onb_vpn_connected">Filtering every app</string>
     <string name="onb_pin_not_set">Not set</string>
+    <string name="onb_pin_set_note">Parent PIN is set. Change it in Settings.</string>
     <string name="onb_pin_value">Parent PIN</string>
     <string name="onb_apps_value">Apps to lock</string>
     <string name="onb_takes_two">Takes about a minute</string>
@@ -348,6 +350,12 @@
     <string name="pin_admin_off_title">Enter your parent PIN to turn off Device Admin.</string>
     <string name="pin_app_lock_off_title">Enter your parent PIN to change the App lock service.</string>
     <string name="section_sites_keywords">Blocked sites and keywords</string>
+    <string name="section_filters">Filters</string>
+    <string name="section_blocking">Blocking</string>
+    <string name="blocking_footer">Custom rules. Blocks these apps, sites and words in every app.</string>
+    <string name="blocking_apps">Blocked apps</string>
+    <string name="blocking_sites">Blocked sites</string>
+    <string name="blocking_words">Blocked words</string>
 
     <!-- Weekly report -->
     <string name="weekly_title">Last 7 days</string>
@@ -355,8 +363,8 @@
     <string name="weekly_blocked_week">Blocked this week</string>
 
     <!-- App limits and schedules -->
-    <string name="limits_section_title">Daily app limits</string>
-    <string name="limits_footer">Apps stop after their daily time and reset at midnight.</string>
+    <string name="limits_section_title">Time limits</string>
+    <string name="limits_footer">Apps stop after their daily time and reset at midnight. The daily limit from a parent phone applies to the whole phone.</string>
     <string name="limits_need_service">Turn on the App lock service to enforce limits and the schedule.</string>
     <string name="limits_usage_access">Usage access</string>
     <string name="limits_usage_needed">Turn on Usage access to use daily app limits.</string>
@@ -374,8 +382,8 @@
     <string name="limits_picker_title">App limits</string>
     <string name="limits_picker_footer">Tap an app to limit it. Use − and + to change the minutes. Each app blocks for the rest of the day after its limit.</string>
     <string name="limits_minutes">%1$d min a day</string>
-    <string name="schedule_section_title">Schedule</string>
-    <string name="schedule_footer">Blocks chosen apps at set times.</string>
+    <string name="schedule_section_title">Schedules</string>
+    <string name="schedule_footer">Blocks chosen apps at set times. Quiet hours pauses the filter in its window.</string>
     <string name="schedule_toggle">Block apps on a schedule</string>
     <string name="schedule_toggle_sub">Every day from %1$s to %2$s</string>
     <string name="app_schedule_start">Starts %1$s</string>
@@ -511,6 +519,7 @@
     <string name="parent_locked_sites">Blocked sites</string>
     <string name="parent_locked_words">Blocked words</string>
     <string name="parent_locked_app_limits">App time limits</string>
+    <string name="parent_locked_limits_title">Time limits</string>
     <string name="parent_locked_quiet_hours">Quiet hours</string>
     <string name="parent_locked_app_lock">App lock service</string>
     <string name="parent_locked_parent_link">Parent phone</string>

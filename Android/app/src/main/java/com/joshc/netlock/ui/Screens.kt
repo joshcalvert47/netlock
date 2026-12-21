@@ -84,7 +84,6 @@ fun ProtectionScreen(
     locked: Boolean = false,
     onRefresh: () -> Unit,
     onOpenTab: (AppTab) -> Unit,
-    onOpenSettings: () -> Unit,
     onOpenSetup: () -> Unit,
     onTurnOn: () -> Unit,
     onResume: () -> Unit
@@ -239,7 +238,7 @@ fun ProtectionScreen(
             val tiles: List<Triple<androidx.compose.ui.graphics.vector.ImageVector, Int, AppTab>> = listOf(
                 Triple(Icons.Rounded.Shield, R.string.layer_adult, AppTab.BLOCKERS),
                 Triple(Icons.Rounded.Lock, R.string.layer_vpn, AppTab.VPN),
-                Triple(Icons.Rounded.Key, R.string.layer_keyword, AppTab.SETTINGS),
+                Triple(Icons.Rounded.Key, R.string.layer_keyword, AppTab.BLOCKERS),
                 Triple(Icons.Rounded.Language, R.string.layer_browsers, AppTab.VPN),
                 Triple(Icons.Rounded.Key, R.string.layer_locked, AppTab.BLOCKERS)
             )
@@ -279,19 +278,6 @@ fun ProtectionScreen(
 
         if (locked) {
             ParentLockedSummary(state)
-        } else {
-            CardGroup(
-                title = stringResource(R.string.section_parent),
-                footer = stringResource(R.string.section_parent_footer)
-            ) {
-                CardRow(
-                    symbol = Icons.Rounded.Key,
-                    title = stringResource(R.string.row_parent_pin),
-                    value = if (state.pinSet) stringResource(R.string.value_set) else stringResource(R.string.value_not_set),
-                    valueTint = if (state.pinSet) p.accent else p.red,
-                    onClick = onOpenSettings
-                )
-            }
         }
 
         CardGroup(title = stringResource(R.string.section_activity)) {
@@ -377,7 +363,7 @@ private fun ParentLockedSummary(state: MainViewModel.UiState) {
         if (limited.isEmpty()) {
             StatusRow(
                 Icons.Rounded.Timer,
-                stringResource(R.string.parent_locked_app_limits),
+                stringResource(R.string.parent_locked_limits_title),
                 stringResource(R.string.status_none)
             )
         } else {
@@ -607,7 +593,6 @@ private fun WeeklyReportCard(
 fun BlockersScreen(
     state: MainViewModel.UiState,
     onRefresh: () -> Unit,
-    onOpenTab: (AppTab) -> Unit,
     onEnableAdmin: () -> Unit,
     onEnableAppLock: () -> Unit,
     onDisableAdmin: () -> Unit,
@@ -622,7 +607,14 @@ fun BlockersScreen(
     onSetAppLimit: (String, Int?) -> Unit,
     onSetScheduleEnabled: (Boolean) -> Unit,
     onSetScheduleTime: (Int, Int) -> Unit,
-    onSetScheduleApps: (Set<String>) -> Unit
+    onSetScheduleApps: (Set<String>) -> Unit,
+    onSetQuietEnabled: (Boolean) -> Unit,
+    onSetQuietStart: (Int) -> Unit,
+    onSetQuietEnd: (Int) -> Unit,
+    onAddSite: (String) -> Unit,
+    onRemoveSite: (String) -> Unit,
+    onAddKeyword: (String) -> Unit,
+    onRemoveKeyword: (String) -> Unit
 ) {
     val p = palette
     val context = LocalContext.current
@@ -669,7 +661,7 @@ fun BlockersScreen(
         onReload = onRefresh,
         isBusy = false
     ) {
-        CardGroup(title = stringResource(R.string.filter_title)) {
+        CardGroup(title = stringResource(R.string.section_filters)) {
             CardToggle(
                 symbol = Icons.Rounded.Shield,
                 title = stringResource(R.string.layer_adult),
@@ -708,102 +700,16 @@ fun BlockersScreen(
             )
         }
 
-        if (!state.running) {
-            CardGroup(title = stringResource(R.string.layer_vpn)) {
-                CardRow(
-                    symbol = Icons.Rounded.Lock,
-                    title = stringResource(R.string.action_open_vpn),
-                    showsChevron = false,
-                    onClick = { onOpenTab(AppTab.VPN) }
-                )
-            }
-        }
-
         CardGroup(
-            title = stringResource(R.string.section_access),
-            footer = if (state.owner) null else stringResource(R.string.managed_off_body)
+            title = stringResource(R.string.section_blocking),
+            footer = stringResource(R.string.blocking_footer)
         ) {
-            if (state.owner) {
-                StatusRow(
-                    symbol = Icons.Rounded.Lock,
-                    title = stringResource(R.string.managed_title),
-                    value = stringResource(R.string.status_on),
-                    isOn = true
-                )
-                Hairline()
-            }
-            if (!state.adminActive) {
-                NoticeCard(
-                    symbol = Icons.Rounded.Warning,
-                    title = stringResource(R.string.admin_title),
-                    message = stringResource(R.string.admin_off_body)
-                )
-                Hairline()
-                CardRow(
-                    symbol = Icons.Rounded.Lock,
-                    title = stringResource(R.string.admin_turn_on),
-                    showsChevron = false,
-                    onClick = onEnableAdmin
-                )
-            } else {
-                StatusRow(
-                    symbol = Icons.Rounded.Lock,
-                    title = stringResource(R.string.admin_title),
-                    value = stringResource(R.string.status_on),
-                    isOn = true
-                )
-                if (!state.owner) {
-                    Hairline()
-                    CardRow(
-                        symbol = Icons.Rounded.Lock,
-                        title = stringResource(R.string.admin_turn_off),
-                        tint = p.red,
-                        showsChevron = false,
-                        onClick = onDisableAdmin
-                    )
-                }
-            }
-            if (!state.owner) {
-                Hairline()
-                if (!state.appLockService) {
-                    NoticeCard(
-                        symbol = Icons.Rounded.Lock,
-                        title = stringResource(R.string.app_lock_service_title),
-                        message = stringResource(
-                            if (Prefs.appLockServiceWanted && !state.owner) R.string.app_lock_service_lost_body
-                            else R.string.app_lock_service_off_body
-                        )
-                    )
-                    Hairline()
-                    CardRow(
-                        symbol = Icons.Rounded.Lock,
-                        title = stringResource(R.string.app_lock_service_turn_on),
-                        showsChevron = false,
-                        onClick = onEnableAppLock
-                    )
-                } else {
-                    StatusRow(
-                        symbol = Icons.Rounded.Lock,
-                        title = stringResource(R.string.app_lock_service_title),
-                        value = stringResource(R.string.status_on),
-                        isOn = true
-                    )
-                    Hairline()
-                    CardRow(
-                        symbol = Icons.Rounded.Lock,
-                        title = stringResource(R.string.app_lock_service_turn_off),
-                        tint = p.red,
-                        showsChevron = false,
-                        onClick = onDisableAppLock
-                    )
-                }
-            }
-        }
-
-        CardGroup(
-            title = stringResource(R.string.section_apps),
-            footer = stringResource(R.string.apps_footer)
-        ) {
+            Text(
+                stringResource(R.string.blocking_apps),
+                color = p.ink,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
             CardRow(
                 symbol = Icons.Rounded.Lock,
                 title = stringResource(R.string.onb_apps_value),
@@ -823,6 +729,71 @@ fun BlockersScreen(
                 isOn = appsLockOn,
                 onChange = onAppsLock,
                 isEnabled = state.owner || state.appLockService || state.parentBlockedApps.isNotEmpty()
+            )
+            Hairline()
+            Text(
+                stringResource(R.string.blocking_sites),
+                color = p.ink,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (state.sites.isEmpty()) {
+                Text(stringResource(R.string.sites_empty), color = p.body, fontSize = 13.sp)
+            }
+            state.sites.forEach { site ->
+                ListRow(
+                    symbol = Icons.Rounded.Language,
+                    text = site,
+                    removeLabel = stringResource(R.string.sites_remove, site),
+                    onRemove = { onRemoveSite(site) }
+                )
+            }
+            AddRow(
+                placeholder = stringResource(R.string.sites_placeholder),
+                addLabel = stringResource(R.string.sites_add),
+                keyboardType = KeyboardType.Uri,
+                onAdd = onAddSite
+            )
+            Hairline()
+            Text(
+                stringResource(R.string.blocking_words),
+                color = p.ink,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    stringResource(R.string.keywords_built_in),
+                    color = p.ink,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    stringResource(R.string.browser_keywords_detail, Keywords.defaults.size),
+                    color = p.body,
+                    fontSize = 13.sp
+                )
+            }
+            if (state.keywords.isEmpty()) {
+                Text(stringResource(R.string.keywords_empty), color = p.body, fontSize = 13.sp)
+            }
+            state.keywords.forEach { keyword ->
+                ListRow(
+                    symbol = Icons.Rounded.Shield,
+                    text = keyword,
+                    removeLabel = stringResource(R.string.keywords_remove, keyword),
+                    onRemove = { onRemoveKeyword(keyword) }
+                )
+            }
+            AddRow(
+                placeholder = stringResource(R.string.keywords_placeholder),
+                addLabel = stringResource(R.string.keywords_add),
+                keyboardType = KeyboardType.Ascii,
+                onAdd = onAddKeyword
             )
         }
 
@@ -949,6 +920,112 @@ fun BlockersScreen(
                 },
                 onClick = { showScheduleApps = true }
             )
+            Hairline()
+            CardToggle(
+                symbol = Icons.Rounded.Lock,
+                title = stringResource(R.string.quiet_title),
+                subtitle = if (state.scheduleOn) {
+                    stringResource(
+                        R.string.quiet_on,
+                        Schedule.label(state.scheduleStart),
+                        Schedule.label(state.scheduleEnd)
+                    )
+                } else {
+                    stringResource(R.string.quiet_body)
+                },
+                isOn = state.scheduleOn,
+                onChange = onSetQuietEnabled
+            )
+            Hairline()
+            ScheduleTimeRow(
+                label = stringResource(R.string.quiet_start, Schedule.label(state.scheduleStart)),
+                minute = state.scheduleStart
+            ) { next -> onSetQuietStart(next) }
+            ScheduleTimeRow(
+                label = stringResource(R.string.quiet_end, Schedule.label(state.scheduleEnd)),
+                minute = state.scheduleEnd
+            ) { next -> onSetQuietEnd(next) }
+        }
+
+        CardGroup(
+            title = stringResource(R.string.section_access),
+            footer = if (state.owner) null else stringResource(R.string.managed_off_body)
+        ) {
+            if (state.owner) {
+                StatusRow(
+                    symbol = Icons.Rounded.Lock,
+                    title = stringResource(R.string.managed_title),
+                    value = stringResource(R.string.status_on),
+                    isOn = true
+                )
+                Hairline()
+            }
+            if (!state.adminActive) {
+                NoticeCard(
+                    symbol = Icons.Rounded.Warning,
+                    title = stringResource(R.string.admin_title),
+                    message = stringResource(R.string.admin_off_body)
+                )
+                Hairline()
+                CardRow(
+                    symbol = Icons.Rounded.Lock,
+                    title = stringResource(R.string.admin_turn_on),
+                    showsChevron = false,
+                    onClick = onEnableAdmin
+                )
+            } else {
+                StatusRow(
+                    symbol = Icons.Rounded.Lock,
+                    title = stringResource(R.string.admin_title),
+                    value = stringResource(R.string.status_on),
+                    isOn = true
+                )
+                if (!state.owner) {
+                    Hairline()
+                    CardRow(
+                        symbol = Icons.Rounded.Lock,
+                        title = stringResource(R.string.admin_turn_off),
+                        tint = p.red,
+                        showsChevron = false,
+                        onClick = onDisableAdmin
+                    )
+                }
+            }
+            if (!state.owner) {
+                Hairline()
+                if (!state.appLockService) {
+                    NoticeCard(
+                        symbol = Icons.Rounded.Lock,
+                        title = stringResource(R.string.app_lock_service_title),
+                        message = stringResource(
+                            if (Prefs.appLockServiceWanted && !state.owner) R.string.app_lock_service_lost_body
+                            else R.string.app_lock_service_off_body
+                        )
+                    )
+                    Hairline()
+                    CardRow(
+                        symbol = Icons.Rounded.Lock,
+                        title = stringResource(R.string.app_lock_service_turn_on),
+                        showsChevron = false,
+                        onClick = onEnableAppLock
+                    )
+                } else {
+                    StatusRow(
+                        symbol = Icons.Rounded.Lock,
+                        title = stringResource(R.string.app_lock_service_title),
+                        value = stringResource(R.string.status_on),
+                        isOn = true
+                    )
+                    Hairline()
+                    CardRow(
+                        symbol = Icons.Rounded.Lock,
+                        title = stringResource(R.string.app_lock_service_turn_off),
+                        tint = p.red,
+                        showsChevron = false,
+                        onClick = onDisableAppLock
+                    )
+                }
+            }
         }
 
         if (state.owner || state.adminActive) {
@@ -1704,10 +1781,6 @@ fun SettingsScreen(
     onRecoverySetup: () -> Unit,
     onRecoveryShow: () -> Unit,
     onRecoveryRemove: () -> Unit,
-    onAddSite: (String) -> Unit,
-    onRemoveSite: (String) -> Unit,
-    onAddKeyword: (String) -> Unit,
-    onRemoveKeyword: (String) -> Unit,
     onOpenFamilyLink: () -> Unit,
     onRunSetup: () -> Unit,
     onSwitchMode: (() -> Unit)? = null
@@ -1754,35 +1827,11 @@ fun SettingsScreen(
             } else {
                 CardRow(
                     symbol = Icons.Rounded.Key,
-                    title = stringResource(R.string.pin_set),
+                    title = stringResource(R.string.pin_set_parent),
                     showsChevron = false,
                     onClick = onSetPin
                 )
             }
-        }
-
-        val family = state.family
-        CardGroup(
-            title = stringResource(R.string.family_title),
-            footer = stringResource(R.string.family_footer)
-        ) {
-            StatusRow(
-                symbol = Icons.Rounded.People,
-                title = stringResource(R.string.family_title),
-                value = if (family.linked) stringResource(R.string.status_on)
-                else stringResource(R.string.family_not_linked),
-                isOn = family.linked
-            )
-            Hairline()
-            CardRow(
-                symbol = Icons.Rounded.People,
-                title = if (family.linked) stringResource(
-                    R.string.family_open_linked,
-                    family.parentName ?: stringResource(R.string.family_linked_default)
-                ) else stringResource(R.string.family_open),
-                showsChevron = true,
-                onClick = onOpenFamilyLink
-            )
         }
 
         CardGroup(
@@ -1814,66 +1863,27 @@ fun SettingsScreen(
             }
         }
 
+        val family = state.family
         CardGroup(
-            title = stringResource(R.string.sites_title),
-            footer = stringResource(R.string.sites_footer)
+            title = stringResource(R.string.family_title),
+            footer = stringResource(R.string.family_footer)
         ) {
-            if (state.sites.isEmpty()) {
-                Text(stringResource(R.string.sites_empty), color = p.body, fontSize = 13.sp)
-            }
-            state.sites.forEach { site ->
-                ListRow(
-                    symbol = Icons.Rounded.Language,
-                    text = site,
-                    removeLabel = stringResource(R.string.sites_remove, site),
-                    onRemove = { onRemoveSite(site) }
-                )
-            }
-            AddRow(
-                placeholder = stringResource(R.string.sites_placeholder),
-                addLabel = stringResource(R.string.sites_add),
-                keyboardType = KeyboardType.Uri,
-                onAdd = onAddSite
+            StatusRow(
+                symbol = Icons.Rounded.People,
+                title = stringResource(R.string.family_title),
+                value = if (family.linked) stringResource(R.string.status_on)
+                else stringResource(R.string.family_not_linked),
+                isOn = family.linked
             )
-        }
-
-        CardGroup(
-            title = stringResource(R.string.keywords_title),
-            footer = stringResource(R.string.keywords_footer)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    stringResource(R.string.keywords_built_in),
-                    color = p.ink,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    stringResource(R.string.browser_keywords_detail, Keywords.defaults.size),
-                    color = p.body,
-                    fontSize = 13.sp
-                )
-            }
-            if (state.keywords.isEmpty()) {
-                Text(stringResource(R.string.keywords_empty), color = p.body, fontSize = 13.sp)
-            }
-            state.keywords.forEach { keyword ->
-                ListRow(
-                    symbol = Icons.Rounded.Shield,
-                    text = keyword,
-                    removeLabel = stringResource(R.string.keywords_remove, keyword),
-                    onRemove = { onRemoveKeyword(keyword) }
-                )
-            }
-            AddRow(
-                placeholder = stringResource(R.string.keywords_placeholder),
-                addLabel = stringResource(R.string.keywords_add),
-                keyboardType = KeyboardType.Ascii,
-                onAdd = onAddKeyword
+            Hairline()
+            CardRow(
+                symbol = Icons.Rounded.People,
+                title = if (family.linked) stringResource(
+                    R.string.family_open_linked,
+                    family.parentName ?: stringResource(R.string.family_linked_default)
+                ) else stringResource(R.string.family_open),
+                showsChevron = true,
+                onClick = onOpenFamilyLink
             )
         }
 

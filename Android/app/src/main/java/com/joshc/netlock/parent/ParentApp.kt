@@ -3,12 +3,14 @@ package com.joshc.netlock.parent
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -1330,19 +1332,23 @@ private fun ChildDetailScreen(
                     }
                 )
                 filtersSection(child, draft, ::set)
-                keywordsSection(draft, ::set, newKeyword, { newKeyword = it }, { localError = it })
-                blockedSitesSection(child, draft, ::set, newSite, { newSite = it }, { localError = it })
-                allowedSitesSection(draft, ::set, newAllow, { newAllow = it }, allowDuration, { allowDuration = it }, { localError = it })
-                quietHoursSection(draft, ::set)
-                limitSection(draft, ::set)
-                appLimitsSection(child, draft, ::set)
-                scheduleSection(child, draft, ::set)
-                blockedAppsSection(
+                blockingSection(
+                    child = child,
                     draft = draft,
-                    onSet = ::set,
-                    onOpen = { showApps = true },
+                    set = ::set,
+                    newSite = newSite,
+                    onNewSite = { newSite = it },
+                    newAllow = newAllow,
+                    onNewAllow = { newAllow = it },
+                    allowDuration = allowDuration,
+                    onAllowDuration = { allowDuration = it },
+                    newKeyword = newKeyword,
+                    onNewKeyword = { newKeyword = it },
+                    onOpenApps = { showApps = true },
                     onError = { localError = it }
                 )
+                timeLimitsSection(child = child, draft = draft, set = ::set)
+                schedulesSection(child = child, draft = draft, set = ::set)
                 phoneLocksSection(draft, ::set)
                 childPinSection(
                     onOpen = {
@@ -1590,7 +1596,7 @@ private fun filtersSection(child: ChildRecord, draft: ChildSettings, set: ((Chil
 }
 
 @Composable
-private fun keywordsSection(
+private fun ColumnScope.keywordsContent(
     draft: ChildSettings,
     set: ((ChildSettings) -> ChildSettings) -> Unit,
     newKeyword: String,
@@ -1611,11 +1617,7 @@ private fun keywordsSection(
             }
         }
     }
-    CardGroup(
-        title = "Blocked keywords",
-        footer = "Built-in words are always on. Extra words block any site with that word in its name in every app. Up to 50 words."
-    ) {
-        draft.keywords.forEach { word ->
+    draft.keywords.forEach { word ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1646,11 +1648,10 @@ private fun keywordsSection(
                 Text("Add", fontWeight = FontWeight.Bold)
             }
         }
-    }
 }
 
 @Composable
-private fun appLimitsSection(child: ChildRecord, draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
+private fun ColumnScope.appLimitsContent(child: ChildRecord, draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
     val p = palette
     var expanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -1661,10 +1662,6 @@ private fun appLimitsSection(child: ChildRecord, draft: ChildSettings, set: ((Ch
     LaunchedEffect(apps.map { it.id }) {
         AppMetadataStore.prefetch(context, apps.map { it.id })
     }
-    CardGroup(
-        title = "App time limits",
-        footer = "Each chosen app is blocked on the child phone after its daily minutes run out."
-    ) {
         if (draft.appLimits.isEmpty()) {
             Text("No app limits yet.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
         } else {
@@ -1730,11 +1727,10 @@ private fun appLimitsSection(child: ChildRecord, draft: ChildSettings, set: ((Ch
                 }
             }
         }
-    }
 }
 
 @Composable
-private fun scheduleSection(child: ChildRecord, draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
+private fun ColumnScope.scheduleContent(child: ChildRecord, draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
     val p = palette
     var expanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -1743,10 +1739,6 @@ private fun scheduleSection(child: ChildRecord, draft: ChildSettings, set: ((Chi
     LaunchedEffect(apps.map { it.id }) {
         AppMetadataStore.prefetch(context, apps.map { it.id })
     }
-    CardGroup(
-        title = "App schedule",
-        footer = "During this window the chosen apps are blocked on the child phone. Other apps keep working."
-    ) {
         CardToggle(
             symbol = Icons.Rounded.Bedtime,
             title = "Block chosen apps on a schedule",
@@ -1793,38 +1785,28 @@ private fun scheduleSection(child: ChildRecord, draft: ChildSettings, set: ((Chi
                 }
             }
         }
-    }
 }
 
 @Composable
-private fun quietHoursSection(draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
-    CardGroup(
+private fun ColumnScope.quietHoursContent(draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
+    CardToggle(
+        symbol = Icons.Rounded.Bedtime,
         title = "Quiet hours",
-        footer = "During quiet hours every app except Netlock, Phone, FaceTime and Messages is shielded on the child phone."
-    ) {
-        CardToggle(
-            symbol = Icons.Rounded.Bedtime,
-            title = "Quiet hours",
-            isOn = draft.quietOn,
-            onChange = { value -> set { it.copy(quietOn = value) } }
-        )
-        if (draft.quietOn) {
-            ParentDivider()
-            MinuteStepper("Starts", draft.quietStart) { value -> set { it.copy(quietStart = value) } }
-            ParentDivider()
-            MinuteStepper("Ends", draft.quietEnd) { value -> set { it.copy(quietEnd = value) } }
-        }
+        isOn = draft.quietOn,
+        onChange = { value -> set { it.copy(quietOn = value) } }
+    )
+    if (draft.quietOn) {
+        ParentDivider()
+        MinuteStepper("Starts", draft.quietStart) { value -> set { it.copy(quietStart = value) } }
+        ParentDivider()
+        MinuteStepper("Ends", draft.quietEnd) { value -> set { it.copy(quietEnd = value) } }
     }
 }
 
 @Composable
-private fun limitSection(draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
-    CardGroup(
-        title = "Screen time limit & pause",
-        footer = "The daily limit stops all apps after the chosen minutes. Pausing lifts app limits, quiet hours and the schedule until you turn it off."
-    ) {
-        CardToggle(
-            symbol = Icons.Rounded.HourglassEmpty,
+private fun ColumnScope.limitContent(draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
+    CardToggle(
+        symbol = Icons.Rounded.HourglassEmpty,
             title = "Daily screen time limit",
             isOn = draft.dailyLimit > 0,
             onChange = { value -> set { it.copy(dailyLimit = if (value) 120 else 0) } }
@@ -1852,11 +1834,10 @@ private fun limitSection(draft: ChildSettings, set: ((ChildSettings) -> ChildSet
             tint = if (draft.paused) palette.orange else palette.accent,
             onChange = { value -> set { it.copy(paused = value) } }
         )
-    }
 }
 
 @Composable
-private fun blockedAppsSection(
+private fun ColumnScope.blockedAppsContent(
     draft: ChildSettings,
     onSet: ((ChildSettings) -> ChildSettings) -> Unit,
     onOpen: () -> Unit,
@@ -1864,10 +1845,6 @@ private fun blockedAppsSection(
 ) {
     val count = draft.blockedApps.size
     val p = palette
-    CardGroup(
-        title = "Blocked apps",
-        footer = "Chosen apps are locked on the child phone until you turn them off here. Blocking an app turns on Block apps on both phones. The child phone shares its app list when it syncs."
-    ) {
         CardToggle(
             symbol = Icons.Rounded.Lock,
             title = "Block chosen apps",
@@ -1890,6 +1867,92 @@ private fun blockedAppsSection(
             tint = if (count == 0) p.body else p.red,
             onClick = onOpen
         )
+}
+
+@Composable
+private fun SubHeader(text: String) {
+    Text(text, color = palette.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+private fun blockingSection(
+    child: ChildRecord,
+    draft: ChildSettings,
+    set: ((ChildSettings) -> ChildSettings) -> Unit,
+    newSite: String,
+    onNewSite: (String) -> Unit,
+    newAllow: String,
+    onNewAllow: (String) -> Unit,
+    allowDuration: AllowDuration,
+    onAllowDuration: (AllowDuration) -> Unit,
+    newKeyword: String,
+    onNewKeyword: (String) -> Unit,
+    onOpenApps: () -> Unit,
+    onError: (String) -> Unit
+) {
+    CardGroup(
+        title = "Blocking",
+        footer = "Custom rules. Blocks these apps, sites and words in every app. Allowed sites win over the blocklist and keywords."
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().animateContentSize(),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            SubHeader("Blocked apps")
+            blockedAppsContent(draft = draft, onSet = set, onOpen = onOpenApps, onError = onError)
+            ParentDivider()
+            SubHeader("Blocked sites")
+            blockedSitesContent(child = child, draft = draft, set = set, newSite = newSite, onNewSite = onNewSite, onError = onError)
+            ParentDivider()
+            SubHeader("Allowed sites")
+            allowedSitesContent(draft = draft, set = set, newAllow = newAllow, onNewAllow = onNewAllow, duration = allowDuration, onDuration = onAllowDuration, onError = onError)
+            ParentDivider()
+            SubHeader("Blocked words")
+            keywordsContent(draft = draft, set = set, newKeyword = newKeyword, onNewKeyword = onNewKeyword, onError = onError)
+        }
+    }
+}
+
+@Composable
+private fun timeLimitsSection(
+    child: ChildRecord,
+    draft: ChildSettings,
+    set: ((ChildSettings) -> ChildSettings) -> Unit
+) {
+    CardGroup(
+        title = "Time limits",
+        footer = "The daily limit stops all apps and websites after the chosen minutes. App limits block each chosen app after its daily minutes. Pausing lifts app limits, quiet hours and the schedule until you turn it off."
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().animateContentSize(),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            limitContent(draft, set)
+            ParentDivider()
+            SubHeader("App limits")
+            appLimitsContent(child, draft, set)
+        }
+    }
+}
+
+@Composable
+private fun schedulesSection(
+    child: ChildRecord,
+    draft: ChildSettings,
+    set: ((ChildSettings) -> ChildSettings) -> Unit
+) {
+    CardGroup(
+        title = "Schedules",
+        footer = "App schedule blocks the chosen apps in its window. Quiet hours shields every app except Netlock, Phone, FaceTime and Messages in its window."
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().animateContentSize(),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            scheduleContent(child, draft, set)
+            ParentDivider()
+            quietHoursContent(draft, set)
+        }
     }
 }
 
@@ -1940,7 +2003,7 @@ private fun phoneLocksSection(draft: ChildSettings, set: ((ChildSettings) -> Chi
 }
 
 @Composable
-private fun blockedSitesSection(
+private fun ColumnScope.blockedSitesContent(
     child: ChildRecord,
     draft: ChildSettings,
     set: ((ChildSettings) -> ChildSettings) -> Unit,
@@ -1964,10 +2027,6 @@ private fun blockedSitesSection(
             }
         }
     }
-    CardGroup(
-        title = "Blocked sites",
-        footer = "Up to 50 sites. These are blocked in every app by the filter VPN and in $browser."
-    ) {
         draft.sites.forEach { site ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1999,11 +2058,10 @@ private fun blockedSitesSection(
                 Text("Add", fontWeight = FontWeight.Bold)
             }
         }
-    }
 }
 
 @Composable
-private fun allowedSitesSection(
+private fun ColumnScope.allowedSitesContent(
     draft: ChildSettings,
     set: ((ChildSettings) -> ChildSettings) -> Unit,
     newAllow: String,
@@ -2030,10 +2088,6 @@ private fun allowedSitesSection(
             )
         }
     }
-    CardGroup(
-        title = "Allowed sites",
-        footer = "An allowed site wins over the blocklist and the keyword list on the child phone. A timed site stops working when its time runs out."
-    ) {
         draft.allow.forEach { site ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2089,7 +2143,6 @@ private fun allowedSitesSection(
             prominent = false,
             enabled = newAllow.isNotBlank()
         )
-    }
 }
 
 @Composable

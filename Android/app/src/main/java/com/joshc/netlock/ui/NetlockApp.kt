@@ -114,13 +114,19 @@ fun NetlockApp(
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     Box(Modifier.fillMaxSize()) {
-                    when (if (settingsLocked) AppTab.PROTECTION else tab) {
+                    AnimatedContent(
+                        targetState = if (settingsLocked) AppTab.PROTECTION else tab,
+                        transitionSpec = {
+                            fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                        },
+                        label = "tabPage"
+                    ) { currentTab ->
+                        when (currentTab) {
                         AppTab.PROTECTION -> ProtectionScreen(
                             state = state,
                             locked = settingsLocked,
                             onRefresh = model::refresh,
                             onOpenTab = { tab = it },
-                            onOpenSettings = { tab = AppTab.SETTINGS },
                             onOpenSetup = {
                                 onboardingIncomplete = true
                                 showOnboarding = true
@@ -132,7 +138,6 @@ fun NetlockApp(
                         AppTab.BLOCKERS -> BlockersScreen(
                             state = state,
                             onRefresh = model::refresh,
-                            onOpenTab = { tab = it },
                             onEnableAdmin = model::openAdminSetup,
                             onEnableAppLock = model::openAppLockSetup,
                             onDisableAdmin = model::requestAdminOff,
@@ -147,7 +152,14 @@ fun NetlockApp(
                             onSetAppLimit = model::setAppLimit,
                             onSetScheduleEnabled = model::setAppScheduleEnabled,
                             onSetScheduleTime = model::setScheduleTime,
-                            onSetScheduleApps = model::setScheduleApps
+                            onSetScheduleApps = model::setScheduleApps,
+                            onSetQuietEnabled = model::setScheduleEnabled,
+                            onSetQuietStart = model::setScheduleStart,
+                            onSetQuietEnd = model::setScheduleEnd,
+                            onAddSite = model::addSite,
+                            onRemoveSite = model::requestRemoveSite,
+                            onAddKeyword = model::addKeyword,
+                            onRemoveKeyword = model::requestRemoveKeyword
                         )
 
                         AppTab.VPN -> VpnScreen(
@@ -177,10 +189,6 @@ fun NetlockApp(
                             onRecoverySetup = model::enableRecovery,
                             onRecoveryShow = model::showRecovery,
                             onRecoveryRemove = model::removeRecovery,
-                            onAddSite = model::addSite,
-                            onRemoveSite = model::requestRemoveSite,
-                            onAddKeyword = model::addKeyword,
-                            onRemoveKeyword = model::requestRemoveKeyword,
                             onOpenFamilyLink = model::openFamilyLink,
                             onRunSetup = {
                                 onboardingIncomplete = false
@@ -188,6 +196,7 @@ fun NetlockApp(
                             },
                             onSwitchMode = onSwitchMode
                         )
+                        }
                     }
                     }
                 }

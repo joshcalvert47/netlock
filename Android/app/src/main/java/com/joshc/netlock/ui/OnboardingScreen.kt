@@ -767,12 +767,16 @@ private fun PinLinkContent(
                 isOn = state.pinSet
             )
         }
-        GlassButton(
-            text = if (state.pinSet) stringResource(R.string.pin_change) else stringResource(R.string.pin_set),
-            onClick = onSetPin,
-            icon = Icons.Rounded.Key
-        )
-        Note(stringResource(R.string.onb_note_pin))
+        if (!state.pinSet) {
+            GlassButton(
+                text = stringResource(R.string.pin_set_parent),
+                onClick = onSetPin,
+                icon = Icons.Rounded.Key
+            )
+            Note(stringResource(R.string.onb_note_pin))
+        } else {
+            Note(stringResource(R.string.onb_pin_set_note))
+        }
         Hairline()
         SectionCard {
             StatusRow(

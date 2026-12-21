@@ -67,26 +67,6 @@ struct HomeView: View {
                 }
 
                 weeklyCard
-
-                if !locked {
-                    CardGroup(
-                        title: "Parent",
-                        footer: "A PIN is required before protection can be turned off."
-                    ) {
-                        Button {
-                            openTab(.settings)
-                        } label: {
-                            CardRow(
-                                symbol: "person.badge.key",
-                                title: "Parent PIN",
-                                value: model.pinSet ? "Set" : "Not set",
-                                valueTint: model.pinSet ? Theme.accent : Theme.red
-                            )
-                        }
-                        .buttonStyle(PressableStyle())
-                        .tint(.primary)
-                    }
-                }
             }
             .refreshable { await model.reload() }
             .animation(.smooth, value: model.score)
@@ -334,7 +314,7 @@ struct HomeView: View {
                 if model.limitRules.isEmpty {
                     StatusRow(
                         symbol: "hourglass",
-                        title: "App time limits",
+                        title: "Limits",
                         value: "None",
                         isOn: nil
                     )
@@ -342,7 +322,7 @@ struct HomeView: View {
                     ForEach(model.limitRules) { rule in
                         StatusRow(
                             symbol: "hourglass",
-                            title: rule.appCount == 1 ? "1 app" : "\(rule.appCount) apps",
+                            title: rule.appCount == 1 ? "1 item" : "\(rule.appCount) items",
                             value: "\(rule.minutes) min a day",
                             isOn: nil
                         )

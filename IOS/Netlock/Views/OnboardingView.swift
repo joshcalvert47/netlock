@@ -711,8 +711,12 @@ struct OnboardingView: View {
                 )
             }
 
-            primaryButton(model.pinSet ? "Change Parent PIN" : "Set a Parent PIN", systemImage: "key.fill") {
-                showPINSetup = true
+            if model.pinSet {
+                note("Parent PIN is set. Change it in Settings.")
+            } else {
+                primaryButton("Set a Parent PIN", systemImage: "key.fill") {
+                    showPINSetup = true
+                }
             }
 
             card {

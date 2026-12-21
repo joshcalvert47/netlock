@@ -92,12 +92,14 @@ enum ScreenTimeLimits {
             let selection = decode(rule.selection)
             let apps = selection.applicationTokens
             let categories = selection.categoryTokens
-            guard !apps.isEmpty || !categories.isEmpty else { continue }
+            let sites = selection.webDomainTokens
+            guard !apps.isEmpty || !categories.isEmpty || !sites.isEmpty else { continue }
             hasTokens = true
             let minutes = min(max(rule.minutes, 1), 24 * 60)
             events[DeviceActivityEvent.Name(eventPrefix + rule.id)] = DeviceActivityEvent(
                 applications: apps,
                 categories: categories,
+                webDomains: sites,
                 threshold: DateComponents(minute: minutes)
             )
         }
@@ -225,6 +227,7 @@ enum ScreenTimeLimits {
         for store in [limitsStore, scheduleStore, bedtimeStore, dailyStore] {
             store.shield.applications = nil
             store.shield.applicationCategories = nil
+            store.shield.webDomains = nil
         }
     }
 
@@ -240,15 +243,18 @@ enum ScreenTimeLimits {
         if !reached.isEmpty {
             var apps: Set<ApplicationToken> = []
             var categories: Set<ActivityCategoryToken> = []
+            var sites: Set<WebDomainToken> = []
             for rule in NetlockShared.limitRules where reached.contains(rule.id) {
                 let selection = decode(rule.selection)
                 apps.formUnion(selection.applicationTokens)
                 categories.formUnion(selection.categoryTokens)
+                sites.formUnion(selection.webDomainTokens)
             }
             if !apps.isEmpty { limitsStore.shield.applications = apps }
             if !categories.isEmpty {
                 limitsStore.shield.applicationCategories = .specific(categories)
             }
+            if !sites.isEmpty { limitsStore.shield.webDomains = sites }
         }
 
         if NetlockShared.scheduleOn,
@@ -272,8 +278,10 @@ enum ScreenTimeLimits {
     ) {
         let apps = selection.applicationTokens
         let categories = selection.categoryTokens
+        let sites = selection.webDomainTokens
         store.shield.applications = apps.isEmpty ? nil : apps
         store.shield.applicationCategories = categories.isEmpty ? nil : .specific(categories)
+        store.shield.webDomains = sites.isEmpty ? nil : sites
     }
 
     /// Shields every app except Netlock and the essentials, the same set the

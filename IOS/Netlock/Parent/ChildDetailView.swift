@@ -149,14 +149,9 @@ struct ChildDetailView: View {
             statusSection(child)
             requestsSection(child)
             protectionSection(child)
-            keywordsSection
-            blockedSitesSection
-            allowedSitesSection
-            quietHoursSection
-            dailyLimitSection
-            appLimitsSection(child)
-            scheduleSection(child)
-            blockedAppsSection
+            blockingSection
+            timeLimitsSection(child)
+            schedulesSection(child)
             deviceProtectionSection
             childPinSection
             activitySection(child)
@@ -533,11 +528,62 @@ struct ChildDetailView: View {
         }
     }
 
-    private var keywordsSection: some View {
+    private func subHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(ParentTheme.ink)
+    }
+
+    private var blockingSection: some View {
         ParentCardGroup(
-            title: "Blocked keywords",
-            footer: "Built-in words are always on. Extra words block any site with that word in its name in every app. Up to 50 words."
+            title: "Blocking",
+            footer: "Custom rules. Blocks these apps, sites and words in every app. Allowed sites win over the blocklist and keywords."
         ) {
+            subHeader("Blocked apps")
+            blockedAppsContent
+            Divider()
+            subHeader("Blocked sites")
+            blockedSitesContent
+            Divider()
+            Group {
+                subHeader("Allowed sites")
+                allowedSitesContent
+                Divider()
+                subHeader("Blocked words")
+                keywordsContent
+            }
+        }
+    }
+
+    private func timeLimitsSection(_ child: ChildRecord) -> some View {
+        ParentCardGroup(
+            title: "Time limits",
+            footer: "The daily limit stops all apps after the chosen minutes. App limits block each chosen app or website after its daily minutes. Pausing lifts app limits, quiet hours and the schedule until you turn it off."
+        ) {
+            dailyLimitContent
+            Divider()
+            subHeader("App limits")
+            appLimitsContent(child)
+        }
+        .animation(.smooth(duration: 0.25), value: draft.dailyLimit)
+    }
+
+    private func schedulesSection(_ child: ChildRecord) -> some View {
+        ParentCardGroup(
+            title: "Schedules",
+            footer: "App schedule blocks the chosen apps in its window. Quiet hours shields every app except Netlock, Phone, FaceTime and Messages in its window."
+        ) {
+            scheduleContent(child)
+            Divider()
+            quietHoursContent
+        }
+        .animation(.smooth(duration: 0.25), value: draft.scheduleOn)
+        .animation(.smooth(duration: 0.25), value: draft.quietOn)
+    }
+
+    @ViewBuilder
+    private var keywordsContent: some View {
+        Group {
             ForEach(draft.keywords, id: \.self) { word in
                 HStack(spacing: 12) {
                     ParentSymbolTile(symbol: "textformat.abc", tint: .secondary)
@@ -577,14 +623,12 @@ struct ChildDetailView: View {
         }
     }
 
-    private func appLimitsSection(_ child: ChildRecord) -> some View {
+    @ViewBuilder
+    private func appLimitsContent(_ child: ChildRecord) -> some View {
         let apps = child.installedAppList
         let limited = Set(draft.appLimits.map(\.id))
         let available = apps.filter { !limited.contains($0.id) }
-        return ParentCardGroup(
-            title: "App time limits",
-            footer: "Each chosen app is blocked on the child phone after its daily minutes run out."
-        ) {
+        Group {
             if draft.appLimits.isEmpty {
                 Text("No app limits yet.")
                     .font(.system(size: 13, weight: .semibold))
@@ -664,13 +708,11 @@ struct ChildDetailView: View {
         }
     }
 
-    private func scheduleSection(_ child: ChildRecord) -> some View {
+    @ViewBuilder
+    private func scheduleContent(_ child: ChildRecord) -> some View {
         let apps = child.installedAppList
         let chosen = Set(draft.scheduleApps)
-        return ParentCardGroup(
-            title: "App schedule",
-            footer: "During this window the chosen apps are blocked on the child phone. Other apps keep working."
-        ) {
+        Group {
             ParentCardToggle(
                 symbol: "calendar.badge.clock",
                 title: "Block chosen apps on a schedule",
@@ -765,11 +807,9 @@ struct ChildDetailView: View {
         set { $0.keywords.append(word) }
     }
 
-    private var quietHoursSection: some View {
-        ParentCardGroup(
-            title: "Quiet hours",
-            footer: "During quiet hours every app except Netlock, Phone, FaceTime and Messages is shielded on the child phone."
-        ) {
+    @ViewBuilder
+    private var quietHoursContent: some View {
+        Group {
             ParentCardToggle(
                 symbol: "moon.stars.fill",
                 title: "Quiet hours",
@@ -801,11 +841,9 @@ struct ChildDetailView: View {
         }
     }
 
-    private var dailyLimitSection: some View {
-        ParentCardGroup(
-            title: "Screen time limit & pause",
-            footer: "The daily limit stops all apps after the chosen minutes. Pausing lifts app limits, quiet hours and the schedule until you turn it off."
-        ) {
+    @ViewBuilder
+    private var dailyLimitContent: some View {
+        Group {
             ParentCardToggle(
                 symbol: "hourglass",
                 title: "Daily screen time limit",
@@ -932,12 +970,10 @@ struct ChildDetailView: View {
         }
     }
 
-    private var blockedAppsSection: some View {
+    @ViewBuilder
+    private var blockedAppsContent: some View {
         let count = draft.blockedApps.count
-        return ParentCardGroup(
-            title: "Blocked apps",
-            footer: "Chosen apps are locked on the child phone by Screen Time until you turn them off here. Blocking an app turns on Block apps on both phones. The child phone shares its app list when it syncs."
-        ) {
+        Group {
             ParentCardToggle(
                 symbol: "lock.fill",
                 title: "Block chosen apps",
@@ -976,11 +1012,9 @@ struct ChildDetailView: View {
         }
     }
 
-    private var blockedSitesSection: some View {
-        ParentCardGroup(
-            title: "Blocked sites",
-            footer: "Up to 50 sites. These are blocked in every app by the filter VPN and in \(browserName)."
-        ) {
+    @ViewBuilder
+    private var blockedSitesContent: some View {
+        Group {
             ForEach(draft.sites, id: \.self) { site in
                 HStack(spacing: 12) {
                     ParentSymbolTile(symbol: "globe", tint: .secondary)
@@ -1021,11 +1055,9 @@ struct ChildDetailView: View {
         }
     }
 
-    private var allowedSitesSection: some View {
-        ParentCardGroup(
-            title: "Allowed sites",
-            footer: "An allowed site wins over the blocklist and the keyword list on the child phone. A timed site stops working when its time runs out."
-        ) {
+    @ViewBuilder
+    private var allowedSitesContent: some View {
+        Group {
             ForEach(draft.allow) { site in
                 HStack(spacing: 12) {
                     ParentSymbolTile(symbol: "checkmark.shield", tint: ParentTheme.accent)
