@@ -1,5 +1,9 @@
 # Link a parent phone to a child phone
 
+> **Superseded.** This is the original plan. The family link is now built on a
+> Cloudflare Worker (`worker/`), not Firebase. See `README.md` and
+> `worker/API.md` for how it works today. Keep this file only as history.
+
 This is a plan, not code. It says how a parent phone can pair with a child
 phone, see the child's state, and allow or deny sites.
 

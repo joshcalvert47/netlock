@@ -122,30 +122,16 @@ extension View {
         modifier(SectionCardModifier(cornerRadius: cornerRadius))
     }
 
-    /// Liquid Glass on iOS 26, a thin material before it, for small controls
-    /// such as round icon buttons.
-    @ViewBuilder
+    /// Liquid Glass for small controls such as round icon buttons.
     func glassControl(cornerRadius: CGFloat = 14) -> some View {
-        if #available(iOS 26.0, *) {
-            glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))
-        } else {
-            background(
-                .regularMaterial,
-                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Theme.hairline, lineWidth: 1)
-            )
-        }
+        glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))
     }
 }
 
 // MARK: - Buttons
 
-/// The primary action: tinted glass on iOS 26, a solid accent fill before it.
-/// The corners match the section cards, so the glass control sits on the flat
-/// panel without looking glued on.
+/// The primary action: tinted glass. The corners match the section cards, so
+/// the glass control sits on the flat panel without looking glued on.
 struct GlassButtonStyle: ButtonStyle {
     var prominent = true
 
@@ -157,7 +143,19 @@ struct GlassButtonStyle: ButtonStyle {
             .padding(.vertical, 14)
             .padding(.horizontal, 18)
             .contentShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-            .background { background }
+            .background {
+                if prominent {
+                    Color.clear.glassEffect(
+                        .regular.tint(Theme.accent).interactive(),
+                        in: .rect(cornerRadius: Theme.corner)
+                    )
+                } else {
+                    Color.clear.glassEffect(
+                        .regular.interactive(),
+                        in: .rect(cornerRadius: Theme.corner)
+                    )
+                }
+            }
             .overlay {
                 RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
                     .fill(Color.white.opacity(configuration.isPressed ? (prominent ? 0.14 : 0.08) : 0))
@@ -170,32 +168,6 @@ struct GlassButtonStyle: ButtonStyle {
             .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: configuration.isPressed) { _, pressed in pressed }
     }
 
-    @ViewBuilder
-    private var background: some View {
-        if #available(iOS 26.0, *) {
-            if prominent {
-                Color.clear.glassEffect(
-                    .regular.tint(Theme.accent).interactive(),
-                    in: .rect(cornerRadius: Theme.corner)
-                )
-            } else {
-                Color.clear.glassEffect(
-                    .regular.interactive(),
-                    in: .rect(cornerRadius: Theme.corner)
-                )
-            }
-        } else if prominent {
-            RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                .fill(Theme.accent)
-        } else {
-            RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                .fill(.regularMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                        .strokeBorder(Theme.hairline, lineWidth: 1)
-                )
-        }
-    }
 }
 
 // MARK: - Progress

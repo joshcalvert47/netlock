@@ -5,7 +5,7 @@ Safari content blocker. No account, no backend, no analytics.
 
 ## Requirements
 
-- Xcode 27+, iOS 18+ deployment target
+- Xcode 27+, iOS 26.5+ (the Netlock app target builds for iOS 26.5; the extensions build for iOS 18+)
 - A paid Apple Developer team for device builds (the app needs three capabilities)
 - For the Screen Time layer: an iCloud account (`.individual`) or a child in an iCloud
   family (`.child`)
@@ -145,7 +145,8 @@ it on refresh, and `PacketTunnelProvider.stopTunnel` arms it inside the VPN exte
 is the code iOS is running at the moment another VPN claims the one VPN slot. It is lifted
 only when the filter tunnel is verifiably connected — from the app, or from the extension's
 `startTunnel` — never merely because a reconnect started, so force-quitting the app is not a
-way out. The text below describes the screen the parent sees. every app
+way out. `stopTunnel` shields every app except Netlock and the essentials, marks the lock
+as armed, and logs the stop reason (turned off, taken over, and so on). The screen the parent sees is described below. Every app
 category is shielded (Netlock itself exempt) until filtering is back, and the app shows a
 single "Protection is off" screen with *Reconnect Filter VPN* and a PIN-gated way out. The
 lock is applied by Screen Time, so quitting or deleting the app does not lift it; the PIN is
@@ -239,12 +240,12 @@ plain keyword patterns so they stay inside Safari's regex subset (no `{n,m}`, no
 
 ## Parent app and family link
 
-**NetlockParent** is a separate app for the parent (iPhone, and an Android
-build under `Android/parent`). It has no VPN, no Screen Time and no extensions.
-It talks to a small Cloudflare Worker (`worker/`) that keeps one family per
-parent phone with up to 5 parent phones and up to 10 children. It uses the same
-card, tab bar and colour design as the child app, and its app icon is the same
-shield-and-lock icon with a parent head badge in the corner.
+The parent phone uses the same unified app in parent mode (its views live under
+`IOS/Netlock/Parent`, and the Android build is the `:parent` module under
+`Android/parent`). In parent mode it has no VPN, no Screen Time and no
+extensions. It talks to a small Cloudflare Worker (`worker/`) that keeps one
+family per parent phone with up to 5 parent phones and up to 10 children. It
+uses the same card, tab bar and colour design as the child app.
 
 Setup:
 
@@ -262,6 +263,7 @@ automatically while the app is open, on each background refresh, and at once
 when a push arrives from the family server. When a parent change is applied,
 the child phone shows a **Synced with parent** notification and a matching
 line in the family link sheet. Without push it still works by polling.
+   The parent app code is open source and lives under `IOS/Netlock/Parent`.
 5. A second parent phone can join the same family: **Settings -> Add Another
    Parent** shows an 8-character invite code, and **Join a Family** on the other
    parent phone joins with that code.
@@ -346,8 +348,10 @@ newest 20 site requests only; it never stores browsing history.
 
 ## Parent PIN
 
-Settings → gear → **Set a Parent PIN**. The PIN is stored only as a salted SHA-256 hash in
-the keychain, and five wrong attempts lock entry for a minute. Once set, it is required to:
+Settings → gear → **Set a Parent PIN**. The PIN is stored only as a salted, slow hash
+(100,000 rounds of SHA-256 on iOS, PBKDF2-SHA256 on Android) in the keychain, and five
+wrong attempts lock entry for a minute. The authenticator recovery secret is also kept
+in the keychain on iOS; older plain-text values are moved there on first read. Once set, it is required to:
 
 - turn the adult filter off
 - unlock apps, or change which apps are locked

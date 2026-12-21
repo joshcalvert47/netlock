@@ -84,14 +84,15 @@ class DohClient(
     private fun overUdp(target: InetAddress, query: ByteArray): ByteArray? {
         var socket: DatagramSocket? = null
         return try {
-            socket = DatagramSocket()
-            protectDatagram(socket!!)
-            socket!!.soTimeout = 3000
-            socket!!.send(DatagramPacket(query, query.size, target, 53))
+            val udp = DatagramSocket()
+            socket = udp
+            protectDatagram(udp)
+            udp.soTimeout = 3000
+            udp.send(DatagramPacket(query, query.size, target, 53))
 
             val buffer = ByteArray(4096)
             val packet = DatagramPacket(buffer, buffer.size)
-            socket!!.receive(packet)
+            udp.receive(packet)
             buffer.copyOfRange(0, packet.length)
         } catch (error: Exception) {
             Log.w(TAG, "udp ${target.hostAddress} failed", error)

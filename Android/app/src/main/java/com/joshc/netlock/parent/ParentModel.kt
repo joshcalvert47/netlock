@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.messaging.FirebaseMessaging
+import com.joshc.netlock.data.SecretStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +40,9 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         val inviteExpiresAt: Long = 0L,
         val pendingChildId: String? = null,
         val pendingRequestId: String? = null,
+        /// True once a refresh has finished after a notification tap, so the
+        /// screen is chosen from fresh data and not from the cached list.
+        val pendingRefreshed: Boolean = false,
         val pushOn: Boolean = false,
         val isOffline: Boolean = false
     ) {
@@ -64,6 +68,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val prefs = app.getSharedPreferences("netlock_parent", Context.MODE_PRIVATE)
+    private val appContext: Context = app.applicationContext
     private val pendingSettings = mutableMapOf<String, ChildSettings>()
     private val savingChildren = mutableSetOf<String>()
     private var claiming = false
@@ -72,7 +77,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
 
     private val _state = MutableStateFlow(
         State(
-            token = prefs.getString("token", null),
+            token = SecretStore.get(appContext, "netlock_parent", "token"),
             parentName = prefs.getString("parentName", null)
                 ?: Build.MODEL.ifBlank { "Parent phone" },
             children = cachedChildren,
@@ -145,6 +150,9 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
+            // A pending notification tap can be resolved now, even offline with
+            // the cached list as the best known state.
+            _state.update { it.copy(pendingRefreshed = true) }
         }
     }
 
@@ -153,7 +161,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         try {
             val renewed = ParentAPI.refreshToken(oldToken)
             if (renewed.token.isBlank()) return
-            prefs.edit().putString("token", renewed.token).apply()
+            SecretStore.put(appContext, "netlock_parent", "token", renewed.token)
             _state.update { it.copy(token = renewed.token) }
             // The push device is keyed by the token, so register it again.
             prefs.edit().putBoolean("pushRegistered", false).apply()
@@ -214,7 +222,8 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                 pendingChildId = childId?.takeIf { value -> value.isNotBlank() } ?: it.pendingChildId,
                 // The app checks the loaded data: an open site request opens
                 // the allow or deny screen, anything else opens the child page.
-                pendingRequestId = eventId?.takeIf { value -> value.isNotBlank() } ?: it.pendingRequestId
+                pendingRequestId = eventId?.takeIf { value -> value.isNotBlank() } ?: it.pendingRequestId,
+                pendingRefreshed = false
             )
         }
         refresh(silent = true)
@@ -222,12 +231,12 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens the allow or deny screen for one site request. */
     fun reviewRequest(childId: String, requestId: String) {
-        _state.update { it.copy(pendingChildId = childId, pendingRequestId = requestId) }
+        _state.update { it.copy(pendingChildId = childId, pendingRequestId = requestId, pendingRefreshed = true) }
     }
 
     /** Opens the accept or decline dialog for one change request event. */
     fun openChangeRequest(childId: String, eventId: String) {
-        _state.update { it.copy(pendingChildId = childId, pendingRequestId = eventId) }
+        _state.update { it.copy(pendingChildId = childId, pendingRequestId = eventId, pendingRefreshed = true) }
     }
 
     fun clearPendingChild() {
@@ -314,7 +323,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val result = ParentAPI.claimCode(code, current.parentName, current.token)
-                prefs.edit().putString("token", result.token).apply()
+                SecretStore.put(appContext, "netlock_parent", "token", result.token)
                 val merged = ((result.children ?: current.children) + listOfNotNull(result.child)).distinctBy { it.childId }
                 merged.forEach(::seedIfNeeded)
                 prefs.edit().putString("cachedChildren", ParentAPI.encodeChildren(merged)).apply()
@@ -366,7 +375,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                     _state.update { it.copy(isSaving = savingChildren.isNotEmpty(), error = "Could not join the family.") }
                     return@launch
                 }
-                prefs.edit().putString("token", result.token).apply()
+                SecretStore.put(appContext, "netlock_parent", "token", result.token)
                 val list = result.children.orEmpty()
                 list.forEach(::seedIfNeeded)
                 prefs.edit().putString("cachedChildren", ParentAPI.encodeChildren(list)).apply()
@@ -688,7 +697,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
 
     fun disconnect() {
         val token = _state.value.token
-        prefs.edit().remove("token").apply()
+        SecretStore.remove(appContext, "netlock_parent", "token")
         if (token != null) {
             viewModelScope.launch {
                 try {
@@ -702,7 +711,6 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
             }
         }
         prefs.edit()
-            .remove("token")
             .remove("cachedChildren")
             .putBoolean("pushRegistered", false)
             .putString("registeredPush", null)
@@ -717,8 +725,8 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun clearLocal(message: String) {
+        SecretStore.remove(appContext, "netlock_parent", "token")
         prefs.edit()
-            .remove("token")
             .remove("cachedChildren")
             .putBoolean("pushRegistered", false)
             .putString("registeredPush", null)

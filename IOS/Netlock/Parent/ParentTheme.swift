@@ -102,21 +102,9 @@ extension View {
         modifier(ParentSectionCardModifier(cornerRadius: cornerRadius))
     }
 
-    /// Liquid Glass on iOS 26, a thin material before it, for small controls.
-    @ViewBuilder
+    /// Liquid Glass for small controls.
     func parentGlassControl(cornerRadius: CGFloat = 14) -> some View {
-        if #available(iOS 26.0, *) {
-            glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))
-        } else {
-            background(
-                .regularMaterial,
-                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(ParentTheme.hairline, lineWidth: 1)
-            )
-        }
+        glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))
     }
 }
 
@@ -134,7 +122,19 @@ struct ParentGlassButtonStyle: ButtonStyle {
             .padding(.vertical, 14)
             .padding(.horizontal, 18)
             .contentShape(RoundedRectangle(cornerRadius: ParentTheme.corner, style: .continuous))
-            .background { background }
+            .background {
+                if prominent {
+                    Color.clear.glassEffect(
+                        .regular.tint(tint ?? ParentTheme.accent).interactive(),
+                        in: .rect(cornerRadius: ParentTheme.corner)
+                    )
+                } else {
+                    Color.clear.glassEffect(
+                        .regular.interactive(),
+                        in: .rect(cornerRadius: ParentTheme.corner)
+                    )
+                }
+            }
             .overlay {
                 RoundedRectangle(cornerRadius: ParentTheme.corner, style: .continuous)
                     .fill(Color.white.opacity(configuration.isPressed ? (prominent ? 0.14 : 0.08) : 0))
@@ -147,30 +147,4 @@ struct ParentGlassButtonStyle: ButtonStyle {
             .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: configuration.isPressed) { _, pressed in pressed }
     }
 
-    @ViewBuilder
-    private var background: some View {
-        if #available(iOS 26.0, *) {
-            if prominent {
-                Color.clear.glassEffect(
-                    .regular.tint(tint ?? ParentTheme.accent).interactive(),
-                    in: .rect(cornerRadius: ParentTheme.corner)
-                )
-            } else {
-                Color.clear.glassEffect(
-                    .regular.interactive(),
-                    in: .rect(cornerRadius: ParentTheme.corner)
-                )
-            }
-        } else if prominent {
-            RoundedRectangle(cornerRadius: ParentTheme.corner, style: .continuous)
-                .fill(tint ?? ParentTheme.accent)
-        } else {
-            RoundedRectangle(cornerRadius: ParentTheme.corner, style: .continuous)
-                .fill(.regularMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: ParentTheme.corner, style: .continuous)
-                        .strokeBorder(ParentTheme.hairline, lineWidth: 1)
-                )
-        }
-    }
 }

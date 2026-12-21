@@ -18,21 +18,26 @@ final class PINStore {
     private struct Record: Codable {
         let salt: String
         let hash: String
+        /// Rounds used by the slow hash. `nil` is an older record made with one
+        /// SHA-256 round; it is accepted once, then replaced.
+        let iterations: Int?
     }
 
     private enum Key {
         static let failedAttempts = "pinFailedAttempts"
         static let lockoutUntil = "pinLockoutUntil"
         static let lockoutLevel = "pinLockoutLevel"
-        /// The same salted hash kept in UserDefaults. An app update can hand
-        /// the keychain item a new access group, which makes it unreadable; the
-        /// copy here lets the PIN survive that and be put back in the keychain.
-        static let backup = "pinRecordBackup"
-        /// Authenticator recovery: a Base32 secret and its own attempt counter.
-        static let recoverySecret = "pinRecoverySecret"
+        /// Where older builds kept a plain-text copy of the recovery secret.
+        /// Read once to move it into the keychain, then removed.
+        static let legacyRecoverySecret = "pinRecoverySecret"
         static let recoveryFailed = "pinRecoveryFailed"
         static let recoveryUntil = "pinRecoveryUntil"
     }
+
+    /// Slow hash rounds. A 6-digit PIN has only a million values, so a single
+    /// SHA-256 round is too fast to guess if the hash ever leaks.
+    private static let hashIterations = 100_000
+    private let recoveryAccount = "recovery"
 
     /// Each run of five wrong attempts waits longer than the one before it, so
     /// a six-digit PIN cannot be walked through in an afternoon.
@@ -85,12 +90,11 @@ final class PINStore {
         let salt = Data((0..<16).map { _ in UInt8.random(in: 0...255) })
         let record = Record(
             salt: salt.base64EncodedString(),
-            hash: digest(pin, salt: salt).base64EncodedString()
+            hash: digest(pin, salt: salt, iterations: Self.hashIterations).base64EncodedString(),
+            iterations: Self.hashIterations
         )
         guard let data = try? JSONEncoder().encode(record) else { return false }
-        // Write the fallback first so a failed keychain write cannot lose the
-        // PIN, then put the same bytes in the keychain.
-        defaults.set(data, forKey: Key.backup)
+        // The hash lives only in the keychain, never in UserDefaults.
         try? write(data)
         failedAttempts = 0
         lockoutUntil = nil
@@ -105,7 +109,10 @@ final class PINStore {
               let stored = Data(base64Encoded: record.hash)
         else { return false }
 
-        if constantTimeEqual(digest(pin, salt: salt), stored) {
+        let rounds = max(record.iterations ?? 1, 1)
+        if constantTimeEqual(digest(pin, salt: salt, iterations: rounds), stored) {
+            // An older record with one round is replaced by a slow hash now.
+            if record.iterations == nil { save(pin) }
             failedAttempts = 0
             lockoutUntil = nil
             lockoutLevel = 0
@@ -131,19 +138,30 @@ final class PINStore {
 
     // MARK: - Authenticator recovery
 
-    var hasRecovery: Bool { defaults.string(forKey: Key.recoverySecret) != nil }
+    var hasRecovery: Bool { recoverySecret != nil }
 
-    var recoverySecret: String? { defaults.string(forKey: Key.recoverySecret) }
+    /// The recovery secret, kept in the keychain. Older builds stored it as
+    /// plain text in UserDefaults; that copy is moved here on first read.
+    var recoverySecret: String? {
+        if let stored = readRecovery() { return stored }
+        guard let legacy = defaults.string(forKey: Key.legacyRecoverySecret) else { return nil }
+        if (try? writeRecovery(Data(legacy.utf8))) != nil {
+            defaults.removeObject(forKey: Key.legacyRecoverySecret)
+        }
+        return legacy
+    }
 
     /// Turns on recovery, and clears any half-finished attempts.
     func enableRecovery(_ secret: String) {
-        defaults.set(secret, forKey: Key.recoverySecret)
+        try? writeRecovery(Data(secret.utf8))
+        defaults.removeObject(forKey: Key.legacyRecoverySecret)
         defaults.set(0, forKey: Key.recoveryFailed)
         defaults.removeObject(forKey: Key.recoveryUntil)
     }
 
     func clearRecovery() {
-        defaults.removeObject(forKey: Key.recoverySecret)
+        deleteRecovery()
+        defaults.removeObject(forKey: Key.legacyRecoverySecret)
         defaults.removeObject(forKey: Key.recoveryFailed)
         defaults.removeObject(forKey: Key.recoveryUntil)
     }
@@ -183,8 +201,16 @@ final class PINStore {
 
     // MARK: - Private
 
-    private func digest(_ pin: String, salt: Data) -> Data {
-        Data(SHA256.hash(data: salt + Data(pin.utf8)))
+    /// Iterated SHA-256: the first round covers salt and PIN, each later round
+    /// hashes the result. Slower to guess, and needs no new password library.
+    private func digest(_ pin: String, salt: Data, iterations: Int) -> Data {
+        var block = Data(SHA256.hash(data: salt + Data(pin.utf8)))
+        if iterations > 1 {
+            for _ in 1..<iterations {
+                block = Data(SHA256.hash(data: block))
+            }
+        }
+        return block
     }
 
     private func constantTimeEqual(_ lhs: Data, _ rhs: Data) -> Bool {
@@ -208,21 +234,8 @@ final class PINStore {
         if loaded { return cachedRecord }
         loaded = true
 
-        if let record = readRecord() {
-            cachedRecord = record
-            return record
-        }
-
-        // The keychain item is gone, but the copy from a previous version is
-        // still here: use it and put it back in the keychain.
-        guard let data = defaults.data(forKey: Key.backup),
-              let record = try? JSONDecoder().decode(Record.self, from: data)
-        else {
-            cachedRecord = nil
-            return nil
-        }
+        let record = readRecord()
         cachedRecord = record
-        try? write(data)
         return record
     }
 
@@ -254,9 +267,44 @@ final class PINStore {
 
     private func delete() {
         SecItemDelete(baseQuery() as CFDictionary)
-        defaults.removeObject(forKey: Key.backup)
         loaded = true
         cachedRecord = nil
+    }
+
+    // MARK: - Recovery secret in the keychain
+
+    private func recoveryQuery() -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: recoveryAccount,
+        ]
+    }
+
+    private func readRecovery() -> String? {
+        var query = recoveryQuery()
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data
+        else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private func writeRecovery(_ data: Data) throws {
+        SecItemDelete(recoveryQuery() as CFDictionary)
+        var attributes = recoveryQuery()
+        attributes[kSecValueData as String] = data
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+
+        let status = SecItemAdd(attributes as CFDictionary, nil)
+        guard status == errSecSuccess else { throw PINError.keychain(status) }
+    }
+
+    private func deleteRecovery() {
+        SecItemDelete(recoveryQuery() as CFDictionary)
     }
 
 }

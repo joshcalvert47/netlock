@@ -389,15 +389,19 @@ struct ChildRecord: Codable, Identifiable, Equatable {
     }
 
     var deviceText: String {
-        let platformName: String
-        switch platform {
-        case "ios": platformName = "iPhone"
-        case "android": platformName = "Android"
-        default: platformName = "Phone"
-        }
         let device = reportedDeviceName
-        if let model, !model.isEmpty { return "\(device) · \(model)" }
-        return device.isEmpty ? platformName : device
+        // Skip the model when the name already holds it, e.g. "iPhone 15 Pro"
+        // with the short model "15 Pro".
+        if let model, !model.isEmpty,
+           device.range(of: model, options: .caseInsensitive) == nil {
+            return device.isEmpty ? model : "\(device) · \(model)"
+        }
+        if !device.isEmpty { return device }
+        switch platform {
+        case "ios": return "iPhone"
+        case "android": return "Android"
+        default: return "Phone"
+        }
     }
 }
 

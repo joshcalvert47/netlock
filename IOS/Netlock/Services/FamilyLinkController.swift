@@ -761,21 +761,115 @@ final class FamilyLinkController {
         }
     }
 
-    /// The name of this phone, for the parent app.
+    /// The name of this phone, for the parent app. Since iOS 16 `UIDevice.name`
+    /// returns the generic word "iPhone" unless the app holds a special
+    /// entitlement, so fall back to the marketing model name.
     static var deviceName: String {
         let name = UIDevice.current.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? "iPhone" : name
+        if !name.isEmpty, !["iPhone", "iPad", "iPod touch"].contains(name) {
+            return name
+        }
+        return marketingName
     }
 
-    /// The hardware model of this phone, like "iPhone16,2".
+    /// The short model name the parent sees, like "15 Pro" instead of the
+    /// hardware id "iPhone16,1".
     static var deviceModel: String {
+        let full = marketingName
+        return full.hasPrefix("iPhone ") ? String(full.dropFirst("iPhone ".count)) : full
+    }
+
+    /// The full marketing name, like "iPhone 15 Pro", from the hardware
+    /// identifier in `uname`. An unknown identifier is shown as it is.
+    private static var marketingName: String {
         var info = utsname()
         uname(&info)
         let machine = withUnsafePointer(to: &info.machine) {
             $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
         }
-        return machine.isEmpty ? UIDevice.current.model : machine
+        if machine.isEmpty { return UIDevice.current.model }
+        return modelNames[machine] ?? machine
     }
+
+    /// Hardware identifiers of every iPhone model, from the original iPhone
+    /// to the iPhone 17 line. The parent app shows the short form ("15 Pro").
+    private static let modelNames: [String: String] = [
+        // Original, 3G, 3GS
+        "iPhone1,1": "iPhone",
+        "iPhone1,2": "iPhone 3G",
+        "iPhone2,1": "iPhone 3GS",
+        // iPhone 4 and 4S
+        "iPhone3,1": "iPhone 4",
+        "iPhone3,2": "iPhone 4",
+        "iPhone3,3": "iPhone 4",
+        "iPhone4,1": "iPhone 4S",
+        // iPhone 5 line
+        "iPhone5,1": "iPhone 5",
+        "iPhone5,2": "iPhone 5",
+        "iPhone5,3": "iPhone 5c",
+        "iPhone5,4": "iPhone 5c",
+        "iPhone6,1": "iPhone 5s",
+        "iPhone6,2": "iPhone 5s",
+        // iPhone 6 line
+        "iPhone7,1": "iPhone 6 Plus",
+        "iPhone7,2": "iPhone 6",
+        "iPhone8,1": "iPhone 6s",
+        "iPhone8,2": "iPhone 6s Plus",
+        "iPhone8,4": "iPhone SE (1st generation)",
+        // iPhone 7 and 8 lines
+        "iPhone9,1": "iPhone 7",
+        "iPhone9,2": "iPhone 7 Plus",
+        "iPhone9,3": "iPhone 7",
+        "iPhone9,4": "iPhone 7 Plus",
+        "iPhone10,1": "iPhone 8",
+        "iPhone10,2": "iPhone 8 Plus",
+        "iPhone10,3": "iPhone X",
+        "iPhone10,4": "iPhone 8",
+        "iPhone10,5": "iPhone 8 Plus",
+        "iPhone10,6": "iPhone X",
+        // iPhone XS and XR
+        "iPhone11,2": "iPhone XS",
+        "iPhone11,4": "iPhone XS Max",
+        "iPhone11,6": "iPhone XS Max",
+        "iPhone11,8": "iPhone XR",
+        // iPhone 11 and SE (2nd generation)
+        "iPhone12,1": "iPhone 11",
+        "iPhone12,3": "iPhone 11 Pro",
+        "iPhone12,5": "iPhone 11 Pro Max",
+        "iPhone12,8": "iPhone SE (2nd generation)",
+        // iPhone 12
+        "iPhone13,1": "iPhone 12 mini",
+        "iPhone13,2": "iPhone 12",
+        "iPhone13,3": "iPhone 12 Pro",
+        "iPhone13,4": "iPhone 12 Pro Max",
+        // iPhone 13
+        "iPhone14,2": "iPhone 13 Pro",
+        "iPhone14,3": "iPhone 13 Pro Max",
+        "iPhone14,4": "iPhone 13 mini",
+        "iPhone14,5": "iPhone 13",
+        // iPhone SE (3rd generation) and iPhone 14
+        "iPhone14,6": "iPhone SE (3rd generation)",
+        "iPhone14,7": "iPhone 14",
+        "iPhone14,8": "iPhone 14 Plus",
+        "iPhone15,2": "iPhone 14 Pro",
+        "iPhone15,3": "iPhone 14 Pro Max",
+        // iPhone 15
+        "iPhone15,4": "iPhone 15",
+        "iPhone15,5": "iPhone 15 Plus",
+        "iPhone16,1": "iPhone 15 Pro",
+        "iPhone16,2": "iPhone 15 Pro Max",
+        // iPhone 16
+        "iPhone17,1": "iPhone 16 Pro",
+        "iPhone17,2": "iPhone 16 Pro Max",
+        "iPhone17,3": "iPhone 16",
+        "iPhone17,4": "iPhone 16 Plus",
+        "iPhone17,5": "iPhone 16e",
+        // iPhone 17 and iPhone Air
+        "iPhone18,1": "iPhone 17 Pro",
+        "iPhone18,2": "iPhone 17 Pro Max",
+        "iPhone18,3": "iPhone 17",
+        "iPhone18,4": "iPhone Air",
+    ]
 
     private static func normaliseDomain(_ raw: String) -> String? {
         var name = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
