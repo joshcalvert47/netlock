@@ -4,6 +4,13 @@ import SwiftUI
 struct HomeView: View {
     @Environment(ProtectionModel.self) private var model
     var openTab: (AppTab) -> Void = { _ in }
+    /// True on a linked child phone when the parent set "Only parent changes
+    /// settings": the page is a read-only summary and has no controls.
+    var parentLocked: Bool = false
+
+    private var locked: Bool {
+        parentLocked || (model.parentOnlySettings && model.family.linked)
+    }
 
     @State private var showSetup = false
 
@@ -26,11 +33,13 @@ struct HomeView: View {
                         title: "Screen Time access is off",
                         message: "The adult filter, app locks and Safari blocking stay paused until access is turned back on."
                     ) {
-                        Button("Turn On Screen Time Access") {
-                            Task { await model.authorize(as: .individual) }
-                        }
-                        Button("Set up for a child") {
-                            Task { await model.authorize(as: .child) }
+                        if !locked {
+                            Button("Turn On Screen Time Access") {
+                                Task { await model.authorize(as: .individual) }
+                            }
+                            Button("Set up for a child") {
+                                Task { await model.authorize(as: .child) }
+                            }
                         }
                     }
                 }
@@ -42,33 +51,41 @@ struct HomeView: View {
                             ? "Netlock lets it run for 1 hour, then reconnects the filter."
                             : "Netlock is reconnecting the filter."
                     ) {
-                        Button("Reconnect Now") {
-                            Task { await model.installDNS() }
+                        if !locked {
+                            Button("Reconnect Now") {
+                                Task { await model.installDNS() }
+                            }
+                            SettingsPathRow(target: .vpn)
                         }
-                        SettingsPathRow(target: .vpn)
                     }
                 }
 
                 layersSection
 
+                if locked {
+                    lockedSummary
+                }
+
                 weeklyCard
 
-                CardGroup(
-                    title: "Parent",
-                    footer: "A PIN is required before protection can be turned off."
-                ) {
-                    Button {
-                        openTab(.settings)
-                    } label: {
-                        CardRow(
-                            symbol: "person.badge.key",
-                            title: "Parent PIN",
-                            value: model.pinSet ? "Set" : "Not set",
-                            valueTint: model.pinSet ? Theme.accent : Theme.red
-                        )
+                if !locked {
+                    CardGroup(
+                        title: "Parent",
+                        footer: "A PIN is required before protection can be turned off."
+                    ) {
+                        Button {
+                            openTab(.settings)
+                        } label: {
+                            CardRow(
+                                symbol: "person.badge.key",
+                                title: "Parent PIN",
+                                value: model.pinSet ? "Set" : "Not set",
+                                valueTint: model.pinSet ? Theme.accent : Theme.red
+                            )
+                        }
+                        .buttonStyle(PressableStyle())
+                        .tint(.primary)
                     }
-                    .buttonStyle(PressableStyle())
-                    .tint(.primary)
                 }
             }
             .refreshable { await model.reload() }
@@ -128,7 +145,7 @@ struct HomeView: View {
                 Spacer(minLength: 0)
             }
 
-            if model.setupIncomplete {
+            if model.setupIncomplete && !locked {
                 Button {
                     showSetup = true
                 } label: {
@@ -247,19 +264,154 @@ struct HomeView: View {
         status: String,
         isOn: Bool
     ) -> some View {
-        Button {
-            openTab(tab)
-        } label: {
-            LayerTile(
-                symbol: symbol,
-                title: title,
-                status: status,
-                isOn: isOn
-            )
+        Group {
+            if locked {
+                LayerTile(
+                    symbol: symbol,
+                    title: title,
+                    status: status,
+                    isOn: isOn
+                )
+            } else {
+                Button {
+                    openTab(tab)
+                } label: {
+                    LayerTile(
+                        symbol: symbol,
+                        title: title,
+                        status: status,
+                        isOn: isOn
+                    )
+                }
+                .buttonStyle(PressableStyle())
+                .tint(.primary)
+                .accessibilityHint("Opens the screen that controls this layer")
+            }
         }
-        .buttonStyle(PressableStyle())
-        .tint(.primary)
-        .accessibilityHint("Opens the screen that controls this layer")
+    }
+
+    // MARK: - Read-only summary (parent-only mode)
+
+    /// What is blocked, the time limits and the phone's status, with nothing to
+    /// tap. Shown instead of the Parent card when a parent locked this phone.
+    private var lockedSummary: some View {
+        Group {
+            CardGroup(
+                title: "What is blocked",
+                footer: "Set by your parent phone."
+            ) {
+                StatusRow(
+                    symbol: "hand.raised.fill",
+                    title: "Adult content",
+                    value: model.adultFilterOn ? "On" : "Off",
+                    isOn: model.adultFilterOn
+                )
+                Divider()
+                StatusRow(
+                    symbol: "nosign",
+                    title: "Blocked sites",
+                    value: "\(model.blockedDomains.count)"
+                )
+                Divider()
+                StatusRow(
+                    symbol: "text.badge.xmark",
+                    title: "Blocked words",
+                    value: "\(model.userKeywords.count)"
+                )
+                Divider()
+                StatusRow(
+                    symbol: "lock.fill",
+                    title: "Locked apps",
+                    value: model.lockedAppsCount > 0 ? "\(model.lockedAppsCount)" : "None",
+                    isOn: model.lockedAppsCount > 0
+                )
+            }
+
+            CardGroup(
+                title: "Time limits",
+                footer: "Limits reset at midnight."
+            ) {
+                if model.limitRules.isEmpty {
+                    StatusRow(
+                        symbol: "hourglass",
+                        title: "App time limits",
+                        value: "None",
+                        isOn: nil
+                    )
+                } else {
+                    ForEach(model.limitRules) { rule in
+                        StatusRow(
+                            symbol: "hourglass",
+                            title: rule.appCount == 1 ? "1 app" : "\(rule.appCount) apps",
+                            value: "\(rule.minutes) min a day",
+                            isOn: nil
+                        )
+                        Divider()
+                    }
+                }
+                StatusRow(
+                    symbol: "calendar.badge.clock",
+                    title: "App schedule",
+                    value: model.limitScheduleOn
+                        ? timeRange(model.limitScheduleStart, model.limitScheduleEnd)
+                        : "Off",
+                    isOn: model.limitScheduleOn
+                )
+                Divider()
+                StatusRow(
+                    symbol: "moon.fill",
+                    title: "Quiet hours",
+                    value: model.bedtimeOn
+                        ? timeRange(model.bedtimeStart, model.bedtimeEnd)
+                        : "Off",
+                    isOn: model.bedtimeOn
+                )
+                Divider()
+                StatusRow(
+                    symbol: "timer",
+                    title: "Daily device limit",
+                    value: model.dailyLimitMinutes > 0 ? "\(model.dailyLimitMinutes) min a day" : "Off",
+                    isOn: model.dailyLimitMinutes > 0
+                )
+            }
+
+            CardGroup(
+                title: "Permissions and status",
+                footer: "Only your parent phone can change these."
+            ) {
+                StatusRow(
+                    symbol: "hourglass.circle",
+                    title: "Screen Time access",
+                    value: model.isAuthorized ? "On" : "Off",
+                    isOn: model.isAuthorized
+                )
+                Divider()
+                StatusRow(
+                    symbol: "lock.shield.fill",
+                    title: "Filter VPN",
+                    value: model.dnsEnabled ? "On" : "Off",
+                    isOn: model.dnsEnabled
+                )
+                Divider()
+                StatusRow(
+                    symbol: "person.2.fill",
+                    title: "Parent phone",
+                    value: model.family.parentName ?? "Linked",
+                    isOn: true
+                )
+                Divider()
+                StatusRow(
+                    symbol: "key.fill",
+                    title: "Parent PIN",
+                    value: model.pinSet ? "Set" : "Not set",
+                    isOn: model.pinSet
+                )
+            }
+        }
+    }
+
+    private func timeRange(_ start: Int, _ end: Int) -> String {
+        String(format: "%02d:%02d–%02d:%02d", start / 60, start % 60, end / 60, end % 60)
     }
 
     private func warningCard<Actions: View>(

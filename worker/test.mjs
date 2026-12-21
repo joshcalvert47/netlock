@@ -612,6 +612,21 @@ const renamed = await call("POST", `/child/${genericChild.childId}/name`, {
 const renamedChild = await call("GET", `/child/${genericChild.childId}`, { token: genericClaim.data.token });
 check("parent rename still wins", renamed.status === 200 && renamedChild.data.child.name === "Mia's iPhone");
 
+// 17b. Parent changes the child phone PIN.
+const childPinToken = genericClaim.data.token;
+const pinBad = await call("POST", `/child/${genericChild.childId}/pin`, { token: childPinToken, body: { pin: "12345" } });
+check("short child PIN is refused", pinBad.status === 400);
+const pinOther = await call("POST", `/child/${genericChild.childId}/pin`, { token: otherToken, body: { pin: "246810" } });
+check("other family cannot change the child PIN", pinOther.status === 404);
+const pinSet = await call("POST", `/child/${genericChild.childId}/pin`, { token: childPinToken, body: { pin: "246810" } });
+check("parent sets a child PIN", pinSet.status === 200 && pinSet.data.ok === true);
+const pinSync = await childCall("GET", "/sync", genericChild);
+check("child sync carries the pending PIN", pinSync.status === 200 && pinSync.data.pendingPin === "246810");
+const pinAck = await childCall("POST", "/pin/ack", genericChild, {});
+check("child acknowledges the PIN", pinAck.status === 200 && pinAck.data.ok === true);
+const pinSyncAfter = await childCall("GET", "/sync", genericChild);
+check("pending PIN is gone after ack", pinSyncAfter.status === 200 && pinSyncAfter.data.pendingPin === null);
+
 // 18. Optional CORS origin.
 const corsEnv = { ...env, CORS_ORIGIN: "https://app.example" };
 const corsReq = new Request("https://worker.test/children", { headers: { origin: "https://app.example" } });

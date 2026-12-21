@@ -487,6 +487,22 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Sets a new 6-digit parent PIN on the child phone. */
+    fun setChildPin(childId: String, pin: String) {
+        val token = _state.value.token ?: return
+        if (pin.length != 6 || !pin.all { it.isDigit() }) return
+        viewModelScope.launch {
+            try {
+                ParentAPI.setChildPin(token, childId, pin)
+                _state.update { it.copy(message = "PIN change sent. It applies when the child phone next syncs.") }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update { it.copy(error = error.message ?: "Could not change the child PIN.") }
+            }
+        }
+    }
+
     /** Allows or denies a site request from the child phone. */
     fun answerRequest(childId: String, requestId: String, allow: Boolean, minutes: Long?) {
         val token = _state.value.token ?: return

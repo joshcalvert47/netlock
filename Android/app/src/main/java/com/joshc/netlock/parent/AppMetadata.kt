@@ -166,7 +166,12 @@ object AppMetadataStore {
     private fun looksLikeId(value: String, id: String): Boolean {
         if (value.isEmpty()) return true
         if (value.equals(id, ignoreCase = true)) return true
-        return value.contains('.') && !value.contains(' ')
+        // Only a compact lower-case reverse-DNS string is an identifier. Real
+        // app names can hold dots too, like "1.1.1.1" or "P.I.G.".
+        if (value.contains('.') && !value.contains(' ') && value == value.lowercase()) {
+            return Regex("^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$").matches(value)
+        }
+        return false
     }
 
     private fun cleanedName(id: String): String {
@@ -215,7 +220,17 @@ object AppMetadataStore {
         val key = cacheKey(id)
         val nameFile = File(dir, "$key.name")
         val iconFile = File(dir, "$key.png")
-        val cachedName = if (nameFile.exists()) nameFile.readText().trim().ifEmpty { null } else null
+        val cachedRaw = if (nameFile.exists()) nameFile.readText().trim().ifEmpty { null } else null
+        // Older builds cached the raw Google Play page title, like
+        // "App Name - Apps on Google Play". Clean it and fix the cache file.
+        val cachedName = cleanPlayTitle(cachedRaw)
+        if (cachedName != null && cachedName != cachedRaw) {
+            try {
+                nameFile.writeText(cachedName)
+            } catch (_: Throwable) {
+                // A cache write failure must not hide the name.
+            }
+        }
         val cachedIcon = if (iconFile.exists()) BitmapFactory.decodeFile(iconFile.path) else null
         if (cachedIcon != null) {
             return (cachedName ?: knownNames[id]) to cachedIcon
@@ -299,7 +314,24 @@ object AppMetadataStore {
         val title = firstMeta(html, "og:title")?.let { decodeHtml(it) }
             ?: Regex("<title>([^<]+)</title>").find(html)?.groupValues?.getOrNull(1)?.let { decodeHtml(it) }
         if (image.isNullOrBlank() && title.isNullOrBlank()) return null
-        return title?.trim() to image
+        return cleanPlayTitle(title) to image
+    }
+
+    /// Google Play writes its page title as "App Name - Apps on Google Play".
+    private fun cleanPlayTitle(raw: String?): String? {
+        val text = raw?.trim() ?: return null
+        val suffixes = listOf(
+            " - Apps on Google Play",
+            " - Google Play",
+            " - Play Store"
+        )
+        for (suffix in suffixes) {
+            if (text.endsWith(suffix)) {
+                val name = text.removeSuffix(suffix).trim()
+                if (name.isNotEmpty()) return name
+            }
+        }
+        return text
     }
 
     private fun firstMeta(html: String, property: String): String? {
@@ -320,6 +352,9 @@ object AppMetadataStore {
         .replace("&amp;", "&")
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&apos;", "'")
+        .replace("&nbsp;", " ")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
 

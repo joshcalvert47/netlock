@@ -37,6 +37,10 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
   child's settings (`until = now + minutes*60000`, or `null` = always) and bumps
   the settings version. Returns `{ request, settings }`. 409 when already
   answered (returns `{ error, request }`), 404 not found / not this family.
+- `POST /child/{childId}/pin` body `{ pin }` (6 digits) -> `{ ok: true }`. Stores a
+  pending PIN for the child phone for up to 24 hours, logs a `parent` event and
+  pushes the child. The child phone reads `pendingPin` from `GET /sync`, saves it
+  and calls `POST /pin/ack` to delete it from the server.
 - `POST /child/{childId}/unlink` -> `{ ok: true }`. Deletes the child record.
 - `POST /parent/push` body `{ platform: "ios"|"android", token }` -> `{ ok }`.
   Registers this phone for push. `DELETE /parent/push` removes it.
@@ -50,7 +54,7 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
   parent tokens.
 
 ### Child
-- `GET /sync` -> `{ linked, name, parentName, linkedAt, settings, settingsVersion, requests, serverTime }`.
+- `GET /sync` -> `{ linked, name, parentName, linkedAt, settings, settingsVersion, requests, pendingPin, serverTime }`.
   `requests` = newest 20, each `{ id, domain, note, state: "open"|"allowed"|"denied", at, decidedAt, until }`.
 - `POST /status` body as before, plus optional `deviceName` and `deviceModel` -> `{ ok }`.
   The server stores the reported device name and model with the child.

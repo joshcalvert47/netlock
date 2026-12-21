@@ -39,11 +39,33 @@ enum ScreenTimeLimits {
         return selection
     }
 
+    /// Signature of what `apply()` registers, held for this process.
+    @MainActor private static var lastSignature: String?
+
+    /// Everything `apply()` registers as one string. A limit change changes it.
+    private static func signature() -> String {
+        var parts: [String] = []
+        for rule in NetlockShared.limitRules.sorted(by: { $0.id < $1.id }) {
+            parts.append("l|\(rule.id)|\(rule.minutes)|\(rule.selection.base64EncodedString())")
+        }
+        parts.append("s|\(NetlockShared.scheduleOn)|\(NetlockShared.scheduleStart)|\(NetlockShared.scheduleEnd)|\(NetlockShared.scheduleSelection?.base64EncodedString() ?? "")")
+        parts.append("b|\(NetlockShared.bedtimeOn)|\(NetlockShared.bedtimeStart)|\(NetlockShared.bedtimeEnd)")
+        parts.append("d|\(NetlockShared.dailyLimitMinutes)")
+        parts.append("p|\(NetlockShared.pauseUntil?.timeIntervalSince1970 ?? 0)")
+        return parts.joined(separator: "\n")
+    }
+
     /// Re-registers every monitor from the stored settings and puts the Shields
-    /// that should be on right now back in place. Safe to call on each refresh:
-    /// old schedules are stopped first so a removed rule or a changed time
-    /// takes effect at once.
+    /// that should be on right now back in place. Restarts the monitors only
+    /// when their setup changed: stopping and starting them again would reset
+    /// the daily limit counters, and `refresh()` calls this each time.
     static func apply() {
+        let current = signature()
+        if current == lastSignature {
+            reapplyShields()
+            return
+        }
+        lastSignature = current
         let center = DeviceActivityCenter()
         let names: [DeviceActivityName] = [
             limitsActivity, scheduleActivity, scheduleActivityAM,

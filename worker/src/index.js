@@ -391,6 +391,7 @@ const keyEvents = (childId) => `child:${childId}:events`;
 const keyApps = (childId) => `child:${childId}:apps`;
 const keyRequests = (childId) => `child:${childId}:requests`;
 const keyChildPush = (childId) => `child:${childId}:push`;
+const keyChildPin = (childId) => `child:${childId}:pin`;
 const keyPair = (code) => `pair:${code}`;
 const keyPairLock = (code) => `pairlock:${code}`;
 const keyPairTries = (code) => `pairtries:${code}`;
@@ -441,6 +442,20 @@ async function counterOver(env, key, limit) {
   return !!record && record.expiresAt > Date.now() && record.count >= limit;
 }
 
+/// One read and one write: counts a try if it is under the limit.
+/// Returns true when the limit is already reached (and writes nothing).
+async function takeTry(env, key, limit, windowMs) {
+  const current = await env.NETLOCK.get(key, "json");
+  const now = Date.now();
+  const fresh = current && current.expiresAt > now ? current : { count: 0, expiresAt: now + windowMs };
+  if (fresh.count >= limit) return true;
+  fresh.count += 1;
+  await env.NETLOCK.put(key, JSON.stringify(fresh), {
+    expirationTtl: Math.max(60, Math.ceil((fresh.expiresAt - now) / 1000)),
+  });
+  return false;
+}
+
 // MARK: - Records
 
 /// Open site requests older than REQUEST_TTL_MS become expired, so they stop
@@ -477,7 +492,7 @@ function summariseChild(childId, meta, settings, status, events, apps, requests)
 }
 
 async function loadChild(env, familyId, childId) {
-  if (!(await env.NETLOCK.get(keyMember(familyId, childId), "json"))) return null;
+  // The meta record names the family, so the member key needs no extra read.
   const [meta, settings, status, events, apps, requests] = await Promise.all([
     env.NETLOCK.get(keyMeta(childId), "json"),
     env.NETLOCK.get(keySettings(childId), "json"),
@@ -486,30 +501,35 @@ async function loadChild(env, familyId, childId) {
     env.NETLOCK.get(keyApps(childId), "json"),
     loadRequests(env, childId),
   ]);
-  if (!meta) return null;
+  if (!meta || meta.familyId !== familyId) return null;
   return summariseChild(childId, meta, settings, status, events, apps, requests);
 }
 
-/// Child ids linked to a family. KV list() can lag behind a new write, so the
-/// family record also keeps an index. The union hides the lag for new links
-/// and still finds children linked before the index existed.
+/// Child ids linked to a family. The family record keeps an index, so a
+/// parent poll needs one read and no list(). A family created before the
+/// index existed falls back to list() until the next link adds the index.
 async function familyChildIds(env, familyId) {
-  const [family, listed] = await Promise.all([
-    env.NETLOCK.get(keyFamily(familyId), "json"),
-    listKeys(env, `family:${familyId}:child:`),
-  ]);
-  const ids = new Set(listed.map((key) => key.slice(`family:${familyId}:child:`.length)));
-  for (const id of Array.isArray(family?.childIds) ? family.childIds : []) ids.add(id);
-  ids.delete("");
-  return [...ids];
+  const family = await env.NETLOCK.get(keyFamily(familyId), "json");
+  if (Array.isArray(family?.childIds)) return family.childIds.filter(Boolean);
+  const prefix = `family:${familyId}:child:`;
+  return (await listKeys(env, prefix)).map((key) => key.slice(prefix.length)).filter(Boolean);
 }
 
 async function addFamilyChild(env, familyId, childId) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const family = (await env.NETLOCK.get(keyFamily(familyId), "json")) || { name: "Parent phone", createdAt: Date.now() };
-    const ids = Array.isArray(family.childIds) ? family.childIds : [];
-    if (ids.includes(childId)) return;
-    await env.NETLOCK.put(keyFamily(familyId), JSON.stringify({ ...family, childIds: [...ids, childId] }));
+    let ids = Array.isArray(family.childIds) ? family.childIds : null;
+    if (ids) {
+      if (ids.includes(childId)) return;
+      ids = [...ids, childId];
+    } else {
+      // First link on a family without an index: keep children linked before.
+      // The member key for this child may already be listed, so add once.
+      const prefix = `family:${familyId}:child:`;
+      ids = (await listKeys(env, prefix)).map((key) => key.slice(prefix.length)).filter(Boolean);
+      if (!ids.includes(childId)) ids.push(childId);
+    }
+    await env.NETLOCK.put(keyFamily(familyId), JSON.stringify({ ...family, childIds: ids }));
     const check = await env.NETLOCK.get(keyFamily(familyId), "json");
     if (Array.isArray(check?.childIds) && check.childIds.includes(childId)) return;
   }
@@ -517,13 +537,16 @@ async function addFamilyChild(env, familyId, childId) {
 
 async function removeFamilyChild(env, familyId, childId) {
   const family = await env.NETLOCK.get(keyFamily(familyId), "json");
-  if (!family || !Array.isArray(family.childIds) || !family.childIds.includes(childId)) return;
-  await env.NETLOCK.put(keyFamily(familyId), JSON.stringify({ ...family, childIds: family.childIds.filter((id) => id !== childId) }));
+  if (!family) return;
+  const ids = Array.isArray(family.childIds) ? family.childIds : null;
+  if (ids && !ids.includes(childId)) return;
+  const next = ids ? ids.filter((id) => id !== childId) : [];
+  await env.NETLOCK.put(keyFamily(familyId), JSON.stringify({ ...family, childIds: next }));
 }
 
 async function listChildren(env, familyId) {
   const ids = await familyChildIds(env, familyId);
-  // loadChild checks the member key, so a stale index entry is never shown.
+  // loadChild checks the family id in the meta record, so a stale index entry is never shown.
   const records = await Promise.all(ids.map((childId) => loadChild(env, familyId, childId)));
   return records.filter(Boolean).sort((a, b) => (a.linkedAt || 0) - (b.linkedAt || 0));
 }
@@ -537,6 +560,7 @@ async function deleteChild(env, childId) {
     env.NETLOCK.delete(keyApps(childId)),
     env.NETLOCK.delete(keyRequests(childId)),
     env.NETLOCK.delete(keyChildPush(childId)),
+    env.NETLOCK.delete(keyChildPin(childId)),
   ]);
 }
 
@@ -881,10 +905,9 @@ async function route(request, env, ctx) {
     // parent only ever sees the 8-character code.
     if (path === "/pair/start" && method === "POST") {
       const ip = request.headers.get("cf-connecting-ip") || "unknown";
-      if (await counterOver(env, keyStartFail(ip), START_LIMIT)) {
+      if (await takeTry(env, keyStartFail(ip), START_LIMIT, START_WINDOW_SECONDS * 1000)) {
         return fail("Too many link codes requested. Try again later.", 429);
       }
-      await bumpCounter(env, keyStartFail(ip), START_LIMIT, START_WINDOW_SECONDS * 1000);
       const body = await readJson(request);
       const childId = randomToken().slice(0, 16);
       const secret = randomToken();
@@ -929,30 +952,34 @@ async function route(request, env, ctx) {
     // token it adds the child to the same family.
     if (path === "/pair/claim" && method === "POST") {
       const ip = request.headers.get("cf-connecting-ip") || "unknown";
-      if (await counterOver(env, keyClaimFail(ip), CLAIM_LIMIT)) {
+      const failKey = keyClaimFail(ip);
+      const failWindow = CLAIM_WINDOW_SECONDS * 1000;
+      if (await counterOver(env, failKey, CLAIM_LIMIT)) {
         return fail("Too many wrong codes. Try again later.", 429);
       }
 
       const body = await readJson(request);
       const code = normaliseCode(body.code);
       if (code.length !== 8) {
-        await bumpCounter(env, keyClaimFail(ip), CLAIM_LIMIT, CLAIM_WINDOW_SECONDS * 1000);
+        await bumpCounter(env, failKey, CLAIM_LIMIT, failWindow);
         return fail("Enter the 8-character code shown on the child phone.", 400);
       }
       // A single code gets only 5 guesses, wherever the guesses come from. The
       // per-IP limit is looser so families behind one shared address do not
       // lock each other out.
-      if (await counterOver(env, keyPairTries(code), CODE_TRIES)) {
-        return fail("Too many tries for this code. Get a new code on the child phone.", 429);
-      }
+      const pairKey = keyPairTries(code);
+      const codeOver = await takeTry(env, pairKey, CODE_TRIES, CODE_LIFE_MS);
 
       const pair = await env.NETLOCK.get(keyPair(code), "json");
       if (!pair || pair.expiresAt < Date.now()) {
-        await Promise.all([
-          bumpCounter(env, keyClaimFail(ip), CLAIM_LIMIT, CLAIM_WINDOW_SECONDS * 1000),
-          bumpCounter(env, keyPairTries(code), CODE_TRIES, CODE_LIFE_MS),
-        ]);
+        if (codeOver) {
+          return fail("Too many tries for this code. Get a new code on the child phone.", 429);
+        }
+        await bumpCounter(env, failKey, CLAIM_LIMIT, failWindow);
         return fail("That code is wrong or has expired.", 404);
+      }
+      if (codeOver) {
+        return fail("Too many tries for this code. Get a new code on the child phone.", 429);
       }
 
       const header = request.headers.get("authorization") || "";
@@ -1002,8 +1029,9 @@ async function route(request, env, ctx) {
 
       const already = await env.NETLOCK.get(keyMember(familyId, childId), "json");
       if (!already) {
-        const children = await listChildren(env, familyId);
-        if (children.length >= MAX_CHILDREN) {
+        // Count the index only; loading every child here would cost more reads.
+        const ids = await familyChildIds(env, familyId);
+        if (ids.length >= MAX_CHILDREN) {
           await env.NETLOCK.delete(keyPairLock(code));
           return fail(`This parent phone already has ${MAX_CHILDREN} children.`, 409);
         }
@@ -1033,8 +1061,8 @@ async function route(request, env, ctx) {
       ]);
       if (settings) await env.NETLOCK.put(keySettings(childId), JSON.stringify(settings));
       if (status) await env.NETLOCK.put(keyStatus(childId), JSON.stringify(status));
-      await env.NETLOCK.delete(keyPairTries(code));
-      await env.NETLOCK.delete(keyClaimFail(ip));
+      await env.NETLOCK.delete(pairKey);
+      await env.NETLOCK.delete(failKey);
       await env.NETLOCK.delete(keyPairLock(code));
 
       const [child, children] = await Promise.all([
@@ -1201,7 +1229,7 @@ async function route(request, env, ctx) {
     }
 
     // Parent routes for one child.
-    const childMatch = path.match(/^\/child\/([A-Za-z0-9]+)(?:\/(name|settings|unlink|request|event-request))?$/);
+    const childMatch = path.match(/^\/child\/([A-Za-z0-9]+)(?:\/(name|settings|unlink|request|event-request|pin))?$/);
     if (childMatch) {
       const session = await parentSession(env, request);
       if (!session) return fail("This parent link has expired. Pair a child again.", 401);
@@ -1351,6 +1379,25 @@ async function route(request, env, ctx) {
         return ok({ request: siteRequest, settings: settings || fullSettings(await env.NETLOCK.get(keySettings(childId), "json")) });
       }
 
+      // A parent sets a new PIN for the child phone. The PIN waits under its
+      // own key until the child phone syncs, applies it and acknowledges it.
+      if (action === "pin" && method === "POST") {
+        const body = await readJson(request);
+        const pin = String(body.pin ?? "").trim();
+        if (!/^\d{6}$/.test(pin)) return fail("Enter a 6-digit PIN.", 400);
+        await env.NETLOCK.put(keyChildPin(childId), JSON.stringify({ pin, at: Date.now() }), {
+          expirationTtl: 24 * 60 * 60,
+        });
+        const event = sanitiseEvent({ kind: "parent", detail: "Parent changed the child PIN." });
+        if (event) await appendEvent(env, childId, event);
+        await notifyChild(env, ctx, childId, {
+          title: "PIN changed by a parent",
+          body: "Open Netlock to apply the new PIN.",
+          data: { kind: "settings", childId },
+        });
+        return ok({ ok: true });
+      }
+
       if (action === "unlink" && method === "POST") {
         await env.NETLOCK.delete(keyMember(session.familyId, childId));
         await removeFamilyChild(env, session.familyId, childId);
@@ -1373,12 +1420,14 @@ async function route(request, env, ctx) {
       const { childId, meta } = auth;
       const familyId = meta.familyId;
       const linked = !!familyId && !!(await env.NETLOCK.get(keyMember(familyId, childId), "json"));
-      const [settingsRaw, requestsRaw, family] = await Promise.all([
+      const [settingsRaw, requestsRaw, family, pinRaw] = await Promise.all([
         env.NETLOCK.get(keySettings(childId), "json"),
         loadRequests(env, childId),
         linked ? env.NETLOCK.get(keyFamily(familyId), "json") : Promise.resolve(null),
+        env.NETLOCK.get(keyChildPin(childId), "json"),
       ]);
       const settings = fullSettings(settingsRaw);
+      const pendingPin = typeof pinRaw?.pin === "string" && /^\d{6}$/.test(pinRaw.pin) ? pinRaw.pin : null;
       return ok({
         linked,
         name: meta.name,
@@ -1387,6 +1436,7 @@ async function route(request, env, ctx) {
         settings,
         settingsVersion: settings.version || 0,
         requests: requestsRaw,
+        pendingPin,
         serverTime: Date.now(),
       });
     }
@@ -1395,7 +1445,7 @@ async function route(request, env, ctx) {
     if (path === "/status" && method === "POST") {
       const auth = await childAuth(env, request, url);
       if (!auth) return fail("This link is not valid any more.", 401);
-      const { childId } = auth;
+      const { childId, meta } = auth;
       const existing = await env.NETLOCK.get(keyStatus(childId), "json");
       const body = await readJson(request);
       const status = sanitiseStatus(body);
@@ -1419,8 +1469,7 @@ async function route(request, env, ctx) {
       }
       await env.NETLOCK.put(keyStatus(childId), JSON.stringify(status));
       // Keep the device name and model the child phone reports, so a parent
-      // phone always sees which phone it is looking at.
-      const meta = await env.NETLOCK.get(keyMeta(childId), "json");
+      // phone always sees which phone it is looking at. auth already read meta.
       if (meta) {
         let changed = false;
         if (status.deviceModel && meta.model !== status.deviceModel) {
@@ -1475,6 +1524,15 @@ async function route(request, env, ctx) {
       const auth = await childAuth(env, request, url);
       if (!auth) return fail("This link is not valid any more.", 401);
       await env.NETLOCK.delete(keyChildPush(auth.childId));
+      return ok({ ok: true });
+    }
+
+    // The child phone applied the new PIN from its parent. Drop the pending
+    // PIN now, so it is not kept on the server after it has been used.
+    if (path === "/pin/ack" && method === "POST") {
+      const auth = await childAuth(env, request, url);
+      if (!auth) return fail("This link is not valid any more.", 401);
+      await env.NETLOCK.delete(keyChildPin(auth.childId));
       return ok({ ok: true });
     }
 

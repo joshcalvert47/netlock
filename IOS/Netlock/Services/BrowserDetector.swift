@@ -160,7 +160,9 @@ enum AppDetector {
             if let token = application.token { tokenCache[bundleID] = token }
             let rawName = (application.localizedDisplayName ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            let fallback = AppMetadata.knownName(for: bundleID) ?? AppMetadata.cleanedName(for: bundleID)
+            // Do not send a guessed name. An empty name tells the parent phone
+            // to look up the real App Store name.
+            let fallback = AppMetadata.knownName(for: bundleID) ?? ""
             apps.append(InstalledAppInfo(id: bundleID, name: rawName.isEmpty ? fallback : rawName))
         }
         for app in probedInstalled() where !seen.contains(app.bundleID) {
@@ -177,8 +179,11 @@ enum AppDetector {
         if !unresolved.isEmpty {
             await AppMetadataStore.shared.loadAll(ids: Array(unresolved.prefix(60)))
             apps = apps.map { app in
-                let reported = AppMetadataStore.shared.displayName(id: app.id, reported: app.name)
-                return InstalledAppInfo(id: app.id, name: reported)
+                guard AppMetadata.looksLikeBundleID(app.name, id: app.id) || app.name == app.id else {
+                    return app
+                }
+                let found = AppMetadataStore.shared.knownDisplayName(for: app.id) ?? ""
+                return InstalledAppInfo(id: app.id, name: found)
             }
         }
         return apps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }

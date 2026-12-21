@@ -12,8 +12,8 @@ struct SettingsView: View {
     @State private var recoverySet = PINStore.shared.hasRecovery
     @State private var recoverySecret: String?
     @AppStorage("appMode") private var appMode = AppMode.child
+    @AppStorage("didCompleteParentOnboarding") private var didCompleteParentOnboarding = false
     @AppStorage("protectThisPhone") private var protectThisPhone = false
-    @State private var showSwitchMode = false
 
     var body: some View {
         ScreenScaffold(
@@ -231,9 +231,13 @@ struct SettingsView: View {
                 SettingsPathRow(target: .screenTime)
             }
 
-            CardGroup(title: "App mode") {
+            CardGroup(
+                title: "App mode",
+                footer: "Switching keeps your protection, family link, PIN and settings. You can switch back from the parent Settings screen."
+            ) {
                 Button {
-                    showSwitchMode = true
+                    didCompleteParentOnboarding = true
+                    appMode = AppMode.parent
                 } label: {
                     CardRow(
                         symbol: "arrow.left.arrow.right",
@@ -273,18 +277,6 @@ struct SettingsView: View {
         .pinGate($pinRequest)
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView(forOwnDevice: protectThisPhone)
-        }
-        .confirmationDialog(
-            "Switch to Parent mode?",
-            isPresented: $showSwitchMode,
-            titleVisibility: .visible
-        ) {
-            Button("Switch to Parent Mode") {
-                appMode = AppMode.parent
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Child protection keeps running on this phone. Parent tools open; you can switch back from the parent Settings screen.")
         }
         .sheet(isPresented: $showFamilyLink) {
             FamilyLinkSheet()

@@ -592,6 +592,12 @@ struct ParentAPI {
         return try JSONDecoder().decode(NameResponse.self, from: data).name
     }
 
+    /// Sets a new parent PIN on the child phone. The child phone applies it on
+    /// its next sync and then tells the server to forget the pending PIN.
+    func setChildPin(token: String, childId: String, pin: String) async throws {
+        _ = try await send("POST", "/child/\(childId)/pin", token: token, body: ["pin": pin])
+    }
+
     func unlink(token: String, childId: String) async throws {
         _ = try await send("POST", "/child/\(childId)/unlink", token: token)
     }

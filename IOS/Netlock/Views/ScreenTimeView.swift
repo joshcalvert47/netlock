@@ -123,7 +123,7 @@ struct ScreenTimeView: View {
 
                 CardGroup(
                     title: "Daily app limits",
-                    footer: "Apps stop after their daily time and reset at midnight."
+                    footer: "Apps stop after their daily time and reset at midnight. A limit set by a parent shows here too. iOS does not share exact usage time with Netlock, so a limit shows as reached instead of counting down."
                 ) {
                     Button {
                         guard model.isAuthorized else { return }
@@ -522,12 +522,16 @@ struct ScreenTimeView: View {
     /// One daily time limit, with the blocked apps listed under its headline.
     @ViewBuilder
     private func limitRuleRow(_ rule: ProtectionModel.LimitRule) -> some View {
+        let reached = NetlockShared.limitReachedIDs.contains(rule.id.uuidString)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                SymbolTile(symbol: "hourglass", tint: .secondary)
+                SymbolTile(symbol: "hourglass", tint: reached ? Theme.red : .secondary)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Blocked after \(durationLabel(rule.minutes)) a day")
+                    Text(reached
+                         ? "Limit reached for today"
+                         : "Blocked after \(durationLabel(rule.minutes)) a day")
                         .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(reached ? Theme.red : .primary)
                     Text(rule.appCount == 1 ? "1 app" : "\(rule.appCount) apps")
                         .font(.footnote)
                         .foregroundStyle(.secondary)

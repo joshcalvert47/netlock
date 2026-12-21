@@ -78,7 +78,9 @@ fun NetlockApp(
     embedded: Boolean = false
 ) {
     val state by model.state.collectAsStateWithLifecycle()
-    val settingsLocked = state.parentOnly && !state.parentOnlyUnlocked && state.onboardingDone
+    // "Only parent changes settings": a linked child phone shows only the
+    // read-only protection summary. No tabs, no controls.
+    val settingsLocked = state.parentOnly
 
     NetlockTheme {
         Box(Modifier.fillMaxSize()) {
@@ -87,8 +89,11 @@ fun NetlockApp(
         var onboardingIncomplete by remember { mutableStateOf(false) }
 
         // System swipe back from another tab returns to the protection page.
-        BackHandler(enabled = tab != AppTab.PROTECTION && !showOnboarding) {
+        BackHandler(enabled = tab != AppTab.PROTECTION && !showOnboarding && !settingsLocked) {
             tab = AppTab.PROTECTION
+        }
+        LaunchedEffect(settingsLocked) {
+            if (settingsLocked) tab = AppTab.PROTECTION
         }
 
         // First launch opens the setup wizard once, until it is finished.
@@ -104,18 +109,15 @@ fun NetlockApp(
                     .then(if (embedded) Modifier else Modifier.statusBarsPadding())
                     .imePadding()
             ) {
-                if (embedded) {
+                if (embedded && !settingsLocked) {
                     EmbeddedTabRow(current = tab, onSelect = { tab = it })
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .alpha(if (settingsLocked && tab != AppTab.PROTECTION) 0.4f else 1f)
-                    ) {
-                    when (tab) {
+                    Box(Modifier.fillMaxSize()) {
+                    when (if (settingsLocked) AppTab.PROTECTION else tab) {
                         AppTab.PROTECTION -> ProtectionScreen(
                             state = state,
+                            locked = settingsLocked,
                             onRefresh = model::refresh,
                             onOpenTab = { tab = it },
                             onOpenSettings = { tab = AppTab.SETTINGS },
@@ -188,35 +190,8 @@ fun NetlockApp(
                         )
                     }
                     }
-                    if (settingsLocked && tab != AppTab.PROTECTION) {
-                        // A parent phone locked this phone: controls stay
-                        // visible but greyed out. A tap asks the parent or
-                        // lets someone use the PIN. The protection page stays
-                        // free to view.
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) { model.openSettingsLock() },
-                            contentAlignment = Alignment.TopCenter
-                        ) {
-                            Text(
-                                stringResource(R.string.parent_only_notice),
-                                color = palette.ink,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .padding(top = 16.dp, start = 24.dp, end = 24.dp)
-                                    .background(palette.card, RoundedCornerShape(14.dp))
-                                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                            )
-                        }
-                    }
                 }
-                if (!embedded) {
+                if (!embedded && !settingsLocked) {
                     TabBar(current = tab, onSelect = { tab = it })
                 }
             }
@@ -272,37 +247,6 @@ fun NetlockApp(
                 },
                 title = { Text(stringResource(R.string.app_name)) },
                 text = { Text(message) }
-            )
-        }
-
-        if (state.lockChoice) {
-            AlertDialog(
-                onDismissRequest = model::dismissLockChoice,
-                title = { Text(stringResource(R.string.parent_only_title)) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            stringResource(R.string.parent_only_notice),
-                            color = palette.body,
-                            fontSize = 14.sp
-                        )
-                        if (state.pinSet) {
-                            TextButton(onClick = model::usePinForSettingsLock) {
-                                Text(stringResource(R.string.use_pin))
-                            }
-                        }
-                        if (state.family.linked) {
-                            TextButton(onClick = model::askParentForSettingsLock) {
-                                Text(stringResource(R.string.ask_parent))
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = model::dismissLockChoice) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                }
             )
         }
 

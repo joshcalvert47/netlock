@@ -175,7 +175,14 @@ enum AppMetadata {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return true }
         if trimmed.caseInsensitiveCompare(id) == .orderedSame { return true }
-        if trimmed.contains(".") && !trimmed.contains(" ") { return true }
+        // Only a compact lower-case reverse-DNS string is an identifier. Real
+        // app names can hold dots too, like "1.1.1.1" or "P.I.G.", and must
+        // not be replaced by a guessed name.
+        if trimmed.contains("."), !trimmed.contains(" "),
+           trimmed == trimmed.lowercased(),
+           trimmed.range(of: "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$", options: .regularExpression) != nil {
+            return true
+        }
         return false
     }
 
@@ -236,16 +243,25 @@ final class AppMetadataStore: ObservableObject {
 
     func displayName(id: String, reported: String) -> String {
         let trimmed = reported.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !AppMetadata.looksLikeBundleID(trimmed, id: id) {
-            return trimmed
-        }
         if let known = AppMetadata.knownName(for: id) {
             return known
         }
+        // A name read from the App Store is more accurate than a guessed name
+        // the child phone may have sent for an unresolved app.
         if let fetched = entries[id]?.name, !fetched.isEmpty {
             return fetched
         }
+        if !AppMetadata.looksLikeBundleID(trimmed, id: id) {
+            return trimmed
+        }
         return AppMetadata.cleanedName(for: id)
+    }
+
+    /// A real name for this app when one is known on this phone, else nil.
+    func knownDisplayName(for id: String) -> String? {
+        if let known = AppMetadata.knownName(for: id) { return known }
+        if let fetched = entries[id]?.name, !fetched.isEmpty { return fetched }
+        return nil
     }
 
     func symbol(for id: String) -> String {

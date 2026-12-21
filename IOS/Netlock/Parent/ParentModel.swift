@@ -490,6 +490,25 @@ final class ParentModel {
         }
     }
 
+    /// Sets a new 6-digit parent PIN on the child phone. The child phone picks
+    /// it up on its next sync.
+    @discardableResult
+    func setChildPin(childId: String, pin: String) async -> Bool {
+        guard let api, let token else { return false }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await api.setChildPin(token: token, childId: childId, pin: pin)
+            message = "PIN change sent. It applies when the child phone next syncs."
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
     /// Allows or denies a site request from a child phone. Allowing also adds
     /// the site to the child's allow list on the server.
     @discardableResult

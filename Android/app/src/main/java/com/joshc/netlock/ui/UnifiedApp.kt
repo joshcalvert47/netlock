@@ -133,7 +133,6 @@ fun UnifiedApp(
     var mode by remember { mutableStateOf(UnifiedPrefs.mode(context)) }
     var parentOnboarded by remember { mutableStateOf(UnifiedPrefs.parentOnboarded(context)) }
     var protectPhone by remember { mutableStateOf(UnifiedPrefs.protectThisPhone(context)) }
-    var switchTarget by remember { mutableStateOf<String?>(null) }
 
     NetlockTheme {
         when (mode) {
@@ -152,7 +151,12 @@ fun UnifiedApp(
                 model = childModel,
                 onTurnOn = onTurnOn,
                 onResume = onResume,
-                onSwitchMode = { switchTarget = "parent" }
+                onSwitchMode = {
+                    UnifiedPrefs.setMode(context, "parent")
+                    UnifiedPrefs.setParentOnboarded(context, true)
+                    parentOnboarded = true
+                    mode = "parent"
+                }
             )
 
             else -> {
@@ -184,6 +188,10 @@ fun UnifiedApp(
                             parentOnboarded = false
                             protectPhone = false
                         },
+                        onSwitchToChild = {
+                            UnifiedPrefs.setMode(context, "child")
+                            mode = "child"
+                        },
                         phoneProtectionContent = {
                             NetlockApp(
                                 model = childModel,
@@ -198,18 +206,6 @@ fun UnifiedApp(
             }
         }
 
-        switchTarget?.let { target ->
-            ModeSwitchDialog(
-                current = mode ?: "child",
-                target = target,
-                onDismiss = { switchTarget = null },
-                onSwitched = {
-                    UnifiedPrefs.setMode(context, target)
-                    mode = target
-                    switchTarget = null
-                }
-            )
-        }
     }
 }
 
@@ -376,55 +372,3 @@ private fun ParentOnboardingScreen(
     }
 }
 
-@Composable
-private fun ModeSwitchDialog(
-    current: String,
-    target: String,
-    onDismiss: () -> Unit,
-    onSwitched: () -> Unit
-) {
-    val needsPin = current == "child" && PinStore.isSet
-    var pin by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.mode_confirm_switch)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    stringResource(
-                        if (target == "child") R.string.mode_confirm_child else R.string.mode_confirm_parent
-                    )
-                )
-                if (needsPin) {
-                    OutlinedTextField(
-                        value = pin,
-                        onValueChange = {
-                            pin = it.filter { c -> c.isDigit() }.take(PinStore.MAX_LENGTH)
-                            error = null
-                        },
-                        label = { Text(stringResource(R.string.mode_pin_hint)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        isError = error != null
-                    )
-                    error?.let { Text(it, color = palette.red, fontSize = 13.sp) }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                if (needsPin && !PinStore.verify(pin)) {
-                    error = "Wrong PIN"
-                } else {
-                    onSwitched()
-                }
-            }) {
-                Text(stringResource(R.string.mode_switch_action))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
-    )
-}

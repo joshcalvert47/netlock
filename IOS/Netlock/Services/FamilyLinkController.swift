@@ -210,6 +210,7 @@ private struct FamilySyncResponse: Codable {
     let settings: FamilySettings
     let settingsVersion: Int
     let requests: [ChildSiteRequest]?
+    let pendingPin: String?
     let serverTime: Double?
 }
 
@@ -712,6 +713,19 @@ final class FamilyLinkController {
                     if !suppressLocalSyncNote {
                         Notifier.post(title: "Synced with parent", body: body)
                     }
+                }
+            }
+            // A parent set a new PIN for this phone. Apply it, then tell the
+            // server to drop the pending PIN so it is not kept there.
+            if let pin = response.pendingPin, pin.count == 6, pin.allSatisfy(\.isNumber),
+               PINStore.shared.save(pin) {
+                _ = try? await send("POST", "/pin/ack", body: [:])
+                lastSyncMessage = "PIN changed by a parent."
+                if !suppressLocalSyncNote {
+                    Notifier.post(
+                        title: "PIN changed",
+                        body: "Your parent changed the PIN on this phone."
+                    )
                 }
             }
             registerForPushIfPossible()

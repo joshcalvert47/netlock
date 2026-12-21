@@ -33,7 +33,7 @@ object AppRules {
     const val STEP = 15
     const val DEFAULT_MINUTES = 60
     const val MIN_MINUTES = 15
-    const val MAX_MINUTES = 600
+    const val MAX_MINUTES = 720
 
     private var context: Context? = null
     private lateinit var prefs: SharedPreferences

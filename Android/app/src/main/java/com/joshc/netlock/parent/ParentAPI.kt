@@ -304,6 +304,12 @@ object ParentAPI {
         return data.optString("name").ifEmpty { name }
     }
 
+    /** Sets a new parent PIN on the child phone. The child phone applies it on
+     * its next sync and then tells the server to forget the pending PIN. */
+    suspend fun setChildPin(token: String, childId: String, pin: String) {
+        send("POST", "/child/$childId/pin", token, JSONObject().put("pin", pin))
+    }
+
     suspend fun unlink(token: String, childId: String) {
         send("POST", "/child/$childId/unlink", token, null)
     }

@@ -108,6 +108,7 @@ fun ParentApp(
     startOnProtection: Boolean = false,
     onProtectPhoneChange: ((Boolean) -> Unit)? = null,
     onResetPhone: (() -> Unit)? = null,
+    onSwitchToChild: (() -> Unit)? = null,
     phoneProtectionContent: (@Composable () -> Unit)? = null
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -228,7 +229,8 @@ fun ParentApp(
                                         { tab = ParentTab.PROTECTION }
                                     } else null,
                                     onConnectFamily = if (state.token == null) ({ showConnect = true }) else null,
-                                    onResetPhone = onResetPhone
+                                    onResetPhone = onResetPhone,
+                                    onSwitchToChild = onSwitchToChild
                                 )
                             }
                         }
@@ -784,7 +786,8 @@ private fun SettingsPage(
     onProtectPhoneChange: ((Boolean) -> Unit)? = null,
     onOpenPhoneProtection: (() -> Unit)? = null,
     onConnectFamily: (() -> Unit)? = null,
-    onResetPhone: (() -> Unit)? = null
+    onResetPhone: (() -> Unit)? = null,
+    onSwitchToChild: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     var name by remember(state.parentName) { mutableStateOf(state.parentName) }
@@ -1002,6 +1005,20 @@ private fun SettingsPage(
                         onClick = onOpenPhoneProtection
                     )
                 }
+            }
+        }
+
+        if (onSwitchToChild != null) {
+            CardGroup(
+                title = "App mode",
+                footer = "Switch to Child mode to use the filter and child screens. Protection, links, PIN and saved settings stay as they are."
+            ) {
+                CardRow(
+                    symbol = Icons.Rounded.PhoneAndroid,
+                    title = "Switch to Child Mode",
+                    showsChevron = false,
+                    onClick = onSwitchToChild
+                )
             }
         }
 
@@ -1251,6 +1268,9 @@ private fun ChildDetailScreen(
     var showUnlink by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     var newKeyword by remember(child.childId) { mutableStateOf("") }
+    var showPinChange by remember { mutableStateOf(false) }
+    var newPin by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(child.childId) { model.markViewed(child.childId) }
     LaunchedEffect(child.events) { model.markViewed(child.childId) }
@@ -1324,6 +1344,13 @@ private fun ChildDetailScreen(
                     onError = { localError = it }
                 )
                 phoneLocksSection(draft, ::set)
+                childPinSection(
+                    onOpen = {
+                        newPin = ""
+                        pinError = null
+                        showPinChange = true
+                    }
+                )
                 activitySection(child, onUnlink = { showUnlink = true })
                 thisChildSection(
                     child = child,
@@ -1391,6 +1418,48 @@ private fun ChildDetailScreen(
         )
     }
 
+    if (showPinChange) {
+        AlertDialog(
+            onDismissRequest = { showPinChange = false },
+            title = { Text("Change Child PIN") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Enter a new 6-digit PIN for ${child.name}. The child phone applies it on its next sync. Use this if the child forgot the PIN.",
+                        fontSize = 14.sp,
+                        color = palette.body
+                    )
+                    OutlinedTextField(
+                        value = newPin,
+                        onValueChange = { raw ->
+                            newPin = raw.filter { it.isDigit() }.take(6)
+                            pinError = null
+                        },
+                        label = { Text("New PIN") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        isError = pinError != null,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    pinError?.let { Text(it, color = palette.red, fontSize = 13.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (newPin.length != 6) {
+                        pinError = "Enter a 6-digit PIN."
+                    } else {
+                        showPinChange = false
+                        model.setChildPin(child.childId, newPin)
+                    }
+                }) { Text("Save PIN") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinChange = false }) { Text("Cancel") }
+            }
+        )
+    }
+
     if (showUnlink) {
         AlertDialog(
             onDismissRequest = { showUnlink = false },
@@ -1406,6 +1475,21 @@ private fun ChildDetailScreen(
             dismissButton = {
                 TextButton(onClick = { showUnlink = false }) { Text("Cancel") }
             }
+        )
+    }
+}
+
+@Composable
+private fun childPinSection(onOpen: () -> Unit) {
+    CardGroup(
+        title = "Parent PIN on the child phone",
+        footer = "The child phone asks for this PIN when someone tries to change protected settings. The new PIN applies when the child phone next syncs."
+    ) {
+        CardRow(
+            symbol = Icons.Rounded.Key,
+            title = "Change Child PIN",
+            showsChevron = false,
+            onClick = onOpen
         )
     }
 }
@@ -1834,7 +1918,7 @@ private fun phoneLocksSection(draft: ChildSettings, set: ((ChildSettings) -> Chi
         CardToggle(
             symbol = Icons.Rounded.Lock,
             title = "Only parent changes settings",
-            subtitle = "Greys out settings on the child phone and turns off its PIN",
+            subtitle = "Child phone shows only a read-only protection summary",
             isOn = draft.parentOnly,
             onChange = { value -> set { it.copy(parentOnly = value) } }
         )

@@ -15,6 +15,8 @@ struct ParentSettingsView: View {
     @State private var authStatus: UNAuthorizationStatus = .notDetermined
     @AppStorage("protectThisPhone") private var protectThisPhone = false
     @AppStorage("didCompleteOnboarding") private var didCompleteOwnSetup = false
+    @AppStorage("appMode") private var appMode = AppMode.parent
+    @AppStorage("didCompleteParentOnboarding") private var didCompleteParentOnboarding = false
     @State private var showOwnProtection = false
     @State private var showDisableProtection = false
     @State private var showResetConfirm = false
@@ -186,6 +188,24 @@ struct ParentSettingsView: View {
                         .tint(ParentTheme.red)
                     }
 
+                }
+
+                ParentCardGroup(
+                    title: "App mode",
+                    footer: "Switch to Child mode to use the filter and child screens. Protection, links, PIN and saved settings stay as they are. You can switch back from the child Settings screen."
+                ) {
+                    Button {
+                        didCompleteParentOnboarding = true
+                        appMode = AppMode.child
+                    } label: {
+                        ParentCardRow(
+                            symbol: "arrow.left.arrow.right",
+                            title: "Switch to Child Mode",
+                            showsChevron: false
+                        )
+                    }
+                    .buttonStyle(ParentPressableStyle())
+                    .tint(.primary)
                 }
 
                 ParentCardGroup(

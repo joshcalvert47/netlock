@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +68,7 @@ import com.joshc.netlock.data.Prefs
 import com.joshc.netlock.data.Schedule
 import com.joshc.netlock.data.Stats
 import com.joshc.netlock.vm.MainViewModel
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -79,6 +81,7 @@ enum class AppTab { PROTECTION, VPN, BLOCKERS, SETTINGS }
 @Composable
 fun ProtectionScreen(
     state: MainViewModel.UiState,
+    locked: Boolean = false,
     onRefresh: () -> Unit,
     onOpenTab: (AppTab) -> Unit,
     onOpenSettings: () -> Unit,
@@ -181,7 +184,7 @@ fun ProtectionScreen(
                 }
             }
 
-            if (!state.onboardingDone) {
+            if (!state.onboardingDone && !locked) {
                 GlassButton(
                     text = stringResource(R.string.finish_setup),
                     onClick = onOpenSetup,
@@ -199,12 +202,14 @@ fun ProtectionScreen(
                         if (state.allowOtherVPN) R.string.warn_vpn_body else R.string.warn_vpn_body_off
                     )
                 )
-                Hairline()
-                GlassButton(
-                    text = stringResource(R.string.action_take_back),
-                    onClick = onTurnOn,
-                    prominent = false
-                )
+                if (!locked) {
+                    Hairline()
+                    GlassButton(
+                        text = stringResource(R.string.action_take_back),
+                        onClick = onTurnOn,
+                        prominent = false
+                    )
+                }
             }
         } else if (state.paused) {
             SectionCard {
@@ -214,12 +219,14 @@ fun ProtectionScreen(
                     message = stringResource(R.string.warn_paused_body),
                     tint = p.orange
                 )
-                Hairline()
-                GlassButton(
-                    text = stringResource(R.string.action_resume),
-                    onClick = onResume,
-                    prominent = false
-                )
+                if (!locked) {
+                    Hairline()
+                    GlassButton(
+                        text = stringResource(R.string.action_resume),
+                        onClick = onResume,
+                        prominent = false
+                    )
+                }
             }
         }
 
@@ -260,7 +267,7 @@ fun ProtectionScreen(
                                 isOn = ons[index],
                                 modifier = Modifier
                                     .weight(1f)
-                                    .pressable { onOpenTab(tab) }
+                                    .then(if (locked) Modifier else Modifier.pressable { onOpenTab(tab) })
                             )
                         } else {
                             Spacer(Modifier.weight(1f))
@@ -270,17 +277,21 @@ fun ProtectionScreen(
             }
         }
 
-        CardGroup(
-            title = stringResource(R.string.section_parent),
-            footer = stringResource(R.string.section_parent_footer)
-        ) {
-            CardRow(
-                symbol = Icons.Rounded.Key,
-                title = stringResource(R.string.row_parent_pin),
-                value = if (state.pinSet) stringResource(R.string.value_set) else stringResource(R.string.value_not_set),
-                valueTint = if (state.pinSet) p.accent else p.red,
-                onClick = onOpenSettings
-            )
+        if (locked) {
+            ParentLockedSummary(state)
+        } else {
+            CardGroup(
+                title = stringResource(R.string.section_parent),
+                footer = stringResource(R.string.section_parent_footer)
+            ) {
+                CardRow(
+                    symbol = Icons.Rounded.Key,
+                    title = stringResource(R.string.row_parent_pin),
+                    value = if (state.pinSet) stringResource(R.string.value_set) else stringResource(R.string.value_not_set),
+                    valueTint = if (state.pinSet) p.accent else p.red,
+                    onClick = onOpenSettings
+                )
+            }
         }
 
         CardGroup(title = stringResource(R.string.section_activity)) {
@@ -303,6 +314,129 @@ fun ProtectionScreen(
             topHosts = state.topHosts,
             topApps = state.topApps,
             usageAccess = state.usageAccess
+        )
+    }
+}
+
+/** Read-only summary for a child phone when the parent set "Only parent
+ *  changes settings". It shows what is blocked, time limits and permissions. */
+@Composable
+private fun ParentLockedSummary(state: MainViewModel.UiState) {
+    val labels = remember(state.managedApps) {
+        state.managedApps.associate { it.packageName to it.label }
+    }
+    val limited = remember(state.appLimits) {
+        state.appLimits.entries.sortedByDescending { it.value }
+    }
+    val on = stringResource(R.string.status_on)
+    val off = stringResource(R.string.status_off)
+
+    CardGroup(
+        title = stringResource(R.string.parent_locked_blocked),
+        footer = stringResource(R.string.parent_locked_footer)
+    ) {
+        StatusRow(
+            Icons.Rounded.Shield,
+            stringResource(R.string.layer_adult),
+            if (state.adultFilter && state.running) on else off,
+            state.adultFilter && state.running
+        )
+        Hairline()
+        StatusRow(
+            Icons.Rounded.Language,
+            stringResource(R.string.parent_locked_safe_search),
+            if (state.safeSearch) on else off,
+            state.safeSearch
+        )
+        Hairline()
+        StatusRow(
+            Icons.Rounded.Language,
+            stringResource(R.string.parent_locked_sites),
+            state.sites.size.toString()
+        )
+        Hairline()
+        StatusRow(
+            Icons.Rounded.Key,
+            stringResource(R.string.parent_locked_words),
+            state.keywords.size.toString()
+        )
+        Hairline()
+        val lockedApps = (state.selectedApps + state.parentBlockedApps).distinct()
+        StatusRow(
+            Icons.Rounded.Lock,
+            stringResource(R.string.layer_locked),
+            if (lockedApps.isEmpty()) stringResource(R.string.status_none) else lockedApps.size.toString(),
+            lockedApps.isNotEmpty()
+        )
+    }
+
+    CardGroup(
+        title = stringResource(R.string.parent_locked_limits),
+        footer = stringResource(R.string.parent_locked_footer)
+    ) {
+        if (limited.isEmpty()) {
+            StatusRow(
+                Icons.Rounded.Timer,
+                stringResource(R.string.parent_locked_app_limits),
+                stringResource(R.string.status_none)
+            )
+        } else {
+            limited.forEachIndexed { index, entry ->
+                if (index > 0) Hairline()
+                StatusRow(
+                    Icons.Rounded.Timer,
+                    labels[entry.key] ?: entry.key,
+                    stringResource(R.string.limits_rule_after, durationLabel(entry.value)),
+                    true
+                )
+            }
+        }
+        Hairline()
+        StatusRow(
+            Icons.Rounded.CalendarMonth,
+            stringResource(R.string.schedule_section_title),
+            if (state.appScheduleOn) "${Schedule.label(state.appScheduleStart)}–${Schedule.label(state.appScheduleEnd)}" else off,
+            state.appScheduleOn
+        )
+        Hairline()
+        StatusRow(
+            Icons.Rounded.Timer,
+            stringResource(R.string.parent_locked_quiet_hours),
+            if (state.scheduleOn) "${Schedule.label(state.scheduleStart)}–${Schedule.label(state.scheduleEnd)}" else off,
+            state.scheduleOn
+        )
+    }
+
+    CardGroup(
+        title = stringResource(R.string.parent_locked_permissions),
+        footer = stringResource(R.string.parent_locked_footer)
+    ) {
+        StatusRow(
+            Icons.Rounded.Shield,
+            stringResource(R.string.limits_usage_access),
+            if (state.usageAccess) on else off,
+            state.usageAccess
+        )
+        Hairline()
+        StatusRow(
+            Icons.Rounded.Lock,
+            stringResource(R.string.parent_locked_app_lock),
+            if (state.appLockService) on else off,
+            state.appLockService
+        )
+        Hairline()
+        StatusRow(
+            Icons.Rounded.People,
+            stringResource(R.string.parent_locked_parent_link),
+            state.family.parentName ?: stringResource(R.string.parent_locked_linked),
+            state.family.linked
+        )
+        Hairline()
+        StatusRow(
+            Icons.Rounded.Key,
+            stringResource(R.string.row_parent_pin),
+            if (state.pinSet) stringResource(R.string.value_set) else stringResource(R.string.value_not_set),
+            state.pinSet
         )
     }
 }
@@ -491,9 +625,18 @@ fun BlockersScreen(
     onSetScheduleApps: (Set<String>) -> Unit
 ) {
     val p = palette
+    val context = LocalContext.current
     var showPicker by remember { mutableStateOf(false) }
     var showLimits by remember { mutableStateOf(false) }
     var showScheduleApps by remember { mutableStateOf(false) }
+    // Keeps the "time left today" numbers fresh while the screen is open.
+    var usageTick by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(20_000)
+            usageTick = System.currentTimeMillis()
+        }
+    }
     val canLock = state.owner || state.appLockService
     val appLabels = remember(state.managedApps) {
         state.managedApps.associate { it.packageName to it.label }
@@ -733,16 +876,26 @@ fun BlockersScreen(
             )
             if (limitedApps.isNotEmpty()) {
                 Hairline()
+                val remainingByApp = remember(state.appLimits, state.usageAccess, usageTick) {
+                    limitedApps.associate { entry ->
+                        entry.key to remainingLimitMinutes(context, entry.key, entry.value)
+                    }
+                }
                 limitedApps.take(3).forEachIndexed { index, entry ->
                     if (index > 0) Hairline()
+                    val remaining = remainingByApp[entry.key]
                     StatusRow(
                         symbol = Icons.Rounded.Timer,
                         title = appLabels[entry.key] ?: entry.key,
-                        value = stringResource(
-                            R.string.limits_rule_after,
-                            durationLabel(entry.value)
-                        ),
-                        isOn = true
+                        value = when {
+                            !state.usageAccess || remaining == null -> stringResource(
+                                R.string.limits_rule_after,
+                                durationLabel(entry.value)
+                            )
+                            remaining <= 0 -> stringResource(R.string.limits_reached_today)
+                            else -> stringResource(R.string.limits_time_left, durationLabel(remaining))
+                        },
+                        isOn = remaining == null || remaining > 0
                     )
                 }
                 if (limitedApps.size > 3) {
@@ -848,6 +1001,17 @@ fun BlockersScreen(
     }
 }
 
+/** Minutes left today for one limited app. 0 means the limit is reached. */
+private fun remainingLimitMinutes(
+    context: android.content.Context,
+    packageName: String,
+    limitMinutes: Int
+): Int {
+    val used = AppRules.usedTodayMillis(context, packageName)
+    val leftMs = limitMinutes * 60_000L - used
+    return if (leftMs <= 0) 0 else ((leftMs + 59_999L) / 60_000L).toInt()
+}
+
 @Composable
 private fun durationLabel(minutes: Int): String {
     val hours = minutes / 60
@@ -901,6 +1065,14 @@ private fun AppLimitsDialog(
     onDismiss: () -> Unit
 ) {
     val p = palette
+    val context = LocalContext.current
+    var usageTick by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(20_000)
+            usageTick = System.currentTimeMillis()
+        }
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -985,6 +1157,24 @@ private fun AppLimitsDialog(
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold
                                                 )
+                                                if (state.usageAccess) {
+                                                    val remaining = remember(minutes, usageTick) {
+                                                        remainingLimitMinutes(context, app.packageName, minutes)
+                                                    }
+                                                    Text(
+                                                        if (remaining <= 0) {
+                                                            stringResource(R.string.limits_reached_today)
+                                                        } else {
+                                                            stringResource(
+                                                                R.string.limits_time_left,
+                                                                durationLabel(remaining)
+                                                            )
+                                                        },
+                                                        color = if (remaining <= 0) p.red else p.accent,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -1687,15 +1877,8 @@ fun SettingsScreen(
             )
         }
 
-        CardGroup(title = stringResource(R.string.onb_welcome_title)) {
-            CardRow(
-                symbol = Icons.Rounded.Shield,
-                title = stringResource(R.string.action_run_setup_again),
-                showsChevron = false,
-                onClick = onRunSetup
-            )
-            if (onSwitchMode != null) {
-                Hairline()
+        if (onSwitchMode != null) {
+            CardGroup(title = stringResource(R.string.app_mode_title)) {
                 CardRow(
                     symbol = Icons.Rounded.Person,
                     title = stringResource(R.string.switch_to_parent_mode),
@@ -1703,6 +1886,15 @@ fun SettingsScreen(
                     onClick = onSwitchMode
                 )
             }
+        }
+
+        CardGroup(title = stringResource(R.string.onb_welcome_title)) {
+            CardRow(
+                symbol = Icons.Rounded.Shield,
+                title = stringResource(R.string.action_run_setup_again),
+                showsChevron = false,
+                onClick = onRunSetup
+            )
         }
     }
 }

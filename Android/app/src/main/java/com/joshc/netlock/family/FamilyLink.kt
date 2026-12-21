@@ -488,6 +488,24 @@ object FamilyLink {
                         }
                     }
                 }
+                // A parent set a new PIN for this phone. Apply it, then tell the
+                // server to drop the pending PIN so it is not kept there.
+                val pendingPin = data.optString("pendingPin")
+                if (pendingPin.length == 6 && pendingPin.all { it.isDigit() } &&
+                    com.joshc.netlock.data.PinStore.save(pendingPin)
+                ) {
+                    try {
+                        request(ctx, "POST", "/pin/ack", headers = childHeaders(childId, secret), body = JSONObject())
+                    } catch (_: Exception) {
+                        // The PIN is saved. The next sync clears it on the server.
+                    }
+                    update {
+                        it.copy(
+                            lastSyncMessage = "PIN changed by a parent.",
+                            revision = it.revision + 1
+                        )
+                    }
+                }
                 requestPushRegistration(ctx)
                 postStatus(ctx, force = force)
                 postApps(ctx)

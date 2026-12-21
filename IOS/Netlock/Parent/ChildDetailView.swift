@@ -70,6 +70,8 @@ struct ChildDetailView: View {
     @State private var promptRequest: ChildRequest?
     @State private var reviewRequest: ChildRequest?
     @State private var newKeyword = ""
+    @State private var showPinChange = false
+    @State private var newPin = ""
     @StateObject private var appMeta = AppMetadataStore.shared
 
     private var child: ChildRecord? { model.child(childId) }
@@ -126,6 +128,10 @@ struct ChildDetailView: View {
                 nameDraft = newValue
             }
         }
+        .onChange(of: newPin) { _, value in
+            let digits = String(value.filter(\.isNumber).prefix(6))
+            if digits != value { newPin = digits }
+        }
     }
 
     // MARK: - Content
@@ -152,6 +158,7 @@ struct ChildDetailView: View {
             scheduleSection(child)
             blockedAppsSection
             deviceProtectionSection
+            childPinSection
             activitySection(child)
             thisChildSection(child)
 
@@ -205,6 +212,45 @@ struct ChildDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The child phone stops syncing with this parent phone. Its filter keeps working with the settings already applied.")
+        }
+        .alert("Change Child PIN", isPresented: $showPinChange) {
+            TextField("6-digit PIN", text: $newPin)
+                .keyboardType(.numberPad)
+            Button("Save") {
+                let pin = newPin
+                Task {
+                    if await model.setChildPin(childId: childId, pin: pin) {
+                        newPin = ""
+                    }
+                }
+            }
+            .disabled(newPin.count != 6)
+            Button("Cancel", role: .cancel) {
+                newPin = ""
+            }
+        } message: {
+            Text("Enter a new 6-digit PIN for \(child.name). The child phone applies it on its next sync. Use this if the child forgot the PIN.")
+        }
+    }
+
+    /// Sets a new parent PIN on the child phone from this parent app.
+    private var childPinSection: some View {
+        ParentCardGroup(
+            title: "Parent PIN on the child phone",
+            footer: "The child phone asks for this PIN when someone tries to change protected settings. The new PIN applies when the child phone next syncs."
+        ) {
+            Button {
+                newPin = ""
+                showPinChange = true
+            } label: {
+                ParentCardRow(
+                    symbol: "key.fill",
+                    title: "Change Child PIN",
+                    showsChevron: false
+                )
+            }
+            .buttonStyle(ParentPressableStyle())
+            .tint(.primary)
         }
     }
 
@@ -876,8 +922,8 @@ struct ChildDetailView: View {
 
             ParentCardToggle(
                 symbol: "lock.slash.fill",
-                title: "Only parent changes settings",
-                subtitle: "Greys out settings on the child phone and turns off its PIN",
+                                    title: "Only parent changes settings",
+                    subtitle: "Child phone shows only a read-only protection summary",
                 isOn: Binding(
                     get: { draft.parentOnly },
                     set: { value in set { $0.parentOnly = value } }

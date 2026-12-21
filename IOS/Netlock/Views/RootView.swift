@@ -19,13 +19,21 @@ struct RootView: View {
     /// A screen is built the first time it is opened and then kept, so launch
     /// does one read instead of three and scroll positions survive a tab change.
     @State private var opened: Set<AppTab> = [.protection]
-    /// A parent PIN entered on a locked phone unlocks settings until relaunch.
-    @State private var settingsUnlockedByPin = false
-    @State private var showLockChoice = false
-    @State private var lockPinRequest: PINRequest?
+
+    /// True when the parent phone set "Only parent changes settings" on this
+    /// linked child phone. Then this phone shows only the read-only summary.
+    private var parentLocked: Bool {
+        model.parentOnlySettings && model.family.linked
+    }
 
     var body: some View {
-        tabs
+        Group {
+            if parentLocked {
+                parentSummary
+            } else {
+                tabs
+            }
+        }
         .tint(Theme.accent)
         .overlay {
             // Either the access every lock depends on is gone, or protection was
@@ -61,29 +69,6 @@ struct RootView: View {
         }
         .onChange(of: model.parentOnlySettings) { _, locked in
             if locked { showOnboarding = false }
-            settingsUnlockedByPin = false
-        }
-        .pinGate($lockPinRequest)
-        .confirmationDialog(
-            "Settings are locked",
-            isPresented: $showLockChoice,
-            titleVisibility: .visible
-        ) {
-            if PINStore.shared.isSet {
-                Button("Use PIN") {
-                    lockPinRequest = PINRequest(title: "Enter your parent PIN to change settings.") {
-                        settingsUnlockedByPin = true
-                    }
-                }
-            }
-            if model.family.linked {
-                Button("Ask parent") { askParent() }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(model.family.linked
-                 ? "Only your parent phone can change settings."
-                 : "Enter the parent PIN to change settings.")
         }
         .alert(
             "Netlock",
@@ -127,17 +112,36 @@ struct RootView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay {
-                if model.parentOnlySettings && model.family.linked && tab != .protection && !settingsUnlockedByPin {
-                    ParentOnlyOverlay { showLockChoice = true }
-                }
-            }
 
             tabBar
         }
         .onChange(of: tab) { _, value in
             opened.insert(value)
         }
+    }
+
+    /// Shown on a linked child phone when the parent turned on "Only parent
+    /// changes settings": no tabs and no controls, only the protection summary.
+    private var parentSummary: some View {
+        HomeView(openTab: { _ in }, parentLocked: true)
+            .safeAreaInset(edge: .bottom) {
+                Text("Only your parent phone can change these settings.")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.body)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .background {
+                        Theme.card
+                            .overlay(alignment: .top) {
+                                Rectangle()
+                                    .fill(Theme.cardLine)
+                                    .frame(height: 1)
+                            }
+                            .ignoresSafeArea(edges: .bottom)
+                    }
+            }
     }
 
     private func page<Content: View>(
@@ -179,23 +183,6 @@ struct RootView: View {
         .sensoryFeedback(.selection, trigger: tab)
     }
 
-    /// Asks the parent phone for a settings change. The parent app posts a
-    /// local notification when it sees the request.
-    private func askParent() {
-        let detail: String
-        switch tab {
-        case .dns: detail = "Child wants to change VPN settings."
-        case .blockers: detail = "Child wants to change Blockers settings."
-        case .settings, .protection: detail = "Child wants to change settings."
-        }
-        FamilyLinkController.shared.report(
-            kind: "request",
-            detail: detail,
-            change: FamilyLinkController.changeRequest(for: detail)
-        )
-        model.message = "Request sent to your parent."
-    }
-
     /// The current tab wears the accent colour and the filled icon, the rest stay
     /// quiet, so the bar reads at a glance without a second highlight shape.
     private func tabButton(
@@ -229,34 +216,5 @@ struct RootView: View {
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .animation(.snappy(duration: 0.2), value: isSelected)
-    }
-}
-
-/// Covers the settings screens when a parent phone locked them: the screens
-/// stay visible but greyed out. A tap offers the PIN or asking the parent.
-private struct ParentOnlyOverlay: View {
-    let onTap: () -> Void
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            Color.black.opacity(0.35)
-
-            Text("Only your parent phone can change settings.")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .padding(.top, 16)
-                .padding(.horizontal, 24)
-                .allowsHitTesting(false)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: onTap)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint("Asks your parent or lets you enter the PIN")
     }
 }

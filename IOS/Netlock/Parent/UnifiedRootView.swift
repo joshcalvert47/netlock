@@ -25,7 +25,7 @@ struct ModeChoiceView: View {
                 }
                 .padding(.top, 24)
 
-                Text("Choose how you use this phone. A Child phone can change to Parent mode later in Settings. Parent mode stays Parent mode; you can protect this phone from Settings.")
+                Text("Choose how you use this phone. You can switch between Child and Parent mode later in Settings. Each mode keeps the same protection, links, PIN and settings.")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
                     .fixedSize(horizontal: false, vertical: true)
