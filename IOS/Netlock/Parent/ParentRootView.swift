@@ -673,7 +673,7 @@ struct AddChildView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var code = ""
-    @State private var parentName = UIDevice.current.name
+    @State private var parentName = FamilyLinkController.deviceName
     @State private var isWorking = false
 
     var body: some View {
@@ -775,7 +775,7 @@ struct JoinFamilyView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var code = ""
-    @State private var parentName = UIDevice.current.name
+    @State private var parentName = FamilyLinkController.deviceName
     @State private var isWorking = false
 
     var body: some View {

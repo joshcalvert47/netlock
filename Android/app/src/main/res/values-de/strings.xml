@@ -439,4 +439,10 @@
     <string name="picker_no_results">Keine Apps passen zu deiner Suche</string>
     <string name="step_decrease">Um 30 Minuten verringern</string>
     <string name="step_increase">Um 30 Minuten erhöhen</string>
+
+    <!-- Phone name -->
+    <string name="family_phone_name_title">Telefonname</string>
+    <string name="family_phone_name_note">Das Eltern-Telefon zeigt diesen Namen. Leer lassen, um den Namen dieses Telefons zu verwenden.</string>
+    <string name="family_phone_name_placeholder">Zum Beispiel Sachas iPhone</string>
+    <string name="family_phone_name_save">Telefonnamen speichern</string>
 </resources>

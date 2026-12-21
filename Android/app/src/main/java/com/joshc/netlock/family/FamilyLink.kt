@@ -223,6 +223,8 @@ object FamilyLink {
         val childId: String? = null,
         val linked: Boolean = false,
         val parentName: String? = null,
+        /** The name the parent phone shows for this phone. Empty means the system name. */
+        val phoneName: String = "",
         val linkCode: String? = null,
         val codeExpiresAt: Long = 0L,
         val lastSyncAt: Long = 0L,
@@ -243,6 +245,7 @@ object FamilyLink {
     private const val KEY_SECRET = "familySecret"
     private const val KEY_LINKED = "familyLinked"
     private const val KEY_PARENT_NAME = "familyParentName"
+    private const val KEY_PHONE_NAME = "familyPhoneName"
     private const val KEY_APPLIED_VERSION = "familyAppliedVersion"
     private const val KEY_CODE = "familyLinkCode"
     private const val KEY_CODE_EXPIRES = "familyCodeExpiresAt"
@@ -273,6 +276,7 @@ object FamilyLink {
             childId = prefs.getString(KEY_CHILD_ID, null),
             linked = prefs.getBoolean(KEY_LINKED, false),
             parentName = prefs.getString(KEY_PARENT_NAME, null),
+            phoneName = prefs.getString(KEY_PHONE_NAME, "") ?: "",
             linkCode = prefs.getString(KEY_CODE, null),
             codeExpiresAt = prefs.getLong(KEY_CODE_EXPIRES, 0L)
         )
@@ -961,12 +965,28 @@ object FamilyLink {
     }
 
     private fun deviceName(context: Context): String {
+        val custom = if (::prefs.isInitialized) {
+            prefs.getString(KEY_PHONE_NAME, null)?.trim()
+        } else {
+            null
+        }
+        if (!custom.isNullOrEmpty()) return custom
         val global = try {
             Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
         } catch (error: Exception) {
             null
         }
         return global?.takeIf { it.isNotBlank() } ?: Build.MODEL.ifBlank { "Android phone" }
+    }
+
+    /** Saves the name the parent phone shows for this phone. An empty name
+     *  clears it, so the system phone name is used. */
+    fun setPhoneName(context: Context, raw: String) {
+        val value = raw.trim().take(60)
+        prefs.edit().putString(KEY_PHONE_NAME, value).apply()
+        update { it.copy(phoneName = value) }
+        val app = context.applicationContext
+        scope.launch { postStatus(app, force = true) }
     }
 }
 

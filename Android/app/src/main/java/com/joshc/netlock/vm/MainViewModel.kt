@@ -230,6 +230,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         FamilyLink.cancelPairing()
     }
 
+    fun savePhoneName(name: String) {
+        FamilyLink.setPhoneName(getApplication(), name)
+    }
+
     fun syncFamilyNow() {
         FamilyLink.tick(getApplication(), force = true)
     }

@@ -9,6 +9,7 @@ struct FamilyLinkSheet: View {
 
     @State private var siteDomain = ""
     @State private var siteNote = ""
+    @State private var phoneNameDraft = ""
     @State private var isSending = false
 
     private var family: FamilyLinkController { model.family }
@@ -28,6 +29,8 @@ struct FamilyLinkSheet: View {
                         .font(.title2.bold())
                         .foregroundStyle(Theme.ink)
                 }
+
+                phoneNameCard
 
                 if family.linked {
                     linkedCard
@@ -57,9 +60,47 @@ struct FamilyLinkSheet: View {
         }
         .themeBackdrop()
         .presentationDetents([.medium, .large])
+        .onAppear { phoneNameDraft = family.phoneName }
     }
 
     // MARK: - Cards
+
+    private var phoneNameCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Phone name")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.ink)
+
+            Text("The parent phone shows this name. Leave it empty to use this phone's name.")
+                .font(.footnote)
+                .foregroundStyle(Theme.body)
+                .fixedSize(horizontal: false, vertical: true)
+
+            TextField(FamilyLinkController.deviceName, text: $phoneNameDraft)
+                .font(.system(size: 15, weight: .semibold))
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Theme.track.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .onChange(of: phoneNameDraft) { _, value in
+                    if value.count > 60 {
+                        phoneNameDraft = String(value.prefix(60))
+                    }
+                }
+
+            Button {
+                Task { await family.savePhoneName(phoneNameDraft, model: model) }
+            } label: {
+                Text("Save Phone Name")
+            }
+            .buttonStyle(GlassButtonStyle(prominent: false))
+            .disabled(phoneNameDraft.trimmingCharacters(in: .whitespacesAndNewlines) == family.phoneName)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sectionCard()
+    }
 
     private var setupCard: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -67,7 +108,7 @@ struct FamilyLinkSheet: View {
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Theme.ink)
 
-            Text("Tap the button to get an 8-character code. Type that code on the parent phone in Netlock Parent.")
+            Text("Check the phone name above. It is the name the parent phone shows. Tap the button to get an 8-character code. Type that code on the parent phone in Netlock Parent.")
                 .font(.footnote)
                 .foregroundStyle(Theme.body)
                 .fixedSize(horizontal: false, vertical: true)

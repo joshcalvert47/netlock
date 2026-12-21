@@ -320,6 +320,7 @@ final class FamilyLinkController {
         static let secret = "familySecret"
         static let linked = "familyLinked"
         static let parentName = "familyParentName"
+        static let phoneName = "familyPhoneName"
         static let appliedVersion = "familyAppliedVersion"
         static let code = "familyLinkCode"
         static let codeExpiresAt = "familyLinkCodeExpiresAt"
@@ -344,6 +345,9 @@ final class FamilyLinkController {
     private(set) var secret: String?
     private(set) var linked = false
     private(set) var parentName: String?
+    /// The name the parent phone shows for this phone. Empty means the name
+    /// set in Settings, or the model name when iOS hides it.
+    private(set) var phoneName: String
     /// The 8-character code while waiting for a parent to claim this phone.
     private(set) var linkCode: String?
     private(set) var codeExpiresAt: Date?
@@ -380,6 +384,7 @@ final class FamilyLinkController {
         secret = FamilyKeychain.readSecret()
         linked = defaults.bool(forKey: Key.linked)
         parentName = defaults.string(forKey: Key.parentName)
+        phoneName = defaults.string(forKey: Key.phoneName) ?? ""
         appliedVersion = defaults.integer(forKey: Key.appliedVersion)
         linkCode = defaults.string(forKey: Key.code)
         pushToken = defaults.string(forKey: Key.pushToken)
@@ -628,6 +633,20 @@ final class FamilyLinkController {
         }
     }
 
+    /// Saves the name the parent phone shows for this phone. An empty name
+    /// clears it, so the model name is used. The parent sees the new name on
+    /// the next status sync.
+    func savePhoneName(_ raw: String, model: ProtectionModel) async {
+        let value = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        if value.isEmpty {
+            defaults.removeObject(forKey: Key.phoneName)
+        } else {
+            defaults.set(value, forKey: Key.phoneName)
+        }
+        phoneName = value
+        await tick(model: model, force: true)
+    }
+
     // MARK: - Sync
 
     /// Pulls settings and pushes status. Called from the app refresh and the
@@ -775,10 +794,14 @@ final class FamilyLinkController {
         }
     }
 
-    /// The name of this phone, for the parent app. Since iOS 16 `UIDevice.name`
-    /// returns the generic word "iPhone" unless the app holds a special
-    /// entitlement, so fall back to the marketing model name.
+    /// The name of this phone, for the parent app. A name saved in the app
+    /// comes first. Since iOS 16 `UIDevice.name` returns the generic word
+    /// "iPhone" unless the app holds a special entitlement, so fall back to
+    /// the marketing model name.
     static var deviceName: String {
+        let custom = (UserDefaults.standard.string(forKey: Key.phoneName) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !custom.isEmpty { return custom }
         let name = UIDevice.current.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty, !["iPhone", "iPad", "iPod touch"].contains(name) {
             return name

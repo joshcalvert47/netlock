@@ -4,6 +4,7 @@ import com.joshc.netlock.R
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.messaging.FirebaseMessaging
@@ -75,11 +76,22 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
 
     private val cachedChildren: List<ChildRecord> = ParentAPI.parseCachedChildren(prefs.getString("cachedChildren", null))
 
+    /** The name of this phone, like "Sacha's phone". Falls back to the model. */
+    private val defaultParentName: String
+        get() {
+            val system = try {
+                Settings.Global.getString(appContext.contentResolver, Settings.Global.DEVICE_NAME)
+            } catch (error: Exception) {
+                null
+            }
+            return system?.takeIf { it.isNotBlank() } ?: Build.MODEL.ifBlank { "Parent phone" }
+        }
+
     private val _state = MutableStateFlow(
         State(
             token = SecretStore.get(appContext, "netlock_parent", "token"),
             parentName = prefs.getString("parentName", null)
-                ?: Build.MODEL.ifBlank { "Parent phone" },
+                ?: defaultParentName,
             children = cachedChildren,
             viewed = loadViewed(cachedChildren),
             pushOn = prefs.getBoolean("pushRegistered", false),
@@ -762,7 +774,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         savingChildren.clear()
         claiming = false
         prefs.edit().clear().apply()
-        _state.value = State(parentName = Build.MODEL.ifBlank { "Parent phone" })
+        _state.value = State(parentName = defaultParentName)
     }
 
     private fun replace(childId: String, change: (ChildRecord) -> ChildRecord) {

@@ -279,7 +279,8 @@ fun NetlockApp(
                 onCancelPairing = model::cancelFamilyPairing,
                 onSyncNow = model::syncFamilyNow,
                 onRequestSite = model::requestSite,
-                onUnlink = model::requestUnlinkFamily
+                onUnlink = model::requestUnlinkFamily,
+                onSavePhoneName = model::savePhoneName
             )
         }
 

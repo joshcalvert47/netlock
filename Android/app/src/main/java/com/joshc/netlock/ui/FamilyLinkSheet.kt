@@ -53,7 +53,8 @@ fun FamilyLinkSheet(
     onCancelPairing: () -> Unit,
     onSyncNow: () -> Unit,
     onRequestSite: (String, String) -> Unit,
-    onUnlink: () -> Unit
+    onUnlink: () -> Unit,
+    onSavePhoneName: (String) -> Unit
 ) {
     val p = palette
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -107,6 +108,11 @@ fun FamilyLinkSheet(
                     }
                 }
 
+                PhoneNameCard(
+                    family = family,
+                    onSave = onSavePhoneName
+                )
+
                 when {
                     family.linked -> LinkedCard(family, blockedSites, onSyncNow, onRequestSite, onUnlink)
                     family.linkCode != null -> CodeCard(family, now, onCancelPairing)
@@ -125,6 +131,33 @@ fun FamilyLinkSheet(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PhoneNameCard(family: FamilyLink.State, onSave: (String) -> Unit) {
+    val p = palette
+    var draft by remember(family.phoneName) { mutableStateOf(family.phoneName) }
+    CardGroup(title = stringResource(R.string.family_phone_name_title)) {
+        Text(
+            stringResource(R.string.family_phone_name_note),
+            color = p.body,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it.take(60) },
+            placeholder = { Text(stringResource(R.string.family_phone_name_placeholder)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        GlassButton(
+            text = stringResource(R.string.family_phone_name_save),
+            onClick = { onSave(draft) },
+            prominent = false,
+            enabled = draft.trim() != family.phoneName
+        )
     }
 }
 

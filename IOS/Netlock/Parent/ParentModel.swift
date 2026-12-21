@@ -184,7 +184,7 @@ final class ParentModel {
         do {
             let response = try await api.claim(
                 code: cleaned,
-                parentName: name.isEmpty ? UIDevice.current.name : name,
+                parentName: name.isEmpty ? FamilyLinkController.deviceName : name,
                 token: token
             )
             saveToken(response.token, expiresAt: response.expiresAt)
@@ -223,7 +223,7 @@ final class ParentModel {
         isWorking = true
         defer { isWorking = false }
         do {
-            let response = try await api.join(code: cleaned, parentName: name.isEmpty ? UIDevice.current.name : name)
+            let response = try await api.join(code: cleaned, parentName: name.isEmpty ? FamilyLinkController.deviceName : name)
             saveToken(response.token, expiresAt: response.expiresAt)
             if let list = response.children {
                 children = list

@@ -445,6 +445,10 @@
     <string name="family_sheet_title">Link to a Parent</string>
     <string name="family_not_linked">Not linked</string>
     <string name="family_setup_title">Link this phone to a parent phone</string>
+    <string name="family_phone_name_title">Phone name</string>
+    <string name="family_phone_name_note">The parent phone shows this name. Leave it empty to use this phone\'s name.</string>
+    <string name="family_phone_name_placeholder">Like Sacha\'s iPhone</string>
+    <string name="family_phone_name_save">Save Phone Name</string>
     <string name="family_setup_body">Tap the button to get an 8-character code. Type that code on the parent phone in Netlock Parent.</string>
     <string name="family_get_code">Get Link Code</string>
     <string name="family_getting_code">Getting a code…</string>
