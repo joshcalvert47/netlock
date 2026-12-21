@@ -105,20 +105,41 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     ) {
         proxy?.stop()
         proxy = nil
-        // Another VPN can take the slot. When Allow other VPNs is on, it may
-        // run for one hour and then the app reconnects the filter. When off,
-        // the app reconnects at once. A deliberate pause is different: nothing
-        // is scheduled.
+        // The dead-man switch is armed here, inside the extension, because
+        // this is the code iOS runs at the moment another VPN takes the one
+        // VPN slot — usually with the app closed. A deliberate pause is
+        // different: the parent gave the slot away, so nothing locks.
         if !NetlockShared.isPaused {
+            let reason = Self.describe(reason)
             if NetlockShared.allowOtherVPN {
                 NetlockShared.beginOtherVPNWindow()
-                NetlockShared.log("takeover", "Filter VPN stopped. Another VPN can run for 1 hour.")
             } else {
                 NetlockShared.clearOtherVPNWindow()
-                NetlockShared.log("takeover", "Filter VPN stopped. Another VPN took over.")
             }
+            NetlockShared.log("takeover", reason)
+            armLockdown(reason: reason)
         }
         completionHandler()
+    }
+
+    /// Shields every app except Netlock and the essentials, and writes the
+    /// marker the app reads to show when and why the lock came on. The rules
+    /// match `ShieldController.applyLockdown()` in the app.
+    private func armLockdown(reason: String) {
+        // The app's bundle id comes from the shared constant: Bundle.main here
+        // is the extension, and shielding it would lock the parent out of the
+        // app that turns protection back on.
+        if let own = Application(bundleIdentifier: NetlockShared.appBundleID).token {
+            var exempt: Set<ApplicationToken> = [own]
+            for bundleID in NetlockShared.exemptBundleIDs {
+                if let token = Application(bundleIdentifier: bundleID).token {
+                    exempt.insert(token)
+                }
+            }
+            lockdown.shield.applicationCategories = .all(except: exempt)
+            lockdown.shield.applications = nil
+        }
+        NetlockShared.markLockdownArmed(reason: reason)
     }
 
     private func clearLockdown() {
@@ -131,7 +152,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private static func describe(_ reason: NEProviderStopReason) -> String {
         switch reason {
         case .userInitiated:
-            return "The filter VPN was turned off."
+            return "The filter VPN was turned off, which locks the phone until it is back."
         case .providerDisabled:
             return "The filter VPN was disabled in Settings."
         case .configurationFailed:

@@ -129,11 +129,10 @@ enum AppDetector {
 
     // MARK: - Installed-app list
 
-    /// iOS 26.4 and later, with the data-access entitlement and authorization.
-    /// Anything less returns an empty list and leaves the probes in charge.
+    /// Needs the data-access entitlement and authorization. Without them it
+    /// returns an empty list and leaves the probes in charge.
     @MainActor
     private static func installedApplications() async -> [Application] {
-        guard #available(iOS 26.4, *) else { return [] }
         guard AuthorizationCenter.shared.authorizationStatus == .approvedWithDataAccess else { return [] }
         return (try? await FamilyActivityData.shared.installedApplications) ?? []
     }

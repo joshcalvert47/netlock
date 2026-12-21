@@ -15,6 +15,7 @@ import com.joshc.netlock.data.EventLog
 import com.joshc.netlock.data.Keywords
 import com.joshc.netlock.data.Prefs
 import com.joshc.netlock.data.Schedule
+import com.joshc.netlock.data.SecretStore
 import com.joshc.netlock.data.Sites
 import com.joshc.netlock.vpn.FilterState
 import com.joshc.netlock.vpn.FilterVpnService
@@ -286,6 +287,9 @@ object FamilyLink {
         _state.value = change(_state.value)
     }
 
+    /** The child secret lives encrypted in the Keystore; never in plain preferences. */
+    private fun secret(): String? = appContext?.let { SecretStore.get(it, "netlock", KEY_SECRET) }
+
     private fun requireContext(): Context? = appContext
 
     // MARK: - Pairing
@@ -311,13 +315,13 @@ object FamilyLink {
                 val expiresAt = System.currentTimeMillis() + expiresIn * 1000L
                 prefs.edit()
                     .putString(KEY_CHILD_ID, childId)
-                    .putString(KEY_SECRET, secret)
                     .putBoolean(KEY_LINKED, false)
                     .remove(KEY_PARENT_NAME)
                     .putInt(KEY_APPLIED_VERSION, 0)
                     .putString(KEY_CODE, code)
                     .putLong(KEY_CODE_EXPIRES, expiresAt)
                     .apply()
+                SecretStore.put(context.applicationContext, "netlock", KEY_SECRET, secret)
                 update {
                     it.copy(
                         childId = childId,
@@ -358,7 +362,7 @@ object FamilyLink {
     /** One poll while waiting for a parent to claim the code. False stops polling. */
     private suspend fun pollOnce(context: Context): Boolean {
         val childId = _state.value.childId ?: return false
-        val secret = prefs.getString(KEY_SECRET, null) ?: return false
+        val secret = secret() ?: return false
         val expiresAt = _state.value.codeExpiresAt
         if (expiresAt > 0 && expiresAt <= System.currentTimeMillis()) {
             update { it.copy(lastError = "The code expired. Tap Get Link Code to get a new one.") }
@@ -423,7 +427,7 @@ object FamilyLink {
     fun tick(context: Context, force: Boolean = false) {
         if (!initialized) return
         val current = _state.value
-        if (current.childId == null || prefs.getString(KEY_SECRET, null) == null) return
+        if (current.childId == null || secret() == null) return
         if (!current.linked) {
             if (current.linkCode != null && pollJob?.isActive != true) startPolling(context)
             return
@@ -440,7 +444,7 @@ object FamilyLink {
         scope.launch {
             try {
                 val childId = _state.value.childId ?: return@launch
-                val secret = prefs.getString(KEY_SECRET, null) ?: return@launch
+                val secret = secret() ?: return@launch
                 val data = request(ctx, "GET", "/sync", headers = childHeaders(childId, secret))
                 val requests = SiteRequest.listFromJson(data.optJSONArray("requests"))
                 if (!data.optBoolean("linked", false)) {
@@ -645,7 +649,7 @@ object FamilyLink {
         val ctx = appContext ?: return
         if (!_state.value.linked) return
         val childId = _state.value.childId ?: return
-        val secret = prefs.getString(KEY_SECRET, null) ?: return
+        val secret = secret() ?: return
         scope.launch {
             try {
                 val body = JSONObject().put("kind", kind).put("detail", detail)
@@ -665,7 +669,7 @@ object FamilyLink {
 
     private suspend fun postApps(context: Context) {
         val childId = _state.value.childId ?: return
-        val secret = prefs.getString(KEY_SECRET, null) ?: return
+        val secret = secret() ?: return
         val apps = AdminManager.launchableApps().map { JSONObject().put("id", it.packageName).put("name", it.label) }
         if (apps.isEmpty()) return
         val array = JSONArray(apps)
@@ -687,7 +691,7 @@ object FamilyLink {
 
     private suspend fun postStatus(context: Context, force: Boolean) {
         val childId = _state.value.childId ?: return
-        val secret = prefs.getString(KEY_SECRET, null) ?: return
+        val secret = secret() ?: return
         val now = System.currentTimeMillis()
         if (!force && now - prefs.getLong(KEY_LAST_STATUS, 0L) < 30_000L) return
         prefs.edit().putLong(KEY_LAST_STATUS, now).apply()
@@ -728,7 +732,7 @@ object FamilyLink {
             return
         }
         val childId = _state.value.childId
-        val secret = prefs.getString(KEY_SECRET, null)
+        val secret = secret()
         if (childId == null || secret == null || !_state.value.linked) return
         update { it.copy(isRequesting = true, lastError = null) }
         val ctx = context.applicationContext
@@ -773,7 +777,7 @@ object FamilyLink {
         if (!::prefs.isInitialized) return
         prefs.edit().putString(KEY_PUSH_TOKEN, clean).apply()
         val childId = _state.value.childId ?: return
-        val secret = prefs.getString(KEY_SECRET, null) ?: return
+        val secret = secret() ?: return
         if (!_state.value.linked) return
         val ctx = context.applicationContext
         scope.launch {
@@ -818,7 +822,7 @@ object FamilyLink {
      */
     fun unlink(context: Context) {
         val childId = _state.value.childId
-        val secret = prefs.getString(KEY_SECRET, null)
+        val secret = secret()
         val ctx = context.applicationContext
         scope.launch {
             if (childId != null && secret != null) {
@@ -861,7 +865,6 @@ object FamilyLink {
         if (::prefs.isInitialized) {
             prefs.edit()
                 .remove(KEY_CHILD_ID)
-                .remove(KEY_SECRET)
                 .remove(KEY_LINKED)
                 .remove(KEY_PARENT_NAME)
                 .remove(KEY_APPLIED_VERSION)
@@ -872,6 +875,7 @@ object FamilyLink {
                 .remove(KEY_LAST_STATUS)
                 .apply()
         }
+        appContext?.let { SecretStore.remove(it, "netlock", KEY_SECRET) }
         FamilySyncReceiver.cancel(appContext)
     }
 

@@ -7,8 +7,9 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
 
 - Parent routes: `Authorization: Bearer <parentToken>`.
 - Child routes: `Authorization: Bearer <childSecret>` and `X-Child-Id: <childId>`.
-  New apps must use headers. The old `?childId=&secret=` query form still works
-  on the server for old builds only.
+  The secret is read from headers only. `?childId=&secret=` in the URL is
+  refused with 401.
+- Request bodies are limited to 64 KB; larger bodies get 413.
 - Child secret and parent token are stored hashed on the server.
 
 ## Endpoints
@@ -80,6 +81,10 @@ builds both get pushes.
   Android channel id: `family_link`.
 - On iOS the app registers the APNs device token (hex) with `POST /parent/push`
   or `POST /push` (child). On Android the app registers the FCM token.
+- Android pushes are data-only messages with `title` and `body` inside `data`,
+  plus the same `kind`, `childId` and `eventId` fields. The app draws the
+  notification itself, so a tap carries those fields and opens the allow-or-deny
+  screen for a site request or the accept-or-decline screen for a change request.
 
 ## Server address override
 Both apps keep the constant default `https://netlock.jcalv.workers.dev` and

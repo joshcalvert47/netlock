@@ -52,8 +52,10 @@ method.
    wrangler deploy
    ```
 
-   Wrangler prints the public address. Both apps use the fixed address
-   `https://netlock.jcalv.workers.dev` and it cannot be changed.
+   Wrangler prints the public address. Both apps default to
+   `https://netlock.jcalv.workers.dev`. Set `FamilyServerURL` in the iOS
+   Info.plist or the Android `family_server_url` string to use your own
+   deployment.
 
 5. Check the API without a phone (uses an in-memory KV store):
 
@@ -112,8 +114,9 @@ Push arrives for:
 ## Endpoints
 
 Parent routes need `Authorization: Bearer <token>`. Child routes need
-`Authorization: Bearer <secret>` and `X-Child-Id: <childId>`. The old
-`?childId=&secret=` query form is accepted for older app builds only.
+`Authorization: Bearer <secret>` and `X-Child-Id: <childId>`. The Worker reads
+the child secret only from headers; `?childId=&secret=` in the URL is refused
+with 401. Request bodies over 64 KB get 413.
 
 - `GET /health` - no auth. Returns `{ ok: true }`.
 - `POST /pair/start` - child starts linking. Body `{ name, platform, model, settings? }`.

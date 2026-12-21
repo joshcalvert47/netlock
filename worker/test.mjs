@@ -130,7 +130,11 @@ check("child sync works with header auth", syncA.status === 200 && syncA.data.li
 check("child sync has default settings", syncA.data.settings.adultFilter === true && syncA.data.settings.version === 1);
 check("child sync carries requests", Array.isArray(syncA.data.requests) && syncA.data.requests.length === 0);
 const syncLegacy = await call("GET", `/sync?childId=${childA.childId}&secret=${childA.secret}`);
-check("old query auth still works for older builds", syncLegacy.status === 200 && syncLegacy.data.linked === true);
+check("secret in the query string is refused", syncLegacy.status === 401);
+
+// 3b. Request body size limit.
+const huge = await call("POST", "/pair/start", { body: { name: "x".repeat(70 * 1024) }, ip: "10.9.9.9" });
+check("oversized request body is refused with 413", huge.status === 413);
 const metaStored = await env.NETLOCK.get(`child:${childA.childId}:meta`, "json");
 check("child secret is stored hashed", !JSON.stringify(metaStored).includes(childA.secret) && !!metaStored.secretHash);
 
@@ -573,6 +577,40 @@ const expiredAnswer = await call("POST", `/child/${childExtras.childId}/request`
 check("expired request cannot be answered", expiredAnswer.status === 409);
 const openCount = expiredRead.data.child.requests.filter((r) => r.state === "open").length;
 check("expired request does not count as open", openCount === 1 && freshItem.state === "open");
+
+// 17f. Older iPhones report the generic name "iPhone". A later status with the
+// real model name replaces that default name, but not a parent rename.
+const genericStart = await call("POST", "/pair/start", {
+  body: { name: "iPhone", deviceName: "iPhone", platform: "ios", model: "iPhone16,2" },
+  ip: "10.7.7.1",
+});
+const genericClaim = await call("POST", "/pair/claim", {
+  body: { code: genericStart.data.code, parentName: "Mum's iPhone" },
+  ip: "4.4.4.1",
+});
+const genericChild = { childId: genericStart.data.childId, secret: genericStart.data.secret };
+check("generic iPhone link starts with the generic name", genericClaim.data.child.name === "iPhone");
+await childCall("POST", "/status", genericChild, {
+  running: true,
+  paused: false,
+  revoked: false,
+  pinSet: false,
+  canary: "filtered",
+  appVersion: "1.8",
+  deviceName: "iPhone 16 Pro",
+  deviceModel: "iPhone 16 Pro",
+});
+const genericRead = await call("GET", `/child/${genericChild.childId}`, { token: genericClaim.data.token });
+check(
+  "generic name is replaced by the real model name",
+  genericRead.data.child.name === "iPhone 16 Pro" && genericRead.data.child.deviceName === "iPhone 16 Pro"
+);
+const renamed = await call("POST", `/child/${genericChild.childId}/name`, {
+  token: genericClaim.data.token,
+  body: { name: "Mia's iPhone" },
+});
+const renamedChild = await call("GET", `/child/${genericChild.childId}`, { token: genericClaim.data.token });
+check("parent rename still wins", renamed.status === 200 && renamedChild.data.child.name === "Mia's iPhone");
 
 // 18. Optional CORS origin.
 const corsEnv = { ...env, CORS_ORIGIN: "https://app.example" };

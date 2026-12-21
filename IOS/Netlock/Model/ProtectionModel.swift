@@ -440,9 +440,7 @@ final class ProtectionModel {
     /// app and usage data. That is a wider grant, not a narrower one, so both
     /// approved states count as access.
     var isAuthorized: Bool {
-        if authorizationStatus == .approved { return true }
-        if #available(iOS 26.4, *), authorizationStatus == .approvedWithDataAccess { return true }
-        return false
+        authorizationStatus == .approved || authorizationStatus == .approvedWithDataAccess
     }
 
     /// Screen Time access was working and has been turned off in Settings. Every

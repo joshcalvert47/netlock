@@ -35,19 +35,16 @@ enum SafariBlockerController {
     }
 
     /// Reads whether a Safari web extension is switched on. Returns nil when
-    /// the system cannot answer, including on iOS before 26.2.
+    /// the system cannot answer.
     static func isExtensionEnabled(identifier: String) async -> Bool? {
-        if #available(iOS 26.2, *) {
-            do {
-                let state = try await SFSafariExtensionManager.stateOfExtension(
-                    withIdentifier: identifier
-                )
-                return state.isEnabled
-            } catch {
-                return nil
-            }
+        do {
+            let state = try await SFSafariExtensionManager.stateOfExtension(
+                withIdentifier: identifier
+            )
+            return state.isEnabled
+        } catch {
+            return nil
         }
-        return nil
     }
 
     static func reload() async throws {

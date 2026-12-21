@@ -145,9 +145,10 @@ struct ParentRootView: View {
     /// child page as before.
     private func routeTap(childId: String, eventId: String) {
         Task { @MainActor in
-            if model.child(childId) == nil {
-                await model.refresh(silent: true)
-            }
+            // Always pull fresh data first. The cached child list may not hold
+            // the new request or event yet, and then the review screen would
+            // be skipped in favour of the plain child page.
+            await model.refresh(silent: true)
             var tries = 0
             while model.child(childId) == nil && tries < 25 {
                 try? await Task.sleep(for: .milliseconds(200))

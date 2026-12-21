@@ -138,10 +138,18 @@ fun ParentApp(
                 }
 
                 // Tapping a push notification opens the request screen for an open
-                // site request, or the child page for any other event.
-                LaunchedEffect(state.pendingChildId, state.pendingRequestId, state.children) {
+                // site request, or the child page for any other event. Wait for
+                // the refresh that follows the tap, so the cached child list
+                // cannot make the app skip the request screen.
+                LaunchedEffect(state.pendingChildId, state.pendingRequestId, state.children, state.pendingRefreshed) {
                     val target = state.pendingChildId ?: return@LaunchedEffect
-                    val child = state.children.firstOrNull { it.childId == target } ?: return@LaunchedEffect
+                    if (!state.pendingRefreshed) return@LaunchedEffect
+                    val child = state.children.firstOrNull { it.childId == target }
+                    if (child == null) {
+                        model.clearPendingRequest()
+                        model.clearPendingChild()
+                        return@LaunchedEffect
+                    }
                     val requestId = state.pendingRequestId
                     val isOpenRequest = requestId != null && child.requests.any { it.id == requestId && it.isOpen }
                     val isChangeRequest = requestId != null && child.events.any { it.id == requestId && it.kind == "request" }
@@ -1436,7 +1444,7 @@ private fun statusSection(child: ChildRecord) {
             value = child.deviceName.ifBlank { child.name },
             isOn = null
         )
-        if (child.model.isNotBlank()) {
+        if (child.model.isNotBlank() && !child.model.equals(child.deviceName, ignoreCase = true)) {
             ParentDivider()
             StatusRow(
                 symbol = Icons.Rounded.Info,
@@ -2454,12 +2462,17 @@ private fun canaryText(canary: String): String = when (canary) {
 }
 
 private fun ChildRecord.deviceText(): String {
-    val platformName = when (platform.lowercase(Locale.US)) {
+    val device = deviceName.ifBlank { name }
+    // Skip the model when it repeats the name, e.g. "Pixel 7a" twice.
+    if (model.isNotBlank() && !model.equals(device, ignoreCase = true) && !device.contains(model, ignoreCase = true)) {
+        return if (device.isBlank()) model else "$device · $model"
+    }
+    if (device.isNotBlank()) return device
+    return when (platform.lowercase(Locale.US)) {
         "ios" -> "iPhone"
         "android" -> "Android"
         else -> "Phone"
     }
-    return if (model.isNotBlank()) "$platformName · $model" else platformName
 }
 
 private fun lastSeenText(ms: Long): String {

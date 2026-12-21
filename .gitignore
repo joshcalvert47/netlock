@@ -1,0 +1,27 @@
+# OS files
+.DS_Store
+
+# Wrangler local state (KV data and account cache)
+.wrangler/
+
+# Secrets
+*.p8
+.env
+.env.*
+google-services.json
+GoogleService-Info.plist
+*.keystore
+*.jks
+
+# Android build output
+Android/.gradle/
+Android/build/
+Android/local.properties
+Android/.idea/
+Android/captures/
+Android/app/google-services.json
+Android/parent/google-services.json
+
+# Xcode user data
+*.xcuserstate
+xcuserdata/

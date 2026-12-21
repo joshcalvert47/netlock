@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import android.util.Base64
 import java.security.MessageDigest
 import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 /**
  * The parent PIN, stored as a salted SHA-256 hash in this app's private
@@ -23,11 +25,18 @@ object PinStore {
     const val MIN_LENGTH = 6
     const val MAX_LENGTH = 6
 
+    /// Hash format: "p2$<rounds>$<base64>". A 6-digit PIN has only a million
+    /// values, so a single SHA-256 round is too fast to guess if the hash leaks.
+    private const val HASH_SCHEME = "p2"
+    private const val HASH_ITERATIONS = 120_000
+
     private val lockoutDurations = longArrayOf(60_000, 300_000, 900_000, 3_600_000)
 
     private lateinit var prefs: SharedPreferences
+    private lateinit var appContext: Context
 
     fun init(context: Context) {
+        appContext = context.applicationContext
         prefs = context.getSharedPreferences("netlock", Context.MODE_PRIVATE)
     }
 
@@ -55,9 +64,10 @@ object PinStore {
     fun save(pin: String): Boolean {
         if (!valid(pin)) return false
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val hash = slowHash(pin, salt) ?: return false
         prefs.edit()
             .putString(KEY_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
-            .putString(KEY_HASH, Base64.encodeToString(digest(pin, salt), Base64.NO_WRAP))
+            .putString(KEY_HASH, hash)
             .putInt(KEY_FAILS, 0)
             .remove(KEY_UNTIL)
             .putInt(KEY_LEVEL, 0)
@@ -69,10 +79,13 @@ object PinStore {
         if (isLockedOut) return false
         val saltText = prefs.getString(KEY_SALT, null) ?: return false
         val hashText = prefs.getString(KEY_HASH, null) ?: return false
-        val salt = Base64.decode(saltText, Base64.NO_WRAP)
-        val stored = Base64.decode(hashText, Base64.NO_WRAP)
+        val salt = runCatching { Base64.decode(saltText, Base64.NO_WRAP) }.getOrNull() ?: return false
+        val stored = runCatching { Base64.decode(hashText.substringAfterLast('$'), Base64.NO_WRAP) }
+            .getOrNull() ?: return false
 
-        if (constantTimeEquals(digest(pin, salt), stored)) {
+        if (matches(pin, salt, hashText, stored)) {
+            // An older one-round hash is replaced with the slow hash now.
+            if (!hashText.startsWith(HASH_SCHEME + "$")) save(pin)
             prefs.edit()
                 .putInt(KEY_FAILS, 0)
                 .remove(KEY_UNTIL)
@@ -109,22 +122,22 @@ object PinStore {
     // MARK: - Authenticator recovery
 
     val hasRecovery: Boolean
-        get() = prefs.getString(KEY_RECOVERY, null) != null
+        get() = recoverySecret() != null
 
-    fun recoverySecret(): String? = prefs.getString(KEY_RECOVERY, null)
+    fun recoverySecret(): String? = SecretStore.get(appContext, "netlock", KEY_RECOVERY)
 
     /** Turns on recovery, and clears any half-finished attempts. */
     fun enableRecovery(secret: String) {
+        SecretStore.put(appContext, "netlock", KEY_RECOVERY, secret)
         prefs.edit()
-            .putString(KEY_RECOVERY, secret)
             .putInt(KEY_RECOVERY_FAILS, 0)
             .remove(KEY_RECOVERY_UNTIL)
             .apply()
     }
 
     fun clearRecovery() {
+        SecretStore.remove(appContext, "netlock", KEY_RECOVERY)
         prefs.edit()
-            .remove(KEY_RECOVERY)
             .remove(KEY_RECOVERY_FAILS)
             .remove(KEY_RECOVERY_UNTIL)
             .apply()
@@ -173,6 +186,38 @@ object PinStore {
         hash.update(salt)
         hash.update(pin.toByteArray())
         return hash.digest()
+    }
+
+    /// PBKDF2 with HMAC-SHA256, stored as "p2$rounds$base64".
+    private fun slowHash(pin: String, salt: ByteArray): String? {
+        return try {
+            val spec = PBEKeySpec(pin.toCharArray(), salt, HASH_ITERATIONS, 256)
+            val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(spec)
+                .encoded
+            HASH_SCHEME + "$" + HASH_ITERATIONS + "$" + Base64.encodeToString(key, Base64.NO_WRAP)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun matches(pin: String, salt: ByteArray, hashText: String, stored: ByteArray): Boolean {
+        if (hashText.startsWith(HASH_SCHEME + "$")) {
+            val parts = hashText.split('$')
+            val rounds = parts.getOrNull(1)?.toIntOrNull() ?: return false
+            if (rounds < 1) return false
+            return try {
+                val spec = PBEKeySpec(pin.toCharArray(), salt, rounds, 256)
+                val actual = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                    .generateSecret(spec)
+                    .encoded
+                constantTimeEquals(actual, stored)
+            } catch (_: Exception) {
+                false
+            }
+        }
+        // Older builds stored one SHA-256 round.
+        return constantTimeEquals(digest(pin, salt), stored)
     }
 
     private fun constantTimeEquals(left: ByteArray, right: ByteArray): Boolean {

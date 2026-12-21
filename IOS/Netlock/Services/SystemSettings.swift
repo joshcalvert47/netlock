@@ -50,11 +50,8 @@ enum SystemSettings {
     case screenTime
     case vpn
 
-    /// The one pane Apple exposes directly, on iOS 26.2 and later.
-    static var canOpenSafariExtensions: Bool {
-        if #available(iOS 26.2, *) { return true }
-        return false
-    }
+    /// The Safari extensions pane is exposed directly on this iOS version.
+    static let canOpenSafariExtensions = true
 
     @MainActor
     func open(onFailure: @escaping () -> Void = {}) {
@@ -71,10 +68,8 @@ enum SystemSettings {
         onFailure: @escaping () -> Void = {}
     ) {
         Task { @MainActor in
-            if #available(iOS 26.2, *) {
-                if await SFSafariSettingsBridge.openExtensionSettings(for: identifier) {
-                    return
-                }
+            if await SFSafariSettingsBridge.openExtensionSettings(for: identifier) {
+                return
             }
             let fallbacks = [
                 "settings-navigation://com.apple.Settings.Safari",

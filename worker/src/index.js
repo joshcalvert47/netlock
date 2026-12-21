@@ -36,6 +36,8 @@ const MAX_PARENT_DEVICES = 10;
 const EVENT_DEDUPE_MS = 60 * 1000;
 // An open site request older than this stops counting as open.
 const REQUEST_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+// Largest request body the API accepts. Every valid body is a few kilobytes.
+const MAX_BODY_BYTES = 64 * 1024;
 
 // MARK: - Small helpers
 
@@ -83,13 +85,31 @@ async function sha256(text) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+class PayloadTooLarge extends Error {}
+
 async function readJson(request) {
+  const declared = Number(request.headers.get("content-length") || 0);
+  if (declared > MAX_BODY_BYTES) throw new PayloadTooLarge();
   try {
-    const body = await request.json();
+    const text = await request.text();
+    if (text.length > MAX_BODY_BYTES) throw new PayloadTooLarge();
+    const body = JSON.parse(text);
     return body && typeof body === "object" ? body : {};
-  } catch {
+  } catch (error) {
+    if (error instanceof PayloadTooLarge) throw error;
     return {};
   }
+}
+
+/// Compares two strings without leaking how many leading characters match.
+function timingSafeEqual(left, right) {
+  if (typeof left !== "string" || typeof right !== "string") return false;
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let i = 0; i < left.length; i += 1) {
+    difference |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  }
+  return difference === 0;
 }
 
 function cleanName(raw, fallback) {
@@ -385,30 +405,21 @@ async function parentSession(env, request) {
   const token = header.replace(/^Bearer\s+/i, "").trim();
   if (!token) return null;
   const hash = await sha256(token);
-  // New tokens are stored hashed. Try the legacy plain key too, so links made
-  // before this change keep working.
-  let entry = await env.NETLOCK.get(keyParent(hash), "json");
-  if (!entry) entry = await env.NETLOCK.get(`parent:${token}`, "json");
+  const entry = await env.NETLOCK.get(keyParent(hash), "json");
   if (!entry || !entry.familyId || entry.expiresAt < Date.now()) return null;
   return { token, familyId: entry.familyId, expiresAt: entry.expiresAt };
 }
 
-/// Child auth. The secret is read from headers. The query string fallback is
-/// only for older app builds; new builds never put the secret in a URL.
-async function childAuth(env, request, url) {
+/// Child auth. The secret and child id come only from headers, never the URL.
+async function childAuth(env, request) {
   const header = request.headers.get("authorization") || "";
-  let secret = header.replace(/^Bearer\s+/i, "").trim();
-  let childId = (request.headers.get("x-child-id") || "").trim();
-  if (!secret || !childId) {
-    childId = childId || url.searchParams.get("childId") || "";
-    secret = secret || url.searchParams.get("secret") || "";
-  }
+  const secret = header.replace(/^Bearer\s+/i, "").trim();
+  const childId = (request.headers.get("x-child-id") || "").trim();
   if (!childId || !secret) return null;
   const meta = await env.NETLOCK.get(keyMeta(childId), "json");
-  if (!meta) return null;
+  if (!meta || !meta.secretHash) return null;
   const hash = await sha256(secret);
-  const ok = meta.secretHash ? meta.secretHash === hash : meta.secret === secret;
-  if (!ok) return null;
+  if (!timingSafeEqual(meta.secretHash, hash)) return null;
   return { childId, meta };
 }
 
@@ -739,7 +750,14 @@ async function googleAccessToken(env) {
 
 async function sendFcm(env, token, message) {
   const access = await googleAccessToken(env);
-  const data = {};
+  // Data-only message. A `notification` payload is drawn by Android itself,
+  // and its tap opens the app with no extras — so the parent could not land on
+  // the allow-or-deny screen. The app draws the notification instead, with
+  // childId and eventId kept on the tap intent.
+  const data = {
+    title: String(message.title ?? ""),
+    body: String(message.body ?? ""),
+  };
   for (const [name, value] of Object.entries(message.data || {})) {
     if (value !== undefined && value !== null) data[name] = String(value);
   }
@@ -752,14 +770,9 @@ async function sendFcm(env, token, message) {
     body: JSON.stringify({
       message: {
         token,
-        notification: { title: message.title, body: message.body },
         data,
         android: {
           priority: "HIGH",
-          notification: {
-            channel_id: message.channel || "child_alerts",
-            sound: "default",
-          },
         },
       },
     }),
@@ -843,8 +856,7 @@ async function notifyChild(env, ctx, childId, message) {
 
 // MARK: - Routes
 
-export default {
-  async fetch(request, env, ctx) {
+async function route(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     const method = request.method;
@@ -853,6 +865,11 @@ export default {
 
     if (method === "OPTIONS") {
       return new Response(null, { status: 204, headers: securityHeaders(env, request) });
+    }
+
+    const declaredLength = Number(request.headers.get("content-length") || 0);
+    if (declaredLength > MAX_BODY_BYTES) {
+      return fail("Request body is too large.", 413);
     }
 
     // Simple health check before any auth.
@@ -1071,7 +1088,7 @@ export default {
       if (!session) return fail("This parent link has expired.", 401);
       const hash = await sha256(session.token);
       const deviceId = hash.slice(0, 16);
-      const keys = [`parent:${hash}`, `parent:${session.token}`, keyParentMember(session.familyId, deviceId), keyParentPush(session.familyId, deviceId)];
+      const keys = [keyParent(hash), keyParentMember(session.familyId, deviceId), keyParentPush(session.familyId, deviceId)];
       await Promise.all(keys.map((key) => env.NETLOCK.delete(key)));
       return ok({ ok: true });
     }
@@ -1179,7 +1196,6 @@ export default {
         await env.NETLOCK.delete(keyParentPush(session.familyId, deviceId));
       }
       for (const key of pushKeys) await env.NETLOCK.delete(key);
-      await env.NETLOCK.delete(`parent:${session.token}`);
       await env.NETLOCK.delete(keyFamily(session.familyId));
       return ok({ ok: true });
     }
@@ -1412,6 +1428,14 @@ export default {
           changed = true;
         }
         if (status.deviceName && meta.deviceName !== status.deviceName) {
+          // Older iPhones reported the generic word "iPhone" as their name.
+          // When the child name is still that default (not a parent rename),
+          // replace it with the real model name now reported by the phone.
+          const genericNames = ["", "iPhone", "iPad", "iPod touch", "My iPhone", "Android phone", "Child phone"];
+          const oldDevice = meta.deviceName || "";
+          if ((genericNames.includes(meta.name || "") || meta.name === oldDevice) && meta.name !== status.deviceName) {
+            meta.name = status.deviceName;
+          }
           meta.deviceName = status.deviceName;
           changed = true;
         }
@@ -1551,5 +1575,17 @@ export default {
     }
 
     return fail("Not found.", 404);
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    try {
+      return await route(request, env, ctx);
+    } catch (error) {
+      if (error instanceof PayloadTooLarge) {
+        return json({ error: "Request body is too large." }, 413, env, request);
+      }
+      return json({ error: "Server error." }, 500, env, request);
+    }
   },
 };
