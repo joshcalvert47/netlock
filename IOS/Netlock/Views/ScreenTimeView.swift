@@ -53,8 +53,8 @@ struct ScreenTimeView: View {
                         .buttonStyle(PressableStyle())
                         .tint(.primary)
                     }
+                    .cardEntrance(index: 0)
                 }
-                .cardEntrance(index: 0)
 
                 CardGroup(
                     title: "Safari extensions",

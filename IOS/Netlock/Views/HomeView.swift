@@ -29,39 +29,43 @@ struct HomeView: View {
                 scoreCard
                     .cardEntrance(index: 0)
 
-                if model.hasLoaded, !model.isAuthorized {
-                    warningCard(
-                        title: "Screen Time access is off",
-                        message: "The adult filter, app locks and Safari blocking stay paused until access is turned back on."
-                    ) {
-                        if !locked {
-                            Button("Turn On Screen Time Access") {
-                                Task { await model.authorize(as: .individual) }
-                            }
-                            Button("Set up for a child") {
-                                Task { await model.authorize(as: .child) }
+                Group {
+                    if model.hasLoaded, !model.isAuthorized {
+                        warningCard(
+                            title: "Screen Time access is off",
+                            message: "The adult filter, app locks and Safari blocking stay paused until access is turned back on."
+                        ) {
+                            if !locked {
+                                Button("Turn On Screen Time Access") {
+                                    Task { await model.authorize(as: .individual) }
+                                }
+                                Button("Set up for a child") {
+                                    Task { await model.authorize(as: .child) }
+                                }
                             }
                         }
                     }
-                    .cardEntrance(index: 1)
                 }
+                .cardEntrance(index: 1)
 
-                if model.vpnConnected || model.otherVPNAllowed {
-                    warningCard(
-                        title: "Another VPN is on",
-                        message: model.allowOtherVPN
-                            ? "Netlock lets it run for 1 hour, then reconnects the filter."
-                            : "Netlock is reconnecting the filter."
-                    ) {
-                        if !locked {
-                            Button("Reconnect Now") {
-                                Task { await model.installDNS() }
+                Group {
+                    if model.vpnConnected || model.otherVPNAllowed {
+                        warningCard(
+                            title: "Another VPN is on",
+                            message: model.allowOtherVPN
+                                ? "Netlock lets it run for 1 hour, then reconnects the filter."
+                                : "Netlock is reconnecting the filter."
+                        ) {
+                            if !locked {
+                                Button("Reconnect Now") {
+                                    Task { await model.installDNS() }
+                                }
+                                SettingsPathRow(target: .vpn)
                             }
-                            SettingsPathRow(target: .vpn)
                         }
                     }
-                    .cardEntrance(index: 2)
                 }
+                .cardEntrance(index: 2)
 
                 layersSection
                     .cardEntrance(index: 3)
