@@ -1,0 +1,216 @@
+{
+  "source": "/Users/joshcalvert/netlock/IOS/Netlock/Parent/ParentSettingsView.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "Turn off protection on this phone?",
+        "location": {
+          "startingColumn": 17,
+          "startingLine": 307
+        }
+      },
+      {
+        "comment": "",
+        "key": "Disconnect this parent phone?",
+        "location": {
+          "startingColumn": 17,
+          "startingLine": 324
+        }
+      },
+      {
+        "comment": "",
+        "key": "Reset this phone?",
+        "location": {
+          "startingColumn": 17,
+          "startingLine": 336
+        }
+      },
+      {
+        "comment": "",
+        "key": "Delete all family data on the server?",
+        "location": {
+          "startingColumn": 17,
+          "startingLine": 352
+        }
+      },
+      {
+        "comment": "",
+        "key": "On the other parent phone, open Netlock Parent, tap Join a Family, and type this code.",
+        "location": {
+          "startingColumn": 38,
+          "startingLine": 137
+        }
+      },
+      {
+        "comment": "",
+        "key": "Invite code %@",
+        "location": {
+          "startingColumn": 57,
+          "startingLine": 127
+        }
+      },
+      {
+        "comment": "",
+        "key": "Making a code…",
+        "location": {
+          "startingColumn": 67,
+          "startingLine": 150
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add Another Parent",
+        "location": {
+          "startingColumn": 88,
+          "startingLine": 150
+        }
+      },
+      {
+        "comment": "",
+        "key": "Get a New Code",
+        "location": {
+          "startingColumn": 112,
+          "startingLine": 150
+        }
+      },
+      {
+        "comment": "",
+        "key": "Protect this phone too",
+        "location": {
+          "startingColumn": 34,
+          "startingLine": 256
+        }
+      },
+      {
+        "comment": "",
+        "key": "Filter on this phone is on",
+        "location": {
+          "startingColumn": 76,
+          "startingLine": 259
+        }
+      },
+      {
+        "comment": "",
+        "key": "Finish setup to turn filtering on",
+        "location": {
+          "startingColumn": 107,
+          "startingLine": 259
+        }
+      },
+      {
+        "comment": "",
+        "key": "Off",
+        "location": {
+          "startingColumn": 146,
+          "startingLine": 259
+        }
+      },
+      {
+        "comment": "",
+        "key": "The family server stores the link between parent phones and each child phone, the settings parents change, site requests, a short list of child events, the child's installed app list, push tokens, and the small status each child phone reports (filter on or off, counts, last seen). It never stores browsing history or the pages a child opens. Unlinking a child or deleting the family removes it.",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 284
+        }
+      },
+      {
+        "comment": "",
+        "key": "Turn Off Protection",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 311
+        }
+      },
+      {
+        "comment": "",
+        "key": "Cancel",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 319
+        }
+      },
+      {
+        "comment": "",
+        "key": "The filter, adult filter and Safari extensions on this phone stop. Your parent dashboard and child links stay as they are.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 321
+        }
+      },
+      {
+        "comment": "",
+        "key": "Disconnect",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 328
+        }
+      },
+      {
+        "comment": "",
+        "key": "Cancel",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 331
+        }
+      },
+      {
+        "comment": "",
+        "key": "This ends the parent link for this phone on the server and forgets the token here. Children stay linked to any other parent phone in the family.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 333
+        }
+      },
+      {
+        "comment": "",
+        "key": "Reset This Phone",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 340
+        }
+      },
+      {
+        "comment": "",
+        "key": "Cancel",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 347
+        }
+      },
+      {
+        "comment": "",
+        "key": "This removes all Netlock data on this phone: the filter and VPN, PIN, parent link, child link, app mode and saved settings. Family data and child phones on the server are not deleted. This cannot be undone.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 349
+        }
+      },
+      {
+        "comment": "",
+        "key": "Delete Family Data",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 356
+        }
+      },
+      {
+        "comment": "",
+        "key": "Cancel",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 359
+        }
+      },
+      {
+        "comment": "",
+        "key": "Every child phone stops syncing and every parent phone in this family is signed out. Child phones keep filtering with the settings they already have. This cannot be undone.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 361
+        }
+      }
+    ]
+  },
+  "version": 1
+}

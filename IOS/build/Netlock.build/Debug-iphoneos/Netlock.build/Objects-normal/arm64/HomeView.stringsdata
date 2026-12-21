@@ -1,0 +1,88 @@
+{
+  "source": "/Users/joshcalvert/netlock/IOS/Netlock/Views/HomeView.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "Turn On Screen Time Access",
+        "location": {
+          "startingColumn": 40,
+          "startingLine": 39
+        }
+      },
+      {
+        "comment": "",
+        "key": "Set up for a child",
+        "location": {
+          "startingColumn": 40,
+          "startingLine": 42
+        }
+      },
+      {
+        "comment": "",
+        "key": "Reconnect Now",
+        "location": {
+          "startingColumn": 40,
+          "startingLine": 60
+        }
+      },
+      {
+        "comment": "",
+        "key": "Opens the setup wizard at your first unfinished step",
+        "location": {
+          "startingColumn": 36,
+          "startingLine": 152
+        }
+      },
+      {
+        "comment": "",
+        "key": "%lld of 5 layers active",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 129
+        }
+      },
+      {
+        "comment": "",
+        "key": "Finish setup",
+        "location": {
+          "startingColumn": 30,
+          "startingLine": 144
+        }
+      },
+      {
+        "comment": "",
+        "key": "%lld of 5",
+        "location": {
+          "startingColumn": 30,
+          "startingLine": 146
+        }
+      },
+      {
+        "comment": "",
+        "key": "%@: %lld blocked, %lld lookups",
+        "location": {
+          "startingColumn": 41,
+          "startingLine": 183
+        }
+      },
+      {
+        "comment": "",
+        "key": "%lld",
+        "location": {
+          "startingColumn": 30,
+          "startingLine": 169
+        }
+      },
+      {
+        "comment": "",
+        "key": "Opens the screen that controls this layer",
+        "location": {
+          "startingColumn": 36,
+          "startingLine": 278
+        }
+      }
+    ]
+  },
+  "version": 1
+}

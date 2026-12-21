@@ -1,0 +1,88 @@
+{
+  "source": "/Users/joshcalvert/netlock/IOS/Netlock/Parent/BlockedAppsView.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "Back",
+        "location": {
+          "startingColumn": 33,
+          "startingLine": 63
+        }
+      },
+      {
+        "comment": "",
+        "key": "Blocked apps",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 76
+        }
+      },
+      {
+        "comment": "",
+        "key": "None selected",
+        "location": {
+          "startingColumn": 42,
+          "startingLine": 81
+        }
+      },
+      {
+        "comment": "",
+        "key": "%lld selected",
+        "location": {
+          "startingColumn": 60,
+          "startingLine": 81
+        }
+      },
+      {
+        "comment": "",
+        "key": "Search apps",
+        "location": {
+          "startingColumn": 23,
+          "startingLine": 101
+        }
+      },
+      {
+        "comment": "",
+        "key": "Clear search",
+        "location": {
+          "startingColumn": 37,
+          "startingLine": 113
+        }
+      },
+      {
+        "comment": "",
+        "key": "No apps match “%@”.",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 135
+        }
+      },
+      {
+        "comment": "",
+        "key": "Chosen apps are locked on the child phone by Screen Time until you turn them off here. Turning on any app turns on Block apps on both phones. Changes apply when the child phone next syncs.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 145
+        }
+      },
+      {
+        "comment": "",
+        "key": "Block %@",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 165
+        }
+      },
+      {
+        "comment": "",
+        "key": "The child phone has not sent its app list yet. It sends the list when it next syncs with the parent app.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 179
+        }
+      }
+    ]
+  },
+  "version": 1
+}

@@ -1,0 +1,240 @@
+{
+  "source": "/Users/joshcalvert/netlock/IOS/Netlock/Views/FamilyLinkView.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "The parent phone can change the adult filter, the skin filter, blocked and allowed sites, quiet hours, the daily limit, the restriction pause and the app locks. Changes apply on this phone automatically and a notification says when it has synced with the parent. It cannot see browsing history. The filter keeps working when the phone is offline.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 52
+        }
+      },
+      {
+        "comment": "",
+        "key": "Done",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 21
+        }
+      },
+      {
+        "comment": "",
+        "key": "Link to a Parent",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 28
+        }
+      },
+      {
+        "comment": "",
+        "key": "Phone name",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 70
+        }
+      },
+      {
+        "comment": "",
+        "key": "The parent phone shows this name. Leave it empty to use this phone's name.",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 74
+        }
+      },
+      {
+        "comment": "",
+        "key": "Save Phone Name",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 95
+        }
+      },
+      {
+        "comment": "",
+        "key": "Link this phone to a parent phone",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 107
+        }
+      },
+      {
+        "comment": "",
+        "key": "Check the phone name above. It is the name the parent phone shows. Tap the button to get an 8-character code. Type that code on the parent phone in Netlock Parent.",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 111
+        }
+      },
+      {
+        "comment": "",
+        "key": "Getting a code…",
+        "location": {
+          "startingColumn": 41,
+          "startingLine": 119
+        }
+      },
+      {
+        "comment": "",
+        "key": "Get Link Code",
+        "location": {
+          "startingColumn": 63,
+          "startingLine": 119
+        }
+      },
+      {
+        "comment": "",
+        "key": "Enter this code on the parent phone",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 131
+        }
+      },
+      {
+        "comment": "",
+        "key": "Link code %@",
+        "location": {
+          "startingColumn": 37,
+          "startingLine": 142
+        }
+      },
+      {
+        "comment": "",
+        "key": "Code expires in %@",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 149
+        }
+      },
+      {
+        "comment": "",
+        "key": "Code expired",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 150
+        }
+      },
+      {
+        "comment": "",
+        "key": "Waiting for a parent to enter the code…",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 160
+        }
+      },
+      {
+        "comment": "",
+        "key": "Cancel",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 168
+        }
+      },
+      {
+        "comment": "",
+        "key": "Linked to %@",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 185
+        }
+      },
+      {
+        "comment": "",
+        "key": "Waiting for the first sync",
+        "location": {
+          "startingColumn": 30,
+          "startingLine": 193
+        }
+      },
+      {
+        "comment": "",
+        "key": "Last sync %@",
+        "location": {
+          "startingColumn": 30,
+          "startingLine": 189
+        }
+      },
+      {
+        "comment": "",
+        "key": "Syncing…",
+        "location": {
+          "startingColumn": 41,
+          "startingLine": 208
+        }
+      },
+      {
+        "comment": "",
+        "key": "Sync Now",
+        "location": {
+          "startingColumn": 56,
+          "startingLine": 208
+        }
+      },
+      {
+        "comment": "",
+        "key": "Ask a parent for a site",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 222
+        }
+      },
+      {
+        "comment": "",
+        "key": "Type a blocked site or pick one below. Your parent gets a notification and can allow it for a time or say no.",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 226
+        }
+      },
+      {
+        "comment": "",
+        "key": "You already have 5 open requests. Wait for a parent to answer.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 288
+        }
+      },
+      {
+        "comment": "",
+        "key": "Site, like mathsisfun.com",
+        "location": {
+          "startingColumn": 23,
+          "startingLine": 251
+        }
+      },
+      {
+        "comment": "",
+        "key": "Note for your parent (optional)",
+        "location": {
+          "startingColumn": 23,
+          "startingLine": 260
+        }
+      },
+      {
+        "comment": "",
+        "key": "Sending…",
+        "location": {
+          "startingColumn": 57,
+          "startingLine": 277
+        }
+      },
+      {
+        "comment": "",
+        "key": "Send Request",
+        "location": {
+          "startingColumn": 72,
+          "startingLine": 277
+        }
+      },
+      {
+        "comment": "",
+        "key": "Your site requests",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 303
+        }
+      }
+    ]
+  },
+  "version": 1
+}

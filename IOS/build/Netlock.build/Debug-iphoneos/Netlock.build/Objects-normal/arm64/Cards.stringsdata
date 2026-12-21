@@ -1,0 +1,16 @@
+{
+  "source": "/Users/joshcalvert/netlock/IOS/Netlock/Views/Cards.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "Reload status",
+        "location": {
+          "startingColumn": 33,
+          "startingLine": 51
+        }
+      }
+    ]
+  },
+  "version": 1
+}

@@ -1,0 +1,29 @@
+{
+  "" : {
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockWidget-primary.dia",
+    "emit-module-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockWidget-primary-emit-module.d",
+    "emit-module-diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockWidget-primary-emit-module.dia",
+    "pch" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockWidget-primary-Bridging-header.pch",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockWidget-primary.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/NetlockShared/NetlockShared.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockShared.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockShared.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockShared.dia",
+    "index-unit-output-path" : "/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockShared.o",
+    "llvm-bc" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockShared.bc",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockShared.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockShared.swiftdeps",
+    "swiftmodule" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockShared~partial.swiftmodule"
+  },
+  "/Users/joshcalvert/netlock/IOS/NetlockWidget/NetlockWidget.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockWidget.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockWidget.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockWidget.dia",
+    "index-unit-output-path" : "/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockWidget.o",
+    "llvm-bc" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockWidget.bc",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockWidget.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockWidget.swiftdeps",
+    "swiftmodule" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockWidget.build/Objects-normal/arm64/NetlockWidget~partial.swiftmodule"
+  }
+}

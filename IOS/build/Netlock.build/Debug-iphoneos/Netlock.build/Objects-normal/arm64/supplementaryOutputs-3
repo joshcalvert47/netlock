@@ -1,0 +1,51 @@
+{
+  "/Users/joshcalvert/netlock/IOS/Netlock/Parent/ParentSettingsView.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentSettingsView.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentSettingsView.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentSettingsView.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentSettingsView.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentSettingsView.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/Netlock/Parent/ParentTheme.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentTheme.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentTheme.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentTheme.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentTheme.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentTheme.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/Netlock/Parent/UnifiedRootView.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/UnifiedRootView.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/UnifiedRootView.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/UnifiedRootView.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/UnifiedRootView.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/UnifiedRootView.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/Netlock/Services/ActivitySchedule.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ActivitySchedule.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ActivitySchedule.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ActivitySchedule.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ActivitySchedule.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ActivitySchedule.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/Netlock/Services/AppMetadata.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/AppMetadata.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/AppMetadata.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/AppMetadata.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/AppMetadata.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/AppMetadata.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/Netlock/Services/BackgroundRefresh.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/BackgroundRefresh.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/BackgroundRefresh.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/BackgroundRefresh.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/BackgroundRefresh.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/BackgroundRefresh.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/Netlock/Services/BrowserDetector.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/BrowserDetector.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/BrowserDetector.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/BrowserDetector.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/BrowserDetector.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/BrowserDetector.swiftdeps"
+  }
+}

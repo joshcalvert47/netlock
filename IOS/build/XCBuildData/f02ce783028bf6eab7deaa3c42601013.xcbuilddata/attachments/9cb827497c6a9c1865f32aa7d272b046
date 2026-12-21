@@ -1,0 +1,79 @@
+{
+  "" : {
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/NetlockVPN-primary.dia",
+    "emit-module-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/NetlockVPN-primary-emit-module.d",
+    "emit-module-diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/NetlockVPN-primary-emit-module.dia",
+    "pch" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/NetlockVPN-primary-Bridging-header.pch",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/NetlockVPN-primary.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/NetlockShared/NetlockShared.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/NetlockShared.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/NetlockShared.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/NetlockShared.dia",
+    "index-unit-output-path" : "/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/NetlockShared.o",
+    "llvm-bc" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/NetlockShared.bc",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/NetlockShared.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/NetlockShared.swiftdeps",
+    "swiftmodule" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/NetlockShared~partial.swiftmodule"
+  },
+  "/Users/joshcalvert/netlock/IOS/NetlockVPN/DNSMessage.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSMessage.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSMessage.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSMessage.dia",
+    "index-unit-output-path" : "/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSMessage.o",
+    "llvm-bc" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSMessage.bc",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSMessage.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSMessage.swiftdeps",
+    "swiftmodule" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSMessage~partial.swiftmodule"
+  },
+  "/Users/joshcalvert/netlock/IOS/NetlockVPN/DNSProxy.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSProxy.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSProxy.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSProxy.dia",
+    "index-unit-output-path" : "/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSProxy.o",
+    "llvm-bc" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSProxy.bc",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSProxy.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSProxy.swiftdeps",
+    "swiftmodule" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSProxy~partial.swiftmodule"
+  },
+  "/Users/joshcalvert/netlock/IOS/NetlockVPN/DNSUpstream.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSUpstream.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSUpstream.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSUpstream.dia",
+    "index-unit-output-path" : "/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSUpstream.o",
+    "llvm-bc" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSUpstream.bc",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSUpstream.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSUpstream.swiftdeps",
+    "swiftmodule" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DNSUpstream~partial.swiftmodule"
+  },
+  "/Users/joshcalvert/netlock/IOS/NetlockVPN/DomainFilter.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DomainFilter.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DomainFilter.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DomainFilter.dia",
+    "index-unit-output-path" : "/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DomainFilter.o",
+    "llvm-bc" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DomainFilter.bc",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DomainFilter.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DomainFilter.swiftdeps",
+    "swiftmodule" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/DomainFilter~partial.swiftmodule"
+  },
+  "/Users/joshcalvert/netlock/IOS/NetlockVPN/IPv4Packet.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/IPv4Packet.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/IPv4Packet.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/IPv4Packet.dia",
+    "index-unit-output-path" : "/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/IPv4Packet.o",
+    "llvm-bc" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/IPv4Packet.bc",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/IPv4Packet.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/IPv4Packet.swiftdeps",
+    "swiftmodule" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/IPv4Packet~partial.swiftmodule"
+  },
+  "/Users/joshcalvert/netlock/IOS/NetlockVPN/PacketTunnelProvider.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/PacketTunnelProvider.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/PacketTunnelProvider.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/PacketTunnelProvider.dia",
+    "index-unit-output-path" : "/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/PacketTunnelProvider.o",
+    "llvm-bc" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/PacketTunnelProvider.bc",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/PacketTunnelProvider.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/PacketTunnelProvider.swiftdeps",
+    "swiftmodule" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockVPN.build/Objects-normal/arm64/PacketTunnelProvider~partial.swiftmodule"
+  }
+}

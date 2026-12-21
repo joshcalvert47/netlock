@@ -205,6 +205,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Called when the app comes back to the foreground. */
     fun refresh() {
+        // If the filter was taken over and no wait for the allowed hour is
+        // running, take the VPN slot back now instead of waiting for an alarm.
+        if (Prefs.wanted && !Prefs.paused && !FilterState.running.value &&
+            Prefs.reconnectAt <= System.currentTimeMillis()
+        ) {
+            FilterVpnService.start(getApplication())
+        }
         refreshFlags()
         refreshManaged()
         if (_state.value.running) runCanary()

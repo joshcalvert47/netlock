@@ -1,0 +1,51 @@
+{
+  "/Users/joshcalvert/netlock/IOS/Netlock/Parent/ParentBackgroundRefresh.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentBackgroundRefresh.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentBackgroundRefresh.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentBackgroundRefresh.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentBackgroundRefresh.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentBackgroundRefresh.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/Netlock/Parent/ParentComponents.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentComponents.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentComponents.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentComponents.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentComponents.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentComponents.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/Netlock/Parent/ParentKeychain.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentKeychain.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentKeychain.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentKeychain.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentKeychain.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentKeychain.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/Netlock/Parent/ParentModel.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentModel.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentModel.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentModel.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentModel.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentModel.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/Netlock/Parent/ParentNotifier.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentNotifier.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentNotifier.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentNotifier.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentNotifier.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentNotifier.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/Netlock/Parent/ParentPush.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentPush.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentPush.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentPush.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentPush.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentPush.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/Netlock/Parent/ParentRootView.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentRootView.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentRootView.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentRootView.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentRootView.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ParentRootView.swiftdeps"
+  }
+}

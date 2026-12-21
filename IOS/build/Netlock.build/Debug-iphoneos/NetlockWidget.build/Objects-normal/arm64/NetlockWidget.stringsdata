@@ -1,0 +1,40 @@
+{
+  "source": "/Users/joshcalvert/netlock/IOS/NetlockWidget/NetlockWidget.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "%lld blocked today",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 62
+        }
+      },
+      {
+        "comment": "",
+        "key": "Netlock",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 51
+        }
+      },
+      {
+        "comment": "",
+        "key": "Netlock",
+        "location": {
+          "startingColumn": 35,
+          "startingLine": 95
+        }
+      },
+      {
+        "comment": "",
+        "key": "Protection status and today's blocked count.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 96
+        }
+      }
+    ]
+  },
+  "version": 1
+}

@@ -1,0 +1,200 @@
+{
+  "source": "/Users/joshcalvert/netlock/IOS/Netlock/Views/OnboardingView.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "Netlock",
+        "location": {
+          "startingColumn": 13,
+          "startingLine": 207
+        }
+      },
+      {
+        "comment": "",
+        "key": "Setup steps",
+        "location": {
+          "startingColumn": 29,
+          "startingLine": 294
+        }
+      },
+      {
+        "comment": "",
+        "key": "OK",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 213
+        }
+      },
+      {
+        "comment": "",
+        "key": "%lld of %lld",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 256
+        }
+      },
+      {
+        "comment": "",
+        "key": "Back",
+        "location": {
+          "startingColumn": 41,
+          "startingLine": 248
+        }
+      },
+      {
+        "comment": "",
+        "key": "Step %lld of %lld, %@",
+        "location": {
+          "startingColumn": 29,
+          "startingLine": 320
+        }
+      },
+      {
+        "comment": "",
+        "key": "Current",
+        "location": {
+          "startingColumn": 41,
+          "startingLine": 321
+        }
+      },
+      {
+        "comment": "",
+        "key": "Done",
+        "location": {
+          "startingColumn": 62,
+          "startingLine": 321
+        }
+      },
+      {
+        "comment": "",
+        "key": "Not started",
+        "location": {
+          "startingColumn": 71,
+          "startingLine": 321
+        }
+      },
+      {
+        "comment": "",
+        "key": "Takes about two minutes",
+        "location": {
+          "startingColumn": 19,
+          "startingLine": 473
+        }
+      },
+      {
+        "comment": "",
+        "key": "Access granted",
+        "location": {
+          "startingColumn": 23,
+          "startingLine": 518
+        }
+      },
+      {
+        "comment": "",
+        "key": "Adult websites",
+        "location": {
+          "startingColumn": 30,
+          "startingLine": 539
+        }
+      },
+      {
+        "comment": "",
+        "key": "Safari, Chrome and other in-app browsers",
+        "location": {
+          "startingColumn": 30,
+          "startingLine": 541
+        }
+      },
+      {
+        "comment": "",
+        "key": "Filtering every app",
+        "location": {
+          "startingColumn": 23,
+          "startingLine": 590
+        }
+      },
+      {
+        "comment": "",
+        "key": "Netlock becomes the VPN",
+        "location": {
+          "startingColumn": 30,
+          "startingLine": 564
+        }
+      },
+      {
+        "comment": "",
+        "key": "Every app's DNS goes through it, so blocked sites fail everywhere. You can allow another VPN to run for 1 hour in the VPN tab; then Netlock reconnects.",
+        "location": {
+          "startingColumn": 30,
+          "startingLine": 566
+        }
+      },
+      {
+        "comment": "",
+        "key": "Lock selected apps",
+        "location": {
+          "startingColumn": 30,
+          "startingLine": 616
+        }
+      },
+      {
+        "comment": "",
+        "key": "They can't be opened on this iPhone",
+        "location": {
+          "startingColumn": 30,
+          "startingLine": 618
+        }
+      },
+      {
+        "comment": "",
+        "key": "Linked and synced with a parent",
+        "location": {
+          "startingColumn": 23,
+          "startingLine": 691
+        }
+      },
+      {
+        "comment": "",
+        "key": "Required steps have to be finished — protection only works with all of them on.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 777
+        }
+      },
+      {
+        "comment": "",
+        "key": "None selected",
+        "location": {
+          "startingColumn": 39,
+          "startingLine": 982
+        }
+      },
+      {
+        "comment": "",
+        "key": "%lld selected",
+        "location": {
+          "startingColumn": 57,
+          "startingLine": 982
+        }
+      },
+      {
+        "comment": "",
+        "key": "Done",
+        "location": {
+          "startingColumn": 27,
+          "startingLine": 1013
+        }
+      },
+      {
+        "comment": "",
+        "key": "Not yet",
+        "location": {
+          "startingColumn": 36,
+          "startingLine": 1013
+        }
+      }
+    ]
+  },
+  "version": 1
+}

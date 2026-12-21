@@ -1,0 +1,80 @@
+{
+  "source": "/Users/joshcalvert/netlock/IOS/Netlock/Views/Components.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "Protection score %lld of 100",
+        "location": {
+          "startingColumn": 29,
+          "startingLine": 147
+        }
+      },
+      {
+        "comment": "",
+        "key": "%lld",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 134
+        }
+      },
+      {
+        "comment": "",
+        "key": "of 100",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 140
+        }
+      },
+      {
+        "comment": "",
+        "key": "Opens the Settings app at this screen",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 204
+        }
+      },
+      {
+        "comment": "",
+        "key": "Open Settings by hand",
+        "location": {
+          "startingColumn": 16,
+          "startingLine": 205
+        }
+      },
+      {
+        "comment": "",
+        "key": "OK",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 206
+        }
+      },
+      {
+        "comment": "",
+        "key": "iOS wouldn't open this screen directly. Go to %@.",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 208
+        }
+      },
+      {
+        "comment": "",
+        "key": "Setup complete",
+        "location": {
+          "startingColumn": 29,
+          "startingLine": 339
+        }
+      },
+      {
+        "comment": "",
+        "key": "Clear search",
+        "location": {
+          "startingColumn": 37,
+          "startingLine": 370
+        }
+      }
+    ]
+  },
+  "version": 1
+}

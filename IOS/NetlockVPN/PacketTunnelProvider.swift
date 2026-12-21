@@ -13,6 +13,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// server can never collide with something on the real network.
     private static let serverAddress = "198.18.0.2"
     private static let clientAddress = "198.18.0.1"
+    /// Must match `FilterVPNController.providerBundleIdentifier` in the app.
+    private static let providerBundleIdentifier = "com.joshc.Netlock.VPN"
 
     private var proxy: DNSProxy?
 
@@ -109,17 +111,66 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         // this is the code iOS runs at the moment another VPN takes the one
         // VPN slot — usually with the app closed. A deliberate pause is
         // different: the parent gave the slot away, so nothing locks.
-        if !NetlockShared.isPaused {
-            let reason = Self.describe(reason)
-            if NetlockShared.allowOtherVPN {
-                NetlockShared.beginOtherVPNWindow()
-            } else {
-                NetlockShared.clearOtherVPNWindow()
-            }
-            NetlockShared.log("takeover", reason)
-            armLockdown(reason: reason)
+        guard !NetlockShared.isPaused else {
+            completionHandler()
+            return
         }
-        completionHandler()
+        let description = Self.describe(reason)
+        if NetlockShared.allowOtherVPN {
+            NetlockShared.beginOtherVPNWindow()
+        } else {
+            NetlockShared.clearOtherVPNWindow()
+        }
+        NetlockShared.log("takeover", description)
+        armLockdown(reason: description)
+        // Put the filter back without waiting for the app to be opened. iOS
+        // turns off Netlock's on-demand rule when another VPN takes the slot,
+        // so it is re-armed here; if the slot is still taken, the rule starts
+        // the tunnel as soon as it is free.
+        restoreProtection { completionHandler() }
+    }
+
+    /// Re-arms the on-demand rule from the extension, which is the only code
+    /// that runs while the app is closed, and starts the tunnel right away.
+    private func restoreProtection(completion: @escaping () -> Void) {
+        let otherVPNHasHour = NetlockShared.allowOtherVPN
+            && (NetlockShared.otherVPNUntil.map { $0 > Date() } ?? false)
+
+        NETunnelProviderManager.loadAllFromPreferences { managers, _ in
+            guard let manager = managers?.first(where: {
+                ($0.protocolConfiguration as? NETunnelProviderProtocol)?
+                    .providerBundleIdentifier == Self.providerBundleIdentifier
+            }) else {
+                completion()
+                return
+            }
+
+            if otherVPNHasHour {
+                // Another VPN is allowed its hour: keep the rule off so it is
+                // not thrown out on the next network change.
+                guard manager.isOnDemandEnabled else {
+                    completion()
+                    return
+                }
+                manager.isOnDemandEnabled = false
+                manager.saveToPreferences { _ in completion() }
+                return
+            }
+
+            manager.isEnabled = true
+            manager.isOnDemandEnabled = true
+            manager.onDemandRules = [NEOnDemandRuleConnect()]
+            manager.saveToPreferences { error in
+                guard error == nil else {
+                    completion()
+                    return
+                }
+                manager.loadFromPreferences { _ in
+                    try? manager.connection.startVPNTunnel()
+                    completion()
+                }
+            }
+        }
     }
 
     /// Shields every app except Netlock and the essentials, and writes the

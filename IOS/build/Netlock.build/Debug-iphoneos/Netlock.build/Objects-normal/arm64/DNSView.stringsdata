@@ -1,0 +1,24 @@
+{
+  "source": "/Users/joshcalvert/netlock/IOS/Netlock/Views/DNSView.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "Clear log",
+        "location": {
+          "startingColumn": 32,
+          "startingLine": 169
+        }
+      },
+      {
+        "comment": "",
+        "key": "Remove filter VPN",
+        "location": {
+          "startingColumn": 38,
+          "startingLine": 183
+        }
+      }
+    ]
+  },
+  "version": 1
+}

@@ -1,0 +1,29 @@
+{
+  "" : {
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/NetlockSafari-primary.dia",
+    "emit-module-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/NetlockSafari-primary-emit-module.d",
+    "emit-module-diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/NetlockSafari-primary-emit-module.dia",
+    "pch" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/NetlockSafari-primary-Bridging-header.pch",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/NetlockSafari-primary.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/NetlockSafari/ContentBlockerRequestHandler.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/ContentBlockerRequestHandler.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/ContentBlockerRequestHandler.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/ContentBlockerRequestHandler.dia",
+    "index-unit-output-path" : "/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/ContentBlockerRequestHandler.o",
+    "llvm-bc" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/ContentBlockerRequestHandler.bc",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/ContentBlockerRequestHandler.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/ContentBlockerRequestHandler.swiftdeps",
+    "swiftmodule" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/ContentBlockerRequestHandler~partial.swiftmodule"
+  },
+  "/Users/joshcalvert/netlock/IOS/NetlockShared/NetlockShared.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/NetlockShared.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/NetlockShared.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/NetlockShared.dia",
+    "index-unit-output-path" : "/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/NetlockShared.o",
+    "llvm-bc" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/NetlockShared.bc",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/NetlockShared.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/NetlockShared.swiftdeps",
+    "swiftmodule" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSafari.build/Objects-normal/arm64/NetlockShared~partial.swiftmodule"
+  }
+}

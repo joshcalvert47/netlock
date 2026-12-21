@@ -1,0 +1,40 @@
+{
+  "source": "/Users/joshcalvert/netlock/IOS/Netlock/Parent/ParentComponents.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "Clear search",
+        "location": {
+          "startingColumn": 37,
+          "startingLine": 373
+        }
+      },
+      {
+        "comment": "",
+        "key": "Reload children",
+        "location": {
+          "startingColumn": 41,
+          "startingLine": 457
+        }
+      },
+      {
+        "comment": "",
+        "key": "Back",
+        "location": {
+          "startingColumn": 37,
+          "startingLine": 531
+        }
+      },
+      {
+        "comment": "",
+        "key": "Reload child",
+        "location": {
+          "startingColumn": 45,
+          "startingLine": 560
+        }
+      }
+    ]
+  },
+  "version": 1
+}

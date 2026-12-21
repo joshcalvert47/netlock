@@ -1,0 +1,256 @@
+{
+  "source": "/Users/joshcalvert/netlock/IOS/Netlock/Views/ScreenTimeView.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "Daily limit",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 385
+        }
+      },
+      {
+        "comment": "",
+        "key": "App limits",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 169
+        }
+      },
+      {
+        "comment": "",
+        "key": "Minutes a day",
+        "location": {
+          "startingColumn": 34,
+          "startingLine": 137
+        }
+      },
+      {
+        "comment": "",
+        "key": "%lld",
+        "location": {
+          "startingColumn": 34,
+          "startingLine": 150
+        }
+      },
+      {
+        "comment": "",
+        "key": "Fewer minutes",
+        "location": {
+          "startingColumn": 49,
+          "startingLine": 148
+        }
+      },
+      {
+        "comment": "",
+        "key": "More minutes",
+        "location": {
+          "startingColumn": 49,
+          "startingLine": 163
+        }
+      },
+      {
+        "comment": "",
+        "key": "Quiet hours start",
+        "location": {
+          "startingColumn": 25,
+          "startingLine": 313
+        }
+      },
+      {
+        "comment": "",
+        "key": "Quiet hours end",
+        "location": {
+          "startingColumn": 25,
+          "startingLine": 320
+        }
+      },
+      {
+        "comment": "",
+        "key": "Schedule starts",
+        "location": {
+          "startingColumn": 29,
+          "startingLine": 263
+        }
+      },
+      {
+        "comment": "",
+        "key": "Schedule ends",
+        "location": {
+          "startingColumn": 29,
+          "startingLine": 270
+        }
+      },
+      {
+        "comment": "",
+        "key": "Minutes a day",
+        "location": {
+          "startingColumn": 27,
+          "startingLine": 386
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 388
+        }
+      },
+      {
+        "comment": "",
+        "key": "Cancel",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 395
+        }
+      },
+      {
+        "comment": "",
+        "key": "How many minutes a day can these apps and websites be used?",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 399
+        }
+      },
+      {
+        "comment": "",
+        "key": "Blocked apps",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 412
+        }
+      },
+      {
+        "comment": "",
+        "key": "Blocked sites",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 459
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add a site",
+        "location": {
+          "startingColumn": 27,
+          "startingLine": 486
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 492
+        }
+      },
+      {
+        "comment": "",
+        "key": "Remove %@",
+        "location": {
+          "startingColumn": 33,
+          "startingLine": 514
+        }
+      },
+      {
+        "comment": "",
+        "key": "Blocked words",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 529
+        }
+      },
+      {
+        "comment": "",
+        "key": "Built-in words",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 535
+        }
+      },
+      {
+        "comment": "",
+        "key": "%lld built in",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 538
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add a word",
+        "location": {
+          "startingColumn": 27,
+          "startingLine": 568
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 573
+        }
+      },
+      {
+        "comment": "",
+        "key": "Remove %@",
+        "location": {
+          "startingColumn": 33,
+          "startingLine": 595
+        }
+      },
+      {
+        "comment": "",
+        "key": "Remove limit",
+        "location": {
+          "startingColumn": 37,
+          "startingLine": 642
+        }
+      },
+      {
+        "comment": "",
+        "key": "Limit reached for today",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 623
+        }
+      },
+      {
+        "comment": "",
+        "key": "Blocked after %@ a day",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 624
+        }
+      },
+      {
+        "comment": "",
+        "key": "1 item",
+        "location": {
+          "startingColumn": 47,
+          "startingLine": 627
+        }
+      },
+      {
+        "comment": "",
+        "key": "%lld items",
+        "location": {
+          "startingColumn": 58,
+          "startingLine": 627
+        }
+      },
+      {
+        "comment": "",
+        "key": "+%lld more",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 672
+        }
+      }
+    ]
+  },
+  "version": 1
+}

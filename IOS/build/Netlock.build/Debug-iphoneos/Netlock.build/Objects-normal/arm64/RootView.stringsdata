@@ -1,0 +1,32 @@
+{
+  "source": "/Users/joshcalvert/netlock/IOS/Netlock/Views/RootView.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "Netlock",
+        "location": {
+          "startingColumn": 13,
+          "startingLine": 75
+        }
+      },
+      {
+        "comment": "",
+        "key": "OK",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 83
+        }
+      },
+      {
+        "comment": "",
+        "key": "Only your parent phone can change these settings.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 130
+        }
+      }
+    ]
+  },
+  "version": 1
+}

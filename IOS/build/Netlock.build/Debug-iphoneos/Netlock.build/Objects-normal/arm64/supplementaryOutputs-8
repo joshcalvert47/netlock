@@ -1,0 +1,44 @@
+{
+  "/Users/joshcalvert/netlock/IOS/Netlock/NetlockApp.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/NetlockApp.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/NetlockApp.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/NetlockApp.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/NetlockApp.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/NetlockApp.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/Netlock/Views/SafariView.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/SafariView.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/SafariView.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/SafariView.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/SafariView.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/SafariView.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/Netlock/Views/ScreenTimeRequiredView.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ScreenTimeRequiredView.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ScreenTimeRequiredView.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ScreenTimeRequiredView.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ScreenTimeRequiredView.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ScreenTimeRequiredView.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/Netlock/Views/ScreenTimeView.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ScreenTimeView.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ScreenTimeView.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ScreenTimeView.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ScreenTimeView.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/ScreenTimeView.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/Netlock/Views/Theme.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/Theme.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/Theme.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/Theme.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/Theme.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/Theme.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/DerivedSources/GeneratedAssetSymbols.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/GeneratedAssetSymbols.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/GeneratedAssetSymbols.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/GeneratedAssetSymbols.dia",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/GeneratedAssetSymbols.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/Netlock.build/Objects-normal/arm64/GeneratedAssetSymbols.swiftdeps"
+  }
+}

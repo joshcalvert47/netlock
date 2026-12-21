@@ -1,0 +1,224 @@
+{
+  "source": "/Users/joshcalvert/netlock/IOS/Netlock/Parent/ParentRootView.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "Netlock Parent",
+        "location": {
+          "startingColumn": 13,
+          "startingLine": 110
+        }
+      },
+      {
+        "comment": "",
+        "key": "Parent",
+        "location": {
+          "startingColumn": 46,
+          "startingLine": 37
+        }
+      },
+      {
+        "comment": "",
+        "key": "OK",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 116
+        }
+      },
+      {
+        "comment": "",
+        "key": "On the child's phone, open Netlock, go to Settings, then Family link, then Link to a Parent. Tap Get Link Code. Type that code here.",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 237
+        }
+      },
+      {
+        "comment": "",
+        "key": "Join a family when another parent phone already linked the children. That phone shows an 8-character invite code under Settings.",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 256
+        }
+      },
+      {
+        "comment": "",
+        "key": "Link a child phone",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 232
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add a Child",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 245
+        }
+      },
+      {
+        "comment": "",
+        "key": "Join a Family",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 252
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add a Child",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 308
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add a Child",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 357
+        }
+      },
+      {
+        "comment": "",
+        "key": "New alert",
+        "location": {
+          "startingColumn": 49,
+          "startingLine": 406
+        }
+      },
+      {
+        "comment": "",
+        "key": "·",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 416
+        }
+      },
+      {
+        "comment": "",
+        "key": "Show",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 504
+        }
+      },
+      {
+        "comment": "",
+        "key": "Search child or alert",
+        "location": {
+          "startingColumn": 35,
+          "startingLine": 515
+        }
+      },
+      {
+        "comment": "",
+        "key": "Mark all read",
+        "location": {
+          "startingColumn": 34,
+          "startingLine": 529
+        }
+      },
+      {
+        "comment": "",
+        "key": "Cancel",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 683
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add a Child",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 690
+        }
+      },
+      {
+        "comment": "",
+        "key": "On the child's phone, open Netlock, go to Settings, then Family link, then Link to a Parent. Type the 8-character code here.",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 696
+        }
+      },
+      {
+        "comment": "",
+        "key": "ABCD2345",
+        "location": {
+          "startingColumn": 31,
+          "startingLine": 703
+        }
+      },
+      {
+        "comment": "",
+        "key": "Adding…",
+        "location": {
+          "startingColumn": 42,
+          "startingLine": 755
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add Child",
+        "location": {
+          "startingColumn": 56,
+          "startingLine": 755
+        }
+      },
+      {
+        "comment": "",
+        "key": "Cancel",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 785
+        }
+      },
+      {
+        "comment": "",
+        "key": "Join a Family",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 792
+        }
+      },
+      {
+        "comment": "",
+        "key": "On the parent phone that is already linked, open Settings, tap Add Another Parent, and type the 8-character code here.",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 798
+        }
+      },
+      {
+        "comment": "",
+        "key": "ABCD2345",
+        "location": {
+          "startingColumn": 31,
+          "startingLine": 805
+        }
+      },
+      {
+        "comment": "",
+        "key": "Joining…",
+        "location": {
+          "startingColumn": 42,
+          "startingLine": 857
+        }
+      },
+      {
+        "comment": "",
+        "key": "Join Family",
+        "location": {
+          "startingColumn": 57,
+          "startingLine": 857
+        }
+      }
+    ]
+  },
+  "version": 1
+}

@@ -1,0 +1,64 @@
+{
+  "source": "/Users/joshcalvert/netlock/IOS/Netlock/Views/ParentControlsView.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "Authenticator recovery",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 325
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add this secret to Google Authenticator, Authy or another authenticator app. Keep that app somewhere safe. The secret is shown only here.",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 328
+        }
+      },
+      {
+        "comment": "",
+        "key": "SECRET",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 332
+        }
+      },
+      {
+        "comment": "",
+        "key": "LINK",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 339
+        }
+      },
+      {
+        "comment": "",
+        "key": "Done",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 320
+        }
+      },
+      {
+        "comment": "",
+        "key": "Copied link",
+        "location": {
+          "startingColumn": 31,
+          "startingLine": 350
+        }
+      },
+      {
+        "comment": "",
+        "key": "Copy link",
+        "location": {
+          "startingColumn": 47,
+          "startingLine": 350
+        }
+      }
+    ]
+  },
+  "version": 1
+}

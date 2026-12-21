@@ -1,0 +1,29 @@
+{
+  "" : {
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/NetlockSkin-primary.dia",
+    "emit-module-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/NetlockSkin-primary-emit-module.d",
+    "emit-module-diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/NetlockSkin-primary-emit-module.dia",
+    "pch" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/NetlockSkin-primary-Bridging-header.pch",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/NetlockSkin-primary.swiftdeps"
+  },
+  "/Users/joshcalvert/netlock/IOS/NetlockShared/NetlockShared.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/NetlockShared.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/NetlockShared.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/NetlockShared.dia",
+    "index-unit-output-path" : "/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/NetlockShared.o",
+    "llvm-bc" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/NetlockShared.bc",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/NetlockShared.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/NetlockShared.swiftdeps",
+    "swiftmodule" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/NetlockShared~partial.swiftmodule"
+  },
+  "/Users/joshcalvert/netlock/IOS/NetlockSkin/SafariWebExtensionHandler.swift" : {
+    "const-values" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/SafariWebExtensionHandler.swiftconstvalues",
+    "dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/SafariWebExtensionHandler.d",
+    "diagnostics" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/SafariWebExtensionHandler.dia",
+    "index-unit-output-path" : "/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/SafariWebExtensionHandler.o",
+    "llvm-bc" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/SafariWebExtensionHandler.bc",
+    "object" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/SafariWebExtensionHandler.o",
+    "swift-dependencies" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/SafariWebExtensionHandler.swiftdeps",
+    "swiftmodule" : "/Users/joshcalvert/netlock/IOS/build/Netlock.build/Debug-iphoneos/NetlockSkin.build/Objects-normal/arm64/SafariWebExtensionHandler~partial.swiftmodule"
+  }
+}

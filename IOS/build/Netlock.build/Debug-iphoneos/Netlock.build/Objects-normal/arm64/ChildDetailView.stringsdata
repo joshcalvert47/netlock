@@ -1,0 +1,720 @@
+{
+  "source": "/Users/joshcalvert/netlock/IOS/Netlock/Parent/ChildDetailView.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "Unlink %@?",
+        "location": {
+          "startingColumn": 13,
+          "startingLine": 213
+        }
+      },
+      {
+        "comment": "",
+        "key": "Change Child PIN",
+        "location": {
+          "startingColumn": 16,
+          "startingLine": 228
+        }
+      },
+      {
+        "comment": "",
+        "key": "Turn off all limits?",
+        "location": {
+          "startingColumn": 13,
+          "startingLine": 247
+        }
+      },
+      {
+        "comment": "",
+        "key": "Allow %@?",
+        "location": {
+          "startingColumn": 33,
+          "startingLine": 191
+        }
+      },
+      {
+        "comment": "",
+        "key": "Site request",
+        "location": {
+          "startingColumn": 60,
+          "startingLine": 191
+        }
+      },
+      {
+        "comment": "",
+        "key": "Allow for 30 minutes",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 199
+        }
+      },
+      {
+        "comment": "",
+        "key": "Allow for 1 hour",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 200
+        }
+      },
+      {
+        "comment": "",
+        "key": "Allow for 1 day",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 201
+        }
+      },
+      {
+        "comment": "",
+        "key": "Allow for 1 week",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 202
+        }
+      },
+      {
+        "comment": "",
+        "key": "Allow always",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 203
+        }
+      },
+      {
+        "comment": "",
+        "key": "Deny",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 204
+        }
+      },
+      {
+        "comment": "",
+        "key": "Cancel",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 205
+        }
+      },
+      {
+        "comment": "",
+        "key": "Your child asked to open this site.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 209
+        }
+      },
+      {
+        "comment": "",
+        "key": "Your child says: %@",
+        "location": {
+          "startingColumn": 41,
+          "startingLine": 209
+        }
+      },
+      {
+        "comment": "",
+        "key": "Your child asked to open this site.",
+        "location": {
+          "startingColumn": 71,
+          "startingLine": 209
+        }
+      },
+      {
+        "comment": "",
+        "key": "Unlink",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 217
+        }
+      },
+      {
+        "comment": "",
+        "key": "Cancel",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 224
+        }
+      },
+      {
+        "comment": "",
+        "key": "The child phone stops syncing with this parent phone. Its filter keeps working with the settings already applied.",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 226
+        }
+      },
+      {
+        "comment": "",
+        "key": "6-digit PIN",
+        "location": {
+          "startingColumn": 23,
+          "startingLine": 229
+        }
+      },
+      {
+        "comment": "",
+        "key": "Save",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 231
+        }
+      },
+      {
+        "comment": "",
+        "key": "Cancel",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 240
+        }
+      },
+      {
+        "comment": "",
+        "key": "Enter a new 6-digit PIN for %@. The child phone applies it on its next sync. Use this if the child forgot the PIN.",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 244
+        }
+      },
+      {
+        "comment": "",
+        "key": "Turn off all limits",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 251
+        }
+      },
+      {
+        "comment": "",
+        "key": "Cancel",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 252
+        }
+      },
+      {
+        "comment": "",
+        "key": "Clears the daily screen time limit, app limits, the app schedule and Quiet hours. Blocked apps, sites and words stay. Changes apply when the child phone next syncs.",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 254
+        }
+      },
+      {
+        "comment": "",
+        "key": "No site requests from this child phone yet.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 405
+        }
+      },
+      {
+        "comment": "",
+        "key": "30 minutes",
+        "location": {
+          "startingColumn": 44,
+          "startingLine": 452
+        }
+      },
+      {
+        "comment": "",
+        "key": "1 hour",
+        "location": {
+          "startingColumn": 44,
+          "startingLine": 453
+        }
+      },
+      {
+        "comment": "",
+        "key": "1 day",
+        "location": {
+          "startingColumn": 44,
+          "startingLine": 454
+        }
+      },
+      {
+        "comment": "",
+        "key": "1 week",
+        "location": {
+          "startingColumn": 44,
+          "startingLine": 455
+        }
+      },
+      {
+        "comment": "",
+        "key": "Always",
+        "location": {
+          "startingColumn": 44,
+          "startingLine": 456
+        }
+      },
+      {
+        "comment": "",
+        "key": "Saving…",
+        "location": {
+          "startingColumn": 70,
+          "startingLine": 458
+        }
+      },
+      {
+        "comment": "",
+        "key": "Allow…",
+        "location": {
+          "startingColumn": 84,
+          "startingLine": 458
+        }
+      },
+      {
+        "comment": "",
+        "key": "Deny",
+        "location": {
+          "startingColumn": 42,
+          "startingLine": 470
+        }
+      },
+      {
+        "comment": "",
+        "key": "Asks you to confirm, then clears the daily limit, app limits, schedule and Quiet hours",
+        "location": {
+          "startingColumn": 32,
+          "startingLine": 624
+        }
+      },
+      {
+        "comment": "",
+        "key": "No blocked words yet. Add a word below to block it in site names and searches.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 646
+        }
+      },
+      {
+        "comment": "",
+        "key": "Remove %@",
+        "location": {
+          "startingColumn": 49,
+          "startingLine": 668
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add a word",
+        "location": {
+          "startingColumn": 27,
+          "startingLine": 679
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 685
+        }
+      },
+      {
+        "comment": "",
+        "key": "No app limits yet. Add one below to give an app or website a daily limit.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 700
+        }
+      },
+      {
+        "comment": "",
+        "key": "The child phone has not shared its app list yet.",
+        "location": {
+          "startingColumn": 37,
+          "startingLine": 755
+        }
+      },
+      {
+        "comment": "",
+        "key": "All shared apps already have a limit.",
+        "location": {
+          "startingColumn": 90,
+          "startingLine": 755
+        }
+      },
+      {
+        "comment": "",
+        "key": "Hides the app list",
+        "location": {
+          "startingColumn": 54,
+          "startingLine": 772
+        }
+      },
+      {
+        "comment": "",
+        "key": "Shows a searchable list of apps",
+        "location": {
+          "startingColumn": 77,
+          "startingLine": 772
+        }
+      },
+      {
+        "comment": "",
+        "key": "Fewer minutes",
+        "location": {
+          "startingColumn": 49,
+          "startingLine": 728
+        }
+      },
+      {
+        "comment": "",
+        "key": "More minutes",
+        "location": {
+          "startingColumn": 49,
+          "startingLine": 738
+        }
+      },
+      {
+        "comment": "",
+        "key": "Remove limit",
+        "location": {
+          "startingColumn": 49,
+          "startingLine": 745
+        }
+      },
+      {
+        "comment": "",
+        "key": "%lld min a day",
+        "location": {
+          "startingColumn": 38,
+          "startingLine": 714
+        }
+      },
+      {
+        "comment": "",
+        "key": "No apps match “%@”.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 797
+        }
+      },
+      {
+        "comment": "",
+        "key": "%lld more. Type to narrow the list.",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 825
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add a limit for %@",
+        "location": {
+          "startingColumn": 49,
+          "startingLine": 818
+        }
+      },
+      {
+        "comment": "",
+        "key": "The child phone has not shared its app list yet.",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 861
+        }
+      },
+      {
+        "comment": "",
+        "key": "Starts",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 850
+        }
+      },
+      {
+        "comment": "",
+        "key": "Ends",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 855
+        }
+      },
+      {
+        "comment": "",
+        "key": "Starts",
+        "location": {
+          "startingColumn": 21,
+          "startingLine": 948
+        }
+      },
+      {
+        "comment": "",
+        "key": "Ends",
+        "location": {
+          "startingColumn": 21,
+          "startingLine": 957
+        }
+      },
+      {
+        "comment": "",
+        "key": "Minutes a day",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 985
+        }
+      },
+      {
+        "comment": "",
+        "key": "%lld",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 999
+        }
+      },
+      {
+        "comment": "",
+        "key": "Fewer minutes",
+        "location": {
+          "startingColumn": 41,
+          "startingLine": 997
+        }
+      },
+      {
+        "comment": "",
+        "key": "More minutes",
+        "location": {
+          "startingColumn": 41,
+          "startingLine": 1013
+        }
+      },
+      {
+        "comment": "",
+        "key": "No blocked sites yet. Add a site below.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 1141
+        }
+      },
+      {
+        "comment": "",
+        "key": "Remove %@",
+        "location": {
+          "startingColumn": 49,
+          "startingLine": 1162
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add a site, like example.com",
+        "location": {
+          "startingColumn": 27,
+          "startingLine": 1173
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 1180
+        }
+      },
+      {
+        "comment": "",
+        "key": "No allowed sites yet. An allowed site always opens, even when it is blocked or holds a blocked word.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 1192
+        }
+      },
+      {
+        "comment": "",
+        "key": "Allow for",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 1241
+        }
+      },
+      {
+        "comment": "",
+        "key": "Remove %@",
+        "location": {
+          "startingColumn": 49,
+          "startingLine": 1219
+        }
+      },
+      {
+        "comment": "",
+        "key": "Add a site, like example.com",
+        "location": {
+          "startingColumn": 27,
+          "startingLine": 1230
+        }
+      },
+      {
+        "comment": "",
+        "key": "Allow Site",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 1251
+        }
+      },
+      {
+        "comment": "",
+        "key": "No activity reported by this child phone yet.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 1269
+        }
+      },
+      {
+        "comment": "",
+        "key": "No activity matches “%@”.",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 1279
+        }
+      },
+      {
+        "comment": "",
+        "key": "Unlink",
+        "location": {
+          "startingColumn": 44,
+          "startingLine": 1298
+        }
+      },
+      {
+        "comment": "",
+        "key": "Save Name",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 1343
+        }
+      },
+      {
+        "comment": "",
+        "key": "The child asked to change: %@",
+        "location": {
+          "startingColumn": 34,
+          "startingLine": 1548
+        }
+      },
+      {
+        "comment": "",
+        "key": "Change request",
+        "location": {
+          "startingColumn": 38,
+          "startingLine": 1528
+        }
+      },
+      {
+        "comment": "",
+        "key": "Waiting for the child phone to sync the change.",
+        "location": {
+          "startingColumn": 38,
+          "startingLine": 1562
+        }
+      },
+      {
+        "comment": "",
+        "key": "Done",
+        "location": {
+          "startingColumn": 38,
+          "startingLine": 1570
+        }
+      },
+      {
+        "comment": "",
+        "key": "Accept",
+        "location": {
+          "startingColumn": 42,
+          "startingLine": 1584
+        }
+      },
+      {
+        "comment": "",
+        "key": "Decline",
+        "location": {
+          "startingColumn": 42,
+          "startingLine": 1598
+        }
+      },
+      {
+        "comment": "",
+        "key": "Open child page",
+        "location": {
+          "startingColumn": 42,
+          "startingLine": 1622
+        }
+      },
+      {
+        "comment": "",
+        "key": "Decline",
+        "location": {
+          "startingColumn": 42,
+          "startingLine": 1635
+        }
+      },
+      {
+        "comment": "",
+        "key": "Close",
+        "location": {
+          "startingColumn": 34,
+          "startingLine": 1664
+        }
+      },
+      {
+        "comment": "",
+        "key": "Close",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 1672
+        }
+      },
+      {
+        "comment": "",
+        "key": "\"%@\"",
+        "location": {
+          "startingColumn": 34,
+          "startingLine": 1760
+        }
+      },
+      {
+        "comment": "",
+        "key": "Done",
+        "location": {
+          "startingColumn": 38,
+          "startingLine": 1778
+        }
+      },
+      {
+        "comment": "",
+        "key": "Deny",
+        "location": {
+          "startingColumn": 42,
+          "startingLine": 1808
+        }
+      },
+      {
+        "comment": "",
+        "key": "Done",
+        "location": {
+          "startingColumn": 38,
+          "startingLine": 1825
+        }
+      },
+      {
+        "comment": "",
+        "key": "Close",
+        "location": {
+          "startingColumn": 34,
+          "startingLine": 1850
+        }
+      },
+      {
+        "comment": "",
+        "key": "Close",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 1858
+        }
+      }
+    ]
+  },
+  "version": 1
+}

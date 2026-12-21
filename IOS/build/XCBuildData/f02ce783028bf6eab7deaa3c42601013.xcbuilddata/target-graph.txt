@@ -1,0 +1,12 @@
+Target dependency graph (6 targets)
+Target 'Netlock' in project 'Netlock'
+➜ Explicit dependency on target 'NetlockSafari' in project 'Netlock'
+➜ Explicit dependency on target 'NetlockSkin' in project 'Netlock'
+➜ Explicit dependency on target 'NetlockVPN' in project 'Netlock'
+➜ Explicit dependency on target 'NetlockActivity' in project 'Netlock'
+➜ Explicit dependency on target 'NetlockWidget' in project 'Netlock'
+Target 'NetlockWidget' in project 'Netlock' (no dependencies)
+Target 'NetlockActivity' in project 'Netlock' (no dependencies)
+Target 'NetlockVPN' in project 'Netlock' (no dependencies)
+Target 'NetlockSkin' in project 'Netlock' (no dependencies)
+Target 'NetlockSafari' in project 'Netlock' (no dependencies)

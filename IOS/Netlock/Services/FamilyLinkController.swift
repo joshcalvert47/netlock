@@ -379,12 +379,14 @@ final class FamilyLinkController {
     }
 
     private init() {
-        migrateCredentialsToKeychain()
         childId = FamilyKeychain.readChildId()
         secret = FamilyKeychain.readSecret()
         linked = defaults.bool(forKey: Key.linked)
         parentName = defaults.string(forKey: Key.parentName)
         phoneName = defaults.string(forKey: Key.phoneName) ?? ""
+        migrateCredentialsToKeychain()
+        childId = FamilyKeychain.readChildId()
+        secret = FamilyKeychain.readSecret()
         appliedVersion = defaults.integer(forKey: Key.appliedVersion)
         linkCode = defaults.string(forKey: Key.code)
         pushToken = defaults.string(forKey: Key.pushToken)

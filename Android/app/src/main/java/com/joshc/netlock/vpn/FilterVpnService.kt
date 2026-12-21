@@ -12,6 +12,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import com.joshc.netlock.MainActivity
 import com.joshc.netlock.R
@@ -41,6 +43,9 @@ class FilterVpnService : VpnService() {
         private const val CHANNEL = "filter"
         private const val NOTIFICATION_ID = 1
         private const val REVOKED_ID = 2
+
+        /** How often the service checks whether the VPN slot is free again. */
+        private const val RECONNECT_MS = 1000L
 
         /** Reserved for the tunnel. It never collides with a real network. */
         private const val CLIENT = "10.111.222.1"
@@ -74,12 +79,30 @@ class FilterVpnService : VpnService() {
 
     private var tun: ParcelFileDescriptor? = null
     private var proxy: DnsProxy? = null
+    private val handler = Handler(Looper.getMainLooper())
+
+    /** True while the service stays up and waits for the VPN slot to free. */
+    private var waiting = false
+
+    private val retry = object : Runnable {
+        override fun run() {
+            if (!waiting) return
+            if (!Prefs.wanted || Prefs.paused) {
+                stopReconnect()
+                stopFilter()
+                stopSelf()
+                return
+            }
+            startFilter()
+        }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_PAUSE -> {
                 Prefs.paused = true
                 Prefs.wanted = true
+                stopReconnect()
                 Reconnect.cancel(this)
                 EventLog.log("filter", "Filter paused for another VPN")
                 stopFilter()
@@ -90,6 +113,7 @@ class FilterVpnService : VpnService() {
             ACTION_STOP -> {
                 Prefs.wanted = false
                 Prefs.paused = false
+                stopReconnect()
                 Reconnect.cancel(this)
                 EventLog.log("filter", "Filter turned off")
                 stopFilter()
@@ -99,6 +123,7 @@ class FilterVpnService : VpnService() {
 
             ACTION_RESTART -> {
                 Prefs.paused = false
+                stopReconnect()
                 stopFilter()
                 startFilter()
                 return START_STICKY
@@ -112,9 +137,9 @@ class FilterVpnService : VpnService() {
         return START_STICKY
     }
 
-    private fun startFilter() {
-        if (tun != null) return
-        startForegroundNow()
+    private fun startFilter(): Boolean {
+        if (tun != null) return true
+        if (!waiting) startForegroundNow()
 
         val descriptor = try {
             val builder = Builder()
@@ -139,17 +164,18 @@ class FilterVpnService : VpnService() {
             if (reclaiming && !Prefs.paused) {
                 Prefs.revoked = true
                 FilterState.setRevoked(true)
-                EventLog.log("filter", "Another VPN holds the slot. Will try again.")
-                Reconnect.scheduleIn(this, Reconnect.RETRY_MS)
+                waitForSlot()
             } else {
                 EventLog.log("filter", "Could not start: consent refused or another VPN holds the slot")
                 Prefs.wanted = false
+                stopReconnect()
+                stopFilter()
+                stopSelf()
             }
-            stopFilter()
-            stopSelf()
-            return
+            return false
         }
 
+        stopReconnect()
         tun = descriptor
         val filter = DomainFilter.load(this, listOf(DOH_HOST))
         proxy = DnsProxy(
@@ -179,7 +205,31 @@ class FilterVpnService : VpnService() {
         Prefs.revoked = false
         FilterState.setRevoked(false)
         FilterState.setRunning(true)
+        getSystemService(NotificationManager::class.java).cancel(REVOKED_ID)
+        startForegroundNow()
         EventLog.log("filter", "Filter started")
+        return true
+    }
+
+    /**
+     * Keeps the service alive in the foreground and checks for a free VPN slot
+     * every second. Android gives no callback when the other VPN is turned off,
+     * so this is what takes the slot back at once instead of waiting for the
+     * app to be opened.
+     */
+    private fun waitForSlot() {
+        if (!waiting) {
+            waiting = true
+            EventLog.log("filter", "Another VPN holds the slot. Will try again.")
+        }
+        startForegroundWaiting()
+        handler.removeCallbacks(retry)
+        handler.postDelayed(retry, RECONNECT_MS)
+    }
+
+    private fun stopReconnect() {
+        waiting = false
+        handler.removeCallbacks(retry)
     }
 
     /**
@@ -229,6 +279,7 @@ class FilterVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        stopReconnect()
         stopFilter()
         super.onDestroy()
     }
@@ -236,22 +287,36 @@ class FilterVpnService : VpnService() {
     /**
      * The system calls this when another VPN app takes the one VPN slot. With
      * Allow other VPNs on, let it run for one hour and then try to take the
-     * slot back. When off, try to take it back at once.
+     * slot back. When off, keep the service up and take the slot back the
+     * moment it is free.
      */
     override fun onRevoke() {
         super.onRevoke()
-        stopFilter()
         Prefs.revoked = true
         Prefs.wanted = true
         FilterState.setRevoked(true)
+        if (!Prefs.paused && !Prefs.allowOtherVPN) {
+            // Stay in the foreground and poll instead of stopping: the system
+            // gives no callback when the other VPN is turned off, and a restart
+            // from the background can be refused.
+            proxy?.shutdown()
+            proxy = null
+            tun?.close()
+            tun = null
+            FilterState.reset()
+            notifyRevoked()
+            EventLog.log("takeover", "Another VPN took the connection. Netlock is reconnecting.")
+            startForegroundWaiting()
+            waiting = true
+            handler.removeCallbacks(retry)
+            handler.post(retry)
+            return
+        }
+        stopReconnect()
+        stopFilter()
         if (!Prefs.paused) {
-            if (Prefs.allowOtherVPN) {
-                Reconnect.scheduleIn(this, Reconnect.HOUR_MS)
-                EventLog.log("takeover", "Another VPN took the connection. Netlock reconnects in 1 hour.")
-            } else {
-                Reconnect.scheduleIn(this, Reconnect.QUICK_MS)
-                EventLog.log("takeover", "Another VPN took the connection. Netlock is reconnecting.")
-            }
+            Reconnect.scheduleIn(this, Reconnect.HOUR_MS)
+            EventLog.log("takeover", "Another VPN took the connection. Netlock reconnects in 1 hour.")
         } else {
             EventLog.log("takeover", "Another VPN took the connection")
         }
@@ -292,6 +357,30 @@ class FilterVpnService : VpnService() {
             )
             .build()
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    /** Foreground while waiting for the VPN slot, so the wait is visible and
+     *  the service is not stopped in the background. */
+    private fun startForegroundWaiting() {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(CHANNEL) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL,
+                    getString(R.string.filter_channel),
+                    NotificationManager.IMPORTANCE_LOW
+                )
+            )
+        }
+        val notification = notificationBuilder()
+            .setContentText(getString(R.string.notify_other_vpn_text_off))
+            .setOngoing(true)
+            .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
