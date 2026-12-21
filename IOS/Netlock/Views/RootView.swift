@@ -14,6 +14,7 @@ struct RootView: View {
     @AppStorage("didCompleteOnboarding") private var didCompleteOnboarding = false
     @AppStorage("protectThisPhone") private var protectThisPhone = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showOnboarding = false
     @State private var tab: AppTab = .protection
     /// A screen is built the first time it is opened and then kept, so launch
@@ -153,6 +154,8 @@ struct RootView: View {
 
         return content()
             .opacity(isCurrent ? 1 : 0)
+            .offset(y: isCurrent || reduceMotion ? 0 : 8)
+            .scaleEffect(isCurrent || reduceMotion ? 1 : 0.985, anchor: .top)
             .allowsHitTesting(isCurrent)
             .accessibilityHidden(!isCurrent)
     }

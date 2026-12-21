@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -679,24 +682,29 @@ private fun AlertsPage(
                 title = "Child activity",
                 footer = "Newest first. Tap a request to answer it, or any other alert to open the child page."
             ) {
-                val items = alerts.take(40)
-                items.forEachIndexed { index, item ->
-                    val isSiteRequest = item.event.kind == "request" &&
-                        item.child.requests.any { it.id == item.event.id }
-                    val openRow: () -> Unit = when {
-                        isSiteRequest -> { { onReviewRequest(item.child.childId, item.event.id) } }
-                        item.event.kind == "request" -> { { onOpenChange(item.child.childId, item.event.id) } }
-                        else -> { { onOpenChild(item.child.childId) } }
+                val rows = alerts.take(40)
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                ) {
+                    itemsIndexed(rows, key = { _, item -> "${item.child.childId}-${item.event.id}" }) { index, item ->
+                        val isSiteRequest = item.event.kind == "request" &&
+                            item.child.requests.any { it.id == item.event.id }
+                        val openRow: () -> Unit = when {
+                            isSiteRequest -> { { onReviewRequest(item.child.childId, item.event.id) } }
+                            item.event.kind == "request" -> { { onOpenChange(item.child.childId, item.event.id) } }
+                            else -> { { onOpenChild(item.child.childId) } }
+                        }
+                        AlertRow(
+                            child = item.child,
+                            event = item.event,
+                            onUnlink = if (item.event.kind == "unlink") {
+                                { confirmUnlink = item }
+                            } else null,
+                            onOpen = openRow
+                        )
+                        if (index != rows.lastIndex) ParentDivider()
                     }
-                    AlertRow(
-                        child = item.child,
-                        event = item.event,
-                        onUnlink = if (item.event.kind == "unlink") {
-                            { confirmUnlink = item }
-                        } else null,
-                        onOpen = openRow
-                    )
-                    if (index != items.lastIndex) ParentDivider()
                 }
             }
         }
@@ -1273,6 +1281,7 @@ private fun ChildDetailScreen(
     var showPinChange by remember { mutableStateOf(false) }
     var newPin by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
+    var showResetLimits by remember(child.childId) { mutableStateOf(false) }
 
     LaunchedEffect(child.childId) { model.markViewed(child.childId) }
     LaunchedEffect(child.events) { model.markViewed(child.childId) }
@@ -1321,54 +1330,66 @@ private fun ChildDetailScreen(
                 onBack = onClose,
                 onReload = { model.refresh(silent = true) }
             ) {
-                statusSection(child)
-                requestsSection(
-                    child = child,
-                    onAnswer = { request, allow, minutes ->
-                        model.answerRequest(child.childId, request.id, allow, minutes)
-                    },
-                    onOpen = { request ->
-                        model.reviewRequest(child.childId, request.id)
-                    }
-                )
-                filtersSection(child, draft, ::set)
-                blockingSection(
-                    child = child,
-                    draft = draft,
-                    set = ::set,
-                    newSite = newSite,
-                    onNewSite = { newSite = it },
-                    newAllow = newAllow,
-                    onNewAllow = { newAllow = it },
-                    allowDuration = allowDuration,
-                    onAllowDuration = { allowDuration = it },
-                    newKeyword = newKeyword,
-                    onNewKeyword = { newKeyword = it },
-                    onOpenApps = { showApps = true },
-                    onError = { localError = it }
-                )
-                timeLimitsSection(child = child, draft = draft, set = ::set)
-                schedulesSection(child = child, draft = draft, set = ::set)
-                phoneLocksSection(draft, ::set)
-                childPinSection(
-                    onOpen = {
-                        newPin = ""
-                        pinError = null
-                        showPinChange = true
-                    }
-                )
-                activitySection(child, onUnlink = { showUnlink = true })
-                thisChildSection(
-                    child = child,
-                    nameDraft = nameDraft,
-                    onName = { nameDraft = it.take(60) },
-                    onRename = { model.rename(child.childId, nameDraft) },
-                    onUnlink = { showUnlink = true }
-                )
+                StaggeredEntrance(child.childId, 0) { statusSection(child) }
+                StaggeredEntrance(child.childId, 1) {
+                    requestsSection(
+                        child = child,
+                        onAnswer = { request, allow, minutes ->
+                            model.answerRequest(child.childId, request.id, allow, minutes)
+                        },
+                        onOpen = { request ->
+                            model.reviewRequest(child.childId, request.id)
+                        }
+                    )
+                }
+                StaggeredEntrance(child.childId, 2) { filtersSection(child, draft, ::set) }
+                StaggeredEntrance(child.childId, 3) {
+                    blockingSection(
+                        child = child,
+                        draft = draft,
+                        set = ::set,
+                        newSite = newSite,
+                        onNewSite = { newSite = it },
+                        newAllow = newAllow,
+                        onNewAllow = { newAllow = it },
+                        allowDuration = allowDuration,
+                        onAllowDuration = { allowDuration = it },
+                        newKeyword = newKeyword,
+                        onNewKeyword = { newKeyword = it },
+                        onOpenApps = { showApps = true },
+                        onError = { localError = it }
+                    )
+                }
+                StaggeredEntrance(child.childId, 4) {
+                    timeLimitsSection(child = child, draft = draft, set = ::set, onResetLimits = { showResetLimits = true })
+                }
+                StaggeredEntrance(child.childId, 5) { schedulesSection(child = child, draft = draft, set = ::set) }
+                StaggeredEntrance(child.childId, 6) { phoneLocksSection(draft, ::set) }
+                StaggeredEntrance(child.childId, 7) {
+                    childPinSection(
+                        onOpen = {
+                            newPin = ""
+                            pinError = null
+                            showPinChange = true
+                        }
+                    )
+                }
+                StaggeredEntrance(child.childId, 8) { activitySection(child, onUnlink = { showUnlink = true }) }
+                StaggeredEntrance(child.childId, 9) {
+                    thisChildSection(
+                        child = child,
+                        nameDraft = nameDraft,
+                        onName = { nameDraft = it.take(60) },
+                        onRename = { model.rename(child.childId, nameDraft) },
+                        onUnlink = { showUnlink = true }
+                    )
+                }
                 val message = localError ?: state.error
                 if (message != null) {
-                    SectionCard {
-                        Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.red)
+                    StaggeredEntrance(child.childId, 10) {
+                        SectionCard {
+                            Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.red)
+                        }
                     }
                 }
             }
@@ -1420,6 +1441,34 @@ private fun ChildDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { model.clearPendingRequest() }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showResetLimits) {
+        AlertDialog(
+            onDismissRequest = { showResetLimits = false },
+            title = { Text("Turn off all limits?") },
+            text = {
+                Text("This turns off the daily screen time limit, all app limits, the app schedule and Quiet hours for ${child.name}. Blocked apps, sites and words stay the same. The child phone gets the change on its next sync.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showResetLimits = false
+                    set {
+                        it.copy(
+                            dailyLimit = 0,
+                            appLimits = emptyList(),
+                            scheduleOn = false,
+                            scheduleApps = emptyList(),
+                            quietOn = false,
+                            paused = false
+                        )
+                    }
+                }) { Text("Turn off", color = palette.red) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetLimits = false }) { Text("Cancel") }
             }
         )
     }
@@ -1617,20 +1666,29 @@ private fun ColumnScope.keywordsContent(
             }
         }
     }
-    draft.keywords.forEach { word ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SymbolTile(Icons.Rounded.Edit, p.body)
-                Text(word, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                IconButton(onClick = { set { it.copy(keywords = it.keywords.filterNot { w -> w == word }) } }) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Remove $word", tint = p.body)
+    if (draft.keywords.isEmpty()) {
+        Text("No extra words yet. Add one below.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            items(draft.keywords, key = { it }) { word ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    SymbolTile(Icons.Rounded.Edit, p.body)
+                    Text(word, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    IconButton(onClick = { set { it.copy(keywords = it.keywords.filterNot { w -> w == word }) } }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Remove $word", tint = p.body)
+                    }
                 }
+                ParentDivider()
             }
-            ParentDivider()
         }
+    }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1663,38 +1721,43 @@ private fun ColumnScope.appLimitsContent(child: ChildRecord, draft: ChildSetting
         AppMetadataStore.prefetch(context, apps.map { it.id })
     }
         if (draft.appLimits.isEmpty()) {
-            Text("No app limits yet.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+            Text("No app limits yet. Add one below.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
         } else {
-            draft.appLimits.forEach { limit ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AppIcon(limit.id, p.body)
-                    Column(Modifier.weight(1f)) {
-                        Text(appName(limit.id), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${limit.minutes} min a day", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
+                items(draft.appLimits, key = { it.id }) { limit ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppIcon(limit.id, p.body)
+                        Column(Modifier.weight(1f)) {
+                            Text(appName(limit.id), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${limit.minutes} min a day", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+                        }
+                        IconButton(onClick = {
+                            set { current ->
+                                current.copy(appLimits = current.appLimits.map {
+                                    if (it.id == limit.id) it.copy(minutes = (it.minutes - 15).coerceAtLeast(15)) else it
+                                })
+                            }
+                        }) { Icon(Icons.Rounded.Remove, contentDescription = "Fewer minutes for ${appName(limit.id)}", tint = p.body) }
+                        IconButton(onClick = {
+                            set { current ->
+                                current.copy(appLimits = current.appLimits.map {
+                                    if (it.id == limit.id) it.copy(minutes = (it.minutes + 15).coerceAtMost(720)) else it
+                                })
+                            }
+                        }) { Icon(Icons.Rounded.Add, contentDescription = "More minutes for ${appName(limit.id)}", tint = p.body) }
+                        IconButton(onClick = {
+                            set { current -> current.copy(appLimits = current.appLimits.filterNot { it.id == limit.id }) }
+                        }) { Icon(Icons.Rounded.Close, contentDescription = "Remove limit for ${appName(limit.id)}", tint = p.body) }
                     }
-                    IconButton(onClick = {
-                        set { current ->
-                            current.copy(appLimits = current.appLimits.map {
-                                if (it.id == limit.id) it.copy(minutes = (it.minutes - 15).coerceAtLeast(15)) else it
-                            })
-                        }
-                    }) { Icon(Icons.Rounded.Remove, contentDescription = "Fewer minutes", tint = p.body) }
-                    IconButton(onClick = {
-                        set { current ->
-                            current.copy(appLimits = current.appLimits.map {
-                                if (it.id == limit.id) it.copy(minutes = (it.minutes + 15).coerceAtMost(720)) else it
-                            })
-                        }
-                    }) { Icon(Icons.Rounded.Add, contentDescription = "More minutes", tint = p.body) }
-                    IconButton(onClick = {
-                        set { current -> current.copy(appLimits = current.appLimits.filterNot { it.id == limit.id }) }
-                    }) { Icon(Icons.Rounded.Close, contentDescription = "Remove limit", tint = p.body) }
+                    ParentDivider()
                 }
-                ParentDivider()
             }
         }
         if (available.isEmpty()) {
@@ -1917,12 +1980,15 @@ private fun blockingSection(
 private fun timeLimitsSection(
     child: ChildRecord,
     draft: ChildSettings,
-    set: ((ChildSettings) -> ChildSettings) -> Unit
+    set: ((ChildSettings) -> ChildSettings) -> Unit,
+    onResetLimits: () -> Unit
 ) {
     CardGroup(
         title = "Time limits",
         footer = "The daily limit stops all apps and websites after the chosen minutes. App limits block each chosen app after its daily minutes. Pausing lifts app limits, quiet hours and the schedule until you turn it off."
     ) {
+        val hasLimits = draft.dailyLimit > 0 || draft.appLimits.isNotEmpty() ||
+            draft.scheduleOn || draft.quietOn || draft.paused
         Column(
             modifier = Modifier.fillMaxWidth().animateContentSize(),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1931,6 +1997,13 @@ private fun timeLimitsSection(
             ParentDivider()
             SubHeader("App limits")
             appLimitsContent(child, draft, set)
+            ParentDivider()
+            GlassButton(
+                text = "Turn off all limits",
+                onClick = onResetLimits,
+                prominent = false,
+                enabled = hasLimits
+            )
         }
     }
 }
@@ -2027,19 +2100,28 @@ private fun ColumnScope.blockedSitesContent(
             }
         }
     }
-        draft.sites.forEach { site ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+        if (draft.sites.isEmpty()) {
+            Text("No blocked sites yet. Add one below.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
-                SymbolTile(Icons.Rounded.Public, p.body)
-                Text(site, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                IconButton(onClick = { set { it.copy(sites = it.sites.filterNot { s -> s == site }) } }) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Remove $site", tint = p.body)
+                items(draft.sites, key = { it }) { site ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SymbolTile(Icons.Rounded.Public, p.body)
+                        Text(site, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        IconButton(onClick = { set { it.copy(sites = it.sites.filterNot { s -> s == site }) } }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Remove $site", tint = p.body)
+                        }
+                    }
+                    ParentDivider()
                 }
             }
-            ParentDivider()
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2088,22 +2170,31 @@ private fun ColumnScope.allowedSitesContent(
             )
         }
     }
-        draft.allow.forEach { site ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+        if (draft.allow.isEmpty()) {
+            Text("No allowed sites yet. Add one below.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
-                SymbolTile(Icons.Rounded.VerifiedUser, p.accent)
-                Column(Modifier.weight(1f)) {
-                    Text(site.domain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(expiryText(site.until), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.body)
-                }
-                IconButton(onClick = { set { it.copy(allow = it.allow.filterNot { a -> a.domain == site.domain }) } }) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Remove ${site.domain}", tint = p.body)
+                items(draft.allow, key = { it.domain }) { site ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SymbolTile(Icons.Rounded.VerifiedUser, p.accent)
+                        Column(Modifier.weight(1f)) {
+                            Text(site.domain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(expiryText(site.until), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+                        }
+                        IconButton(onClick = { set { it.copy(allow = it.allow.filterNot { a -> a.domain == site.domain }) } }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Remove ${site.domain}", tint = p.body)
+                        }
+                    }
+                    ParentDivider()
                 }
             }
-            ParentDivider()
         }
         OutlinedTextField(
             value = newAllow,
@@ -2119,6 +2210,7 @@ private fun ColumnScope.allowedSitesContent(
                 Box(
                     modifier = Modifier
                         .weight(1f)
+                        .defaultMinSize(minHeight = 44.dp)
                         .background(
                             if (selected) p.accent.copy(alpha = 0.16f) else p.track,
                             RoundedCornerShape(50)
@@ -2167,7 +2259,11 @@ private fun requestsSection(
             val requests = child.requests
                 .sortedWith(compareByDescending<SiteRequest> { it.isOpen }.thenByDescending { it.at })
                 .take(20)
-            requests.forEachIndexed { index, request ->
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
+              itemsIndexed(requests, key = { _, request -> request.id }) { index, request ->
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier
@@ -2243,6 +2339,7 @@ private fun requestsSection(
                     }
                 }
                 if (index != requests.lastIndex) ParentDivider()
+              }
             }
         }
     }
@@ -2259,6 +2356,7 @@ private fun AnswerChip(
     val tint = if (danger) p.red else p.accent
     Box(
         modifier = modifier
+            .defaultMinSize(minHeight = 44.dp)
             .background(tint.copy(alpha = 0.12f), RoundedCornerShape(50))
             .clickable { onClick() }
             .padding(vertical = 9.dp),
@@ -2270,6 +2368,8 @@ private fun AnswerChip(
 
 @Composable
 private fun activitySection(child: ChildRecord, onUnlink: () -> Unit) {
+    val p = palette
+    var query by remember(child.childId) { mutableStateOf("") }
     CardGroup(
         title = "Child activity",
         footer = "Newest first. A notification is sent when a new event arrives."
@@ -2279,10 +2379,41 @@ private fun activitySection(child: ChildRecord, onUnlink: () -> Unit) {
                 "No activity reported by this child phone yet.",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = palette.body
+                color = p.body
             )
         } else {
-            val events = child.events.sortedByDescending { it.at }.take(10)
+            val all = child.events.sortedByDescending { it.at }
+            if (all.size > 4) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search activity", fontSize = 14.sp) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            val text = query.trim()
+            val events = (if (text.isEmpty()) all else all.filter {
+                it.detail.contains(text, ignoreCase = true) ||
+                    it.title().contains(text, ignoreCase = true) ||
+                    it.kind.contains(text, ignoreCase = true)
+            }).take(10)
+            if (events.isEmpty()) {
+                Text(
+                    "No activity matches “$text”.",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = p.body
+                )
+            }
             events.forEachIndexed { index, event ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2480,6 +2611,7 @@ private fun BlockedAppsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clickable { toggle(app, !isBlocked) }
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -2529,7 +2661,7 @@ private fun StepButton(plus: Boolean, onClick: () -> Unit) {
     val p = palette
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .size(44.dp)
             .background(p.track, RoundedCornerShape(50))
             .pressable { onClick() },
         contentAlignment = Alignment.Center

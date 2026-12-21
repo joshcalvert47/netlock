@@ -27,6 +27,7 @@ struct HomeView: View {
                 subtitle: model.summary
             ) {
                 scoreCard
+                    .cardEntrance(index: 0)
 
                 if model.hasLoaded, !model.isAuthorized {
                     warningCard(
@@ -42,6 +43,7 @@ struct HomeView: View {
                             }
                         }
                     }
+                    .cardEntrance(index: 1)
                 }
 
                 if model.vpnConnected || model.otherVPNAllowed {
@@ -58,15 +60,19 @@ struct HomeView: View {
                             SettingsPathRow(target: .vpn)
                         }
                     }
+                    .cardEntrance(index: 2)
                 }
 
                 layersSection
+                    .cardEntrance(index: 3)
 
                 if locked {
                     lockedSummary
+                        .cardEntrance(index: 4)
                 }
 
                 weeklyCard
+                    .cardEntrance(index: 5)
             }
             .refreshable { await model.reload() }
             .animation(.smooth, value: model.score)
@@ -319,14 +325,16 @@ struct HomeView: View {
                         isOn: nil
                     )
                 } else {
-                    ForEach(model.limitRules) { rule in
-                        StatusRow(
-                            symbol: "hourglass",
-                            title: rule.appCount == 1 ? "1 item" : "\(rule.appCount) items",
-                            value: "\(rule.minutes) min a day",
-                            isOn: nil
-                        )
-                        Divider()
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ForEach(model.limitRules) { rule in
+                            StatusRow(
+                                symbol: "hourglass",
+                                title: rule.appCount == 1 ? "1 item" : "\(rule.appCount) items",
+                                value: "\(rule.minutes) min a day",
+                                isOn: nil
+                            )
+                            Divider()
+                        }
                     }
                 }
                 StatusRow(

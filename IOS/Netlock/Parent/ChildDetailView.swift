@@ -72,6 +72,12 @@ struct ChildDetailView: View {
     @State private var newKeyword = ""
     @State private var showPinChange = false
     @State private var newPin = ""
+    @State private var activityQuery = ""
+    @State private var limitQuery = ""
+    @State private var showLimitPicker = false
+    @State private var showResetLimits = false
+    @State private var appeared = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var appMeta = AppMetadataStore.shared
 
     private var child: ChildRecord? { model.child(childId) }
@@ -147,15 +153,25 @@ struct ChildDetailView: View {
             onRefresh: { Task { await model.refresh() } }
         ) {
             statusSection(child)
+                .parentEntrance(0, appeared: appeared, reduceMotion: reduceMotion)
             requestsSection(child)
+                .parentEntrance(1, appeared: appeared, reduceMotion: reduceMotion)
             protectionSection(child)
+                .parentEntrance(2, appeared: appeared, reduceMotion: reduceMotion)
             blockingSection
+                .parentEntrance(3, appeared: appeared, reduceMotion: reduceMotion)
             timeLimitsSection(child)
+                .parentEntrance(4, appeared: appeared, reduceMotion: reduceMotion)
             schedulesSection(child)
+                .parentEntrance(5, appeared: appeared, reduceMotion: reduceMotion)
             deviceProtectionSection
+                .parentEntrance(6, appeared: appeared, reduceMotion: reduceMotion)
             childPinSection
+                .parentEntrance(7, appeared: appeared, reduceMotion: reduceMotion)
             activitySection(child)
+                .parentEntrance(8, appeared: appeared, reduceMotion: reduceMotion)
             thisChildSection(child)
+                .parentEntrance(9, appeared: appeared, reduceMotion: reduceMotion)
 
             if let message = model.message {
                 ParentCard {
@@ -166,6 +182,7 @@ struct ChildDetailView: View {
                 }
             }
         }
+        .onAppear { appeared = true }
         .refreshable { await model.refresh() }
         .fullScreenCover(item: $reviewRequest) { request in
             RequestReviewView(childId: childId, requestId: request.id)
@@ -226,6 +243,30 @@ struct ChildDetailView: View {
         } message: {
             Text("Enter a new 6-digit PIN for \(child.name). The child phone applies it on its next sync. Use this if the child forgot the PIN.")
         }
+        .confirmationDialog(
+            "Turn off all limits?",
+            isPresented: $showResetLimits,
+            titleVisibility: .visible
+        ) {
+            Button("Turn off all limits", role: .destructive) { resetLimits() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Clears the daily screen time limit, app limits, the app schedule and Quiet hours. Blocked apps, sites and words stay. Changes apply when the child phone next syncs.")
+        }
+    }
+
+    /// Clears every time limit and schedule in the local draft. The parent still
+    /// taps Save, and blocked apps, sites and words are left alone.
+    private func resetLimits() {
+        set { settings in
+            settings.dailyLimit = 0
+            settings.appLimits = []
+            settings.scheduleOn = false
+            settings.scheduleApps = []
+            settings.quietOn = false
+        }
+        showLimitPicker = false
+        limitQuery = ""
     }
 
     /// Sets a new parent PIN on the child phone from this parent app.
@@ -366,6 +407,7 @@ struct ChildDetailView: View {
                     .foregroundStyle(ParentTheme.body)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
+                LazyVStack(alignment: .leading, spacing: 14) {
                 ForEach(requests) { request in
                     VStack(alignment: .leading, spacing: 8) {
                         Button {
@@ -442,6 +484,7 @@ struct ChildDetailView: View {
                     if request.id != requests.last?.id {
                         Divider()
                     }
+                }
                 }
             }
         }
@@ -564,6 +607,21 @@ struct ChildDetailView: View {
             Divider()
             subHeader("App limits")
             appLimitsContent(child)
+            Divider()
+            Button {
+                showResetLimits = true
+            } label: {
+                ParentCardRow(
+                    symbol: "arrow.counterclockwise",
+                    tint: ParentTheme.red,
+                    title: "Turn off all limits",
+                    valueTint: ParentTheme.red,
+                    showsChevron: false
+                )
+            }
+            .buttonStyle(ParentPressableStyle())
+            .tint(ParentTheme.red)
+            .accessibilityHint("Asks you to confirm, then clears the daily limit, app limits, schedule and Quiet hours")
         }
         .animation(.smooth(duration: 0.25), value: draft.dailyLimit)
     }
@@ -584,27 +642,36 @@ struct ChildDetailView: View {
     @ViewBuilder
     private var keywordsContent: some View {
         Group {
-            ForEach(draft.keywords, id: \.self) { word in
-                HStack(spacing: 12) {
-                    ParentSymbolTile(symbol: "textformat.abc", tint: .secondary)
-                    Text(word)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(ParentTheme.ink)
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    Button {
-                        set { $0.keywords.removeAll { $0 == word } }
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.body)
-                            .foregroundStyle(.tertiary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Remove \(word)")
-                }
-                .padding(.vertical, 2)
+            if draft.keywords.isEmpty {
+                Text("No blocked words yet. Add a word below to block it in site names and searches.")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(ParentTheme.body)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(draft.keywords, id: \.self) { word in
+                        HStack(spacing: 12) {
+                            ParentSymbolTile(symbol: "textformat.abc", tint: .secondary)
+                            Text(word)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(ParentTheme.ink)
+                                .lineLimit(1)
+                            Spacer(minLength: 8)
+                            Button {
+                                set { $0.keywords.removeAll { $0 == word } }
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.body)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove \(word)")
+                        }
+                        .padding(.vertical, 2)
 
-                Divider()
+                        Divider()
+                    }
+                }
             }
 
             HStack(spacing: 12) {
@@ -630,54 +697,57 @@ struct ChildDetailView: View {
         let available = apps.filter { !limited.contains($0.id) }
         Group {
             if draft.appLimits.isEmpty {
-                Text("No app limits yet.")
+                Text("No app limits yet. Add one below to give an app or website a daily limit.")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
-                ForEach(draft.appLimits) { limit in
-                    HStack(spacing: 12) {
-                        AppIconView(id: limit.id, tint: .secondary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(appName(limit.id, in: child))
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(ParentTheme.ink)
-                                .lineLimit(1)
-                            Text("\(limit.minutes) min a day")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(ParentTheme.body)
-                        }
-                        Spacer(minLength: 8)
-                        Button {
-                            set { settings in
-                                guard let index = settings.appLimits.firstIndex(where: { $0.id == limit.id }) else { return }
-                                settings.appLimits[index].minutes = min(max(settings.appLimits[index].minutes - 15, 15), 720)
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(draft.appLimits) { limit in
+                        HStack(spacing: 12) {
+                            AppIconView(id: limit.id, tint: .secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(appName(limit.id, in: child))
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(ParentTheme.ink)
+                                    .lineLimit(1)
+                                Text("\(limit.minutes) min a day")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(ParentTheme.body)
                             }
-                        } label: {
-                            Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Fewer minutes")
-                        Button {
-                            set { settings in
-                                guard let index = settings.appLimits.firstIndex(where: { $0.id == limit.id }) else { return }
-                                settings.appLimits[index].minutes = min(max(settings.appLimits[index].minutes + 15, 15), 720)
+                            Spacer(minLength: 8)
+                            Button {
+                                set { settings in
+                                    guard let index = settings.appLimits.firstIndex(where: { $0.id == limit.id }) else { return }
+                                    settings.appLimits[index].minutes = min(max(settings.appLimits[index].minutes - 15, 15), 720)
+                                }
+                            } label: {
+                                Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
                             }
-                        } label: {
-                            Image(systemName: "plus.circle.fill").foregroundStyle(.secondary)
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Fewer minutes")
+                            Button {
+                                set { settings in
+                                    guard let index = settings.appLimits.firstIndex(where: { $0.id == limit.id }) else { return }
+                                    settings.appLimits[index].minutes = min(max(settings.appLimits[index].minutes + 15, 15), 720)
+                                }
+                            } label: {
+                                Image(systemName: "plus.circle.fill").foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("More minutes")
+                            Button {
+                                set { $0.appLimits.removeAll { $0.id == limit.id } }
+                            } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove limit")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("More minutes")
-                        Button {
-                            set { $0.appLimits.removeAll { $0.id == limit.id } }
-                        } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Remove limit")
-                    }
-                    .padding(.vertical, 2)
+                        .padding(.vertical, 2)
 
-                    Divider()
+                        Divider()
+                    }
                 }
             }
 
@@ -686,25 +756,77 @@ struct ChildDetailView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
             } else {
-                Menu {
-                    ForEach(available.prefix(100)) { app in
-                        Button(appMeta.displayName(id: app.id, reported: app.name)) {
-                            set { $0.appLimits.append(ParentAppLimit(id: app.id, minutes: 60)) }
-                        }
-                    }
+                Button {
+                    showLimitPicker.toggle()
+                    if !showLimitPicker { limitQuery = "" }
                 } label: {
                     ParentCardRow(
-                        symbol: "plus.circle.fill",
-                        title: "Add an app limit",
+                        symbol: showLimitPicker ? "minus.circle.fill" : "plus.circle.fill",
+                        title: showLimitPicker ? "Close the app list" : "Add an app limit",
                         value: "\(available.count) apps",
                         showsChevron: false
                     )
                 }
+                .buttonStyle(ParentPressableStyle())
                 .tint(.primary)
+                .accessibilityHint(showLimitPicker ? "Hides the app list" : "Shows a searchable list of apps")
+
+                if showLimitPicker {
+                    appLimitPicker(child, available: available)
+                }
             }
         }
         .task(id: available.prefix(100).map(\.id)) {
             await appMeta.loadAll(ids: Array(available.prefix(100).map(\.id)))
+        }
+    }
+
+    /// Searchable list of the apps that do not have a limit yet.
+    @ViewBuilder
+    private func appLimitPicker(_ child: ChildRecord, available: [InstalledApp]) -> some View {
+        let text = limitQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = text.isEmpty
+            ? available
+            : available.filter {
+                appMeta.displayName(id: $0.id, reported: $0.name).localizedCaseInsensitiveContains(text)
+            }
+        Group {
+            ParentSearchField(placeholder: "Search apps", text: $limitQuery)
+
+            if matches.isEmpty {
+                Text("No apps match “\(limitQuery)”.")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(ParentTheme.body)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(matches.prefix(40))) { app in
+                        HStack(spacing: 12) {
+                            AppIconView(id: app.id, tint: .secondary)
+                            Text(appMeta.displayName(id: app.id, reported: app.name))
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(ParentTheme.ink)
+                                .lineLimit(1)
+                            Spacer(minLength: 8)
+                            Button {
+                                set { $0.appLimits.append(ParentAppLimit(id: app.id, minutes: 60)) }
+                            } label: {
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(ParentTheme.accent)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Add a limit for \(appMeta.displayName(id: app.id, reported: app.name))")
+                        }
+                        .padding(.vertical, 2)
+                        Divider()
+                    }
+                }
+                if matches.count > 40 {
+                    Text("\(matches.count - 40) more. Type to narrow the list.")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(ParentTheme.body)
+                }
+            }
         }
     }
 
@@ -1015,27 +1137,35 @@ struct ChildDetailView: View {
     @ViewBuilder
     private var blockedSitesContent: some View {
         Group {
-            ForEach(draft.sites, id: \.self) { site in
-                HStack(spacing: 12) {
-                    ParentSymbolTile(symbol: "globe", tint: .secondary)
-                    Text(site)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(ParentTheme.ink)
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    Button {
-                        set { $0.sites.removeAll { $0 == site } }
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.body)
-                            .foregroundStyle(.tertiary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Remove \(site)")
-                }
-                .padding(.vertical, 2)
+            if draft.sites.isEmpty {
+                Text("No blocked sites yet. Add a site below.")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(ParentTheme.body)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(draft.sites, id: \.self) { site in
+                        HStack(spacing: 12) {
+                            ParentSymbolTile(symbol: "globe", tint: .secondary)
+                            Text(site)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(ParentTheme.ink)
+                                .lineLimit(1)
+                            Spacer(minLength: 8)
+                            Button {
+                                set { $0.sites.removeAll { $0 == site } }
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.body)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove \(site)")
+                        }
+                        .padding(.vertical, 2)
 
-                Divider()
+                        Divider()
+                    }
+                }
             }
 
             HStack(spacing: 12) {
@@ -1058,32 +1188,41 @@ struct ChildDetailView: View {
     @ViewBuilder
     private var allowedSitesContent: some View {
         Group {
-            ForEach(draft.allow) { site in
-                HStack(spacing: 12) {
-                    ParentSymbolTile(symbol: "checkmark.shield", tint: ParentTheme.accent)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(site.domain)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(ParentTheme.ink)
-                            .lineLimit(1)
-                        Text(site.expiryText)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(ParentTheme.body)
-                    }
-                    Spacer(minLength: 8)
-                    Button {
-                        set { $0.allow.removeAll { $0.domain == site.domain } }
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.body)
-                            .foregroundStyle(.tertiary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Remove \(site.domain)")
-                }
-                .padding(.vertical, 2)
+            if draft.allow.isEmpty {
+                Text("No allowed sites yet. An allowed site always opens, even when it is blocked or holds a blocked word.")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(ParentTheme.body)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(draft.allow) { site in
+                        HStack(spacing: 12) {
+                            ParentSymbolTile(symbol: "checkmark.shield", tint: ParentTheme.accent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(site.domain)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(ParentTheme.ink)
+                                    .lineLimit(1)
+                                Text(site.expiryText)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(ParentTheme.body)
+                            }
+                            Spacer(minLength: 8)
+                            Button {
+                                set { $0.allow.removeAll { $0.domain == site.domain } }
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.body)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove \(site.domain)")
+                        }
+                        .padding(.vertical, 2)
 
-                Divider()
+                        Divider()
+                    }
+                }
             }
 
             HStack(spacing: 12) {
@@ -1117,45 +1256,61 @@ struct ChildDetailView: View {
     }
 
     private func activitySection(_ child: ChildRecord) -> some View {
-        let events = Array(child.eventList.prefix(10))
+        let all = Array(child.eventList.prefix(10))
+        let text = activityQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let events = text.isEmpty
+            ? all
+            : all.filter { $0.detail.localizedCaseInsensitiveContains(text) }
         return ParentCardGroup(
             title: "Child activity",
             footer: "Newest first. A notification is sent when a new event arrives."
         ) {
-            if events.isEmpty {
+            if all.isEmpty {
                 Text("No activity reported by this child phone yet.")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                ForEach(events) { event in
-                    HStack(alignment: .top, spacing: 12) {
-                        ParentSymbolTile(symbol: event.symbol, tint: eventTint(event))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(event.detail)
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(ParentTheme.ink)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Text(event.timeText)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(ParentTheme.body)
-                        }
-                        Spacer(minLength: 8)
-                        if event.kind == "unlink" {
-                            Button("Unlink") {
-                                showUnlink = true
-                            }
-                            .buttonStyle(.borderless)
-                            .font(.system(size: 13, weight: .bold))
-                            .tint(ParentTheme.red)
-                        } else if event.kind == "request", model.isAccepted(event.id) {
-                            ParentStatusBadge(text: "Reviewed", tint: ParentTheme.accent)
-                        }
-                    }
-                    .padding(.vertical, 2)
+                if all.count > 3 {
+                    ParentSearchField(placeholder: "Search activity", text: $activityQuery)
+                }
 
-                    if event.id != events.last?.id {
-                        Divider()
+                if events.isEmpty {
+                    Text("No activity matches “\(activityQuery)”.")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(ParentTheme.body)
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ForEach(events) { event in
+                            HStack(alignment: .top, spacing: 12) {
+                                ParentSymbolTile(symbol: event.symbol, tint: eventTint(event))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(event.detail)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(ParentTheme.ink)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(event.timeText)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(ParentTheme.body)
+                                }
+                                Spacer(minLength: 8)
+                                if event.kind == "unlink" {
+                                    Button("Unlink") {
+                                        showUnlink = true
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .font(.system(size: 13, weight: .bold))
+                                    .tint(ParentTheme.red)
+                                } else if event.kind == "request", model.isAccepted(event.id) {
+                                    ParentStatusBadge(text: "Reviewed", tint: ParentTheme.accent)
+                                }
+                            }
+                            .padding(.vertical, 2)
+
+                            if event.id != events.last?.id {
+                                Divider()
+                            }
+                        }
                     }
                 }
             }

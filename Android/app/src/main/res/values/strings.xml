@@ -530,4 +530,10 @@
     <string name="pin_settings_title">Enter your parent PIN to change settings.</string>
     <string name="parent_request_settings">Your child wants to change settings on the child phone.</string>
     <string name="parent_request_sent">Request sent to your parent.</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="search_clear">Clear search</string>
+    <string name="picker_search_placeholder">Search apps</string>
+    <string name="picker_no_results">No apps match your search</string>
+    <string name="step_decrease">Decrease by 30 minutes</string>
+    <string name="step_increase">Increase by 30 minutes</string>
 </resources>

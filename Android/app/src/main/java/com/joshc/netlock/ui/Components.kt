@@ -19,6 +19,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,13 +45,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -76,12 +82,18 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.joshc.netlock.R
 import kotlin.math.roundToInt
 
 // MARK: - Motion
@@ -108,8 +120,56 @@ fun Modifier.pressable(enabled: Boolean = true, onClick: () -> Unit): Modifier {
             interactionSource = interaction,
             indication = null,
             enabled = enabled,
+            role = Role.Button,
             onClick = onClick
         )
+}
+
+/** True when the user turned system animations off (animator scale is 0). */
+@Composable
+fun rememberReduceMotion(): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return remember(context) {
+        try {
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        } catch (_: Throwable) {
+            false
+        }
+    }
+}
+
+/**
+ * Cards fade in and rise a few dp on first appearance. The index adds a short
+ * stagger so a page settles top to bottom, capped at six cards so long pages
+ * never feel slow. Turned off when system animations are off.
+ */
+@Composable
+fun Modifier.cardEntrance(index: Int = 0, key: Any? = Unit): Modifier {
+    val reduceMotion = rememberReduceMotion()
+    val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(key, reduceMotion) {
+        if (reduceMotion) {
+            progress.snapTo(1f)
+        } else {
+            progress.snapTo(0f)
+            progress.animateTo(
+                1f,
+                tween(
+                    durationMillis = 220,
+                    delayMillis = minOf(index, 5) * 40,
+                    easing = FastOutSlowInEasing
+                )
+            )
+        }
+    }
+    return this.graphicsLayer {
+        alpha = progress.value
+        translationY = (1f - progress.value) * 14.dp.toPx()
+    }
 }
 
 // MARK: - Backdrop
@@ -170,10 +230,11 @@ fun SectionCard(
 fun CardGroup(
     title: String,
     footer: String? = null,
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val p = palette
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             title,
             color = p.ink,
@@ -274,7 +335,7 @@ fun TopBar(
             }
         }
         CircleIconButton(
-            symbol = "arrow.clockwise",
+            symbol = stringResource(R.string.action_refresh),
             icon = Icons.Rounded.Refresh,
             isBusy = isBusy,
             onClick = onReload
@@ -307,6 +368,98 @@ fun ScreenScaffold(
                         .padding(top = 16.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                     content = content
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Same page shape as [ScreenScaffold], but the cards are items of a lazy list,
+ * so a long page only composes the cards on screen.
+ */
+@Composable
+fun LazyScreenScaffold(
+    symbol: ImageVector,
+    title: String,
+    subtitle: String,
+    onReload: () -> Unit,
+    isBusy: Boolean,
+    content: LazyListScope.() -> Unit
+) {
+    NetlockBackdrop {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                TopBar(symbol, title, subtitle, onReload, isBusy)
+            }
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+                LazyColumn(
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    content = content
+                )
+            }
+        }
+    }
+}
+
+/** A rounded search field with a leading icon and a clear button. */
+@Composable
+fun SearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    clearLabel: String,
+    modifier: Modifier = Modifier
+) {
+    val p = palette
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(p.card, shape)
+            .border(2.dp, p.cardLine, shape)
+            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            Icons.Rounded.Search,
+            contentDescription = null,
+            tint = p.body,
+            modifier = Modifier.size(18.dp)
+        )
+        Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
+            if (value.isEmpty()) {
+                Text(placeholder, color = p.body.copy(alpha = 0.8f), fontSize = 15.sp)
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(color = p.ink, fontSize = 15.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (value.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .pressable { onValueChange("") },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = clearLabel,
+                    tint = p.body,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }

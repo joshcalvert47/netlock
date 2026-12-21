@@ -339,3 +339,96 @@ struct CompletionBadge: View {
         .accessibilityLabel("Setup complete")
     }
 }
+
+// MARK: - Search and empty states
+
+/// A rounded search field that matches the card style, with a clear button.
+struct SearchField: View {
+    let placeholder: String
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField(placeholder, text: $text)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.body)
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Theme.track, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+/// A short, quiet line that fills the gap when a list has nothing in it.
+struct EmptyListLine: View {
+    let symbol: String
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Card entrance
+
+/// Fades and lifts a card into place the first time it appears, with a small
+/// stagger down the stack. Reduce Motion turns it into a plain fade.
+private struct CardEntrance: ViewModifier {
+    let index: Int
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : 12)
+            .onAppear {
+                guard !shown else { return }
+                if reduceMotion {
+                    shown = true
+                } else {
+                    let delay = Double(min(max(index, 0), 6)) * 0.045
+                    withAnimation(.smooth(duration: 0.32).delay(delay)) {
+                        shown = true
+                    }
+                }
+            }
+    }
+}
+
+extension View {
+    /// Subtle fade-and-rise entrance for cards, staggered by position.
+    func cardEntrance(index: Int = 0) -> some View {
+        modifier(CardEntrance(index: index))
+    }
+}

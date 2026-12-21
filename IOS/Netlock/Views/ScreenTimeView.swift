@@ -22,6 +22,8 @@ struct ScreenTimeView: View {
     @State private var showSchedulePicker = false
     @State private var newDomain = ""
     @State private var newKeyword = ""
+    @State private var siteSearch = ""
+    @State private var keywordSearch = ""
 
     var body: some View {
         NavigationStack {
@@ -52,6 +54,7 @@ struct ScreenTimeView: View {
                         .tint(.primary)
                     }
                 }
+                .cardEntrance(index: 0)
 
                 CardGroup(
                     title: "Safari extensions",
@@ -71,6 +74,7 @@ struct ScreenTimeView: View {
                         )
                     }
                 }
+                .cardEntrance(index: 1)
 
                 CardGroup(
                     title: "Filters",
@@ -101,139 +105,17 @@ struct ScreenTimeView: View {
                         isOn: true
                     )
                 }
+                .cardEntrance(index: 2)
 
                 CardGroup(
                     title: "Blocking",
                     footer: "Custom rules. Blocks these apps, sites and words in every app."
                 ) {
-                    Group {
-                        Text("Blocked apps")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Theme.ink)
-                            .padding(.vertical, 2)
-
-                        Button {
-                            choose(.apps)
-                        } label: {
-                            CardRow(
-                                symbol: "square.grid.2x2",
-                                title: "Apps to lock",
-                                value: "\(model.lockedAppsCount)",
-                                showsChevron: true
-                            )
-                        }
-                        .buttonStyle(PressableStyle())
-                        .tint(.primary)
-                        .disabled(!model.isAuthorized)
-
-                        Divider()
-
-                        CardToggle(
-                            symbol: "lock.fill",
-                            title: "Block chosen apps",
-                            isOn: appsLockedBinding,
-                            isEnabled: model.isAuthorized
-                        )
-
-                        Divider()
-
-                        Text("Blocked sites")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Theme.ink)
-                            .padding(.vertical, 2)
-
-                        ForEach(model.blockedDomains, id: \.self) { domain in
-                            HStack(spacing: 12) {
-                                SymbolTile(symbol: "globe", tint: .secondary)
-                                Text(domain)
-                                    .font(.subheadline)
-                                Spacer(minLength: 8)
-                                Button {
-                                    removeDomain(domain)
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.body)
-                                        .foregroundStyle(.tertiary)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Remove \(domain)")
-                            }
-                            .padding(.vertical, 2)
-
-                            if domain != model.blockedDomains.last {
-                                Divider()
-                            }
-                        }
-
-                        HStack(spacing: 12) {
-                            SymbolTile(symbol: "plus", tint: .secondary)
-                            TextField("Add a site", text: $newDomain)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .keyboardType(.URL)
-                                .submitLabel(.done)
-                                .onSubmit(addDomain)
-                            Button("Add", action: addDomain)
-                                .buttonStyle(.borderless)
-                                .fontWeight(.semibold)
-                                .disabled(newDomain.trimmingCharacters(in: .whitespaces).isEmpty)
-                        }
-
-                        Divider()
-
-                        Text("Blocked words")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Theme.ink)
-                            .padding(.vertical, 2)
-                    }
-
-                    Group {
-                        HStack {
-                            Text("Built-in words")
-                                .font(.subheadline.weight(.semibold))
-                            Spacer(minLength: 8)
-                            Text("\(NetlockShared.defaultKeywords.count) built in")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        ForEach(model.userKeywords, id: \.self) { keyword in
-                            HStack(spacing: 12) {
-                                SymbolTile(symbol: "text.magnifyingglass", tint: .secondary)
-                                Text(keyword)
-                                    .font(.subheadline)
-                                Spacer(minLength: 8)
-                                Button {
-                                    removeKeyword(keyword)
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.body)
-                                        .foregroundStyle(.tertiary)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Remove \(keyword)")
-                            }
-                            .padding(.vertical, 2)
-
-                            if keyword != model.userKeywords.last {
-                                Divider()
-                            }
-                        }
-
-                        HStack(spacing: 12) {
-                            SymbolTile(symbol: "plus", tint: .secondary)
-                            TextField("Add a word", text: $newKeyword)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .submitLabel(.done)
-                                .onSubmit(addKeyword)
-                            Button("Add", action: addKeyword)
-                                .buttonStyle(.borderless)
-                                .fontWeight(.semibold)
-                                .disabled(newKeyword.trimmingCharacters(in: .whitespaces).isEmpty)
-                        }
-                    }
+                    blockedAppsBlock
+                    blockedSitesBlock
+                    blockedWordsBlock
                 }
+                .cardEntrance(index: 3)
 
                 CardGroup(
                     title: "Time limits",
@@ -303,15 +185,22 @@ struct ScreenTimeView: View {
                     .tint(.primary)
                     .disabled(!model.isAuthorized)
 
-                    if !model.limitRules.isEmpty {
+                    if model.limitRules.isEmpty {
+                        EmptyListLine(
+                            symbol: "hourglass",
+                            text: "No app or website limits yet. Add apps or websites to start a limit."
+                        )
+                    } else {
                         Divider()
-                    }
 
-                    ForEach(model.limitRules) { rule in
-                        limitRuleRow(rule)
+                        LazyVStack(alignment: .leading, spacing: 14) {
+                            ForEach(model.limitRules) { rule in
+                                limitRuleRow(rule)
 
-                        if rule.id != model.limitRules.last?.id {
-                            Divider()
+                                if rule.id != model.limitRules.last?.id {
+                                    Divider()
+                                }
+                            }
                         }
                     }
 
@@ -354,6 +243,7 @@ struct ScreenTimeView: View {
                         pauseRow("Until I resume", duration: nil)
                     }
                 }
+                .cardEntrance(index: 4)
 
                 CardGroup(
                     title: "Schedules",
@@ -398,6 +288,13 @@ struct ScreenTimeView: View {
                         .buttonStyle(PressableStyle())
                         .tint(.primary)
                         .disabled(!model.isAuthorized)
+
+                        if scheduleAppsCount == 0 {
+                            EmptyListLine(
+                                symbol: "square.grid.2x2",
+                                text: "No apps chosen yet. Pick apps in Apps blocked on schedule."
+                            )
+                        }
                     }
 
                     Divider()
@@ -426,6 +323,7 @@ struct ScreenTimeView: View {
                     )
                     .font(.subheadline.weight(.semibold))
                 }
+                .cardEntrance(index: 5)
 
                 CardGroup(
                     title: "This app",
@@ -458,6 +356,7 @@ struct ScreenTimeView: View {
                         )
                     )
                 }
+                .cardEntrance(index: 6)
             }
             .refreshable { await model.reload() }
             .sheet(item: $pickerTarget) { target in
@@ -502,6 +401,200 @@ struct ScreenTimeView: View {
             .pinGate($pinRequest)
             .task { await model.refresh() }
         }
+    }
+
+    // MARK: - Blocking blocks
+
+    /// Blocked apps: the picker row, the master switch and a short empty hint.
+    @ViewBuilder
+    private var blockedAppsBlock: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Blocked apps")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.ink)
+                .padding(.vertical, 2)
+
+            Button {
+                choose(.apps)
+            } label: {
+                CardRow(
+                    symbol: "square.grid.2x2",
+                    title: "Apps to lock",
+                    value: "\(model.lockedAppsCount)",
+                    showsChevron: true
+                )
+            }
+            .buttonStyle(PressableStyle())
+            .tint(.primary)
+            .disabled(!model.isAuthorized)
+
+            if model.lockedAppsCount == 0 {
+                EmptyListLine(
+                    symbol: "square.grid.2x2",
+                    text: "No apps locked yet. Tap Apps to lock to choose apps."
+                )
+            }
+
+            Divider()
+
+            CardToggle(
+                symbol: "lock.fill",
+                title: "Block chosen apps",
+                isOn: appsLockedBinding,
+                isEnabled: model.isAuthorized
+            )
+        }
+    }
+
+    private var filteredDomains: [String] {
+        let query = siteSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return model.blockedDomains }
+        return model.blockedDomains.filter { $0.localizedCaseInsensitiveContains(query) }
+    }
+
+    /// Blocked sites: a search field when the list has entries, then the add row.
+    @ViewBuilder
+    private var blockedSitesBlock: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Blocked sites")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.ink)
+                .padding(.vertical, 2)
+
+            if model.blockedDomains.isEmpty {
+                EmptyListLine(symbol: "globe", text: "No blocked sites yet. Add a site below.")
+            } else {
+                SearchField(placeholder: "Search blocked sites", text: $siteSearch)
+
+                let matches = filteredDomains
+                if matches.isEmpty {
+                    EmptyListLine(symbol: "magnifyingglass", text: "No sites match your search.")
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ForEach(matches, id: \.self) { domain in
+                            domainRow(domain)
+                            if domain != matches.last {
+                                Divider()
+                            }
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: 12) {
+                SymbolTile(symbol: "plus", tint: .secondary)
+                TextField("Add a site", text: $newDomain)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .submitLabel(.done)
+                    .onSubmit(addDomain)
+                Button("Add", action: addDomain)
+                    .buttonStyle(.borderless)
+                    .fontWeight(.semibold)
+                    .disabled(newDomain.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+    }
+
+    private func domainRow(_ domain: String) -> some View {
+        HStack(spacing: 12) {
+            SymbolTile(symbol: "globe", tint: .secondary)
+            Text(domain)
+                .font(.subheadline)
+            Spacer(minLength: 8)
+            Button {
+                removeDomain(domain)
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.body)
+                    .foregroundStyle(.tertiary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(domain)")
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var filteredKeywords: [String] {
+        let query = keywordSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return model.userKeywords }
+        return model.userKeywords.filter { $0.localizedCaseInsensitiveContains(query) }
+    }
+
+    /// Blocked words: built-in count, custom words with search, then the add row.
+    @ViewBuilder
+    private var blockedWordsBlock: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Blocked words")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.ink)
+                .padding(.vertical, 2)
+
+            HStack {
+                Text("Built-in words")
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 8)
+                Text("\(NetlockShared.defaultKeywords.count) built in")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            if model.userKeywords.isEmpty {
+                EmptyListLine(
+                    symbol: "text.magnifyingglass",
+                    text: "No extra words yet. Built-in words are always on."
+                )
+            } else {
+                SearchField(placeholder: "Search blocked words", text: $keywordSearch)
+
+                let matches = filteredKeywords
+                if matches.isEmpty {
+                    EmptyListLine(symbol: "magnifyingglass", text: "No words match your search.")
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ForEach(matches, id: \.self) { keyword in
+                            keywordRow(keyword)
+                            if keyword != matches.last {
+                                Divider()
+                            }
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: 12) {
+                SymbolTile(symbol: "plus", tint: .secondary)
+                TextField("Add a word", text: $newKeyword)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .onSubmit(addKeyword)
+                Button("Add", action: addKeyword)
+                    .buttonStyle(.borderless)
+                    .fontWeight(.semibold)
+                    .disabled(newKeyword.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+    }
+
+    private func keywordRow(_ keyword: String) -> some View {
+        HStack(spacing: 12) {
+            SymbolTile(symbol: "text.magnifyingglass", tint: .secondary)
+            Text(keyword)
+                .font(.subheadline)
+            Spacer(minLength: 8)
+            Button {
+                removeKeyword(keyword)
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.body)
+                    .foregroundStyle(.tertiary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(keyword)")
+        }
+        .padding(.vertical, 2)
     }
 
     private var headerSubtitle: String {

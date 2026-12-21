@@ -4,7 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,11 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -53,6 +55,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -61,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.joshc.netlock.R
+import com.joshc.netlock.admin.AdminManager
 import com.joshc.netlock.canary.Canary
 import com.joshc.netlock.data.AppRules
 import com.joshc.netlock.data.Keywords
@@ -141,7 +146,7 @@ fun ProtectionScreen(
         isBusy = false
     ) {
         // Score card.
-        SectionCard {
+        SectionCard(modifier = Modifier.cardEntrance(0)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -193,7 +198,7 @@ fun ProtectionScreen(
         }
 
         if (state.revoked) {
-            SectionCard {
+            SectionCard(modifier = Modifier.cardEntrance(1)) {
                 NoticeCard(
                     symbol = Icons.Rounded.Warning,
                     title = stringResource(R.string.warn_vpn_title),
@@ -211,7 +216,7 @@ fun ProtectionScreen(
                 }
             }
         } else if (state.paused) {
-            SectionCard {
+            SectionCard(modifier = Modifier.cardEntrance(1)) {
                 NoticeCard(
                     symbol = Icons.Rounded.Pause,
                     title = stringResource(R.string.warn_paused_title),
@@ -230,7 +235,7 @@ fun ProtectionScreen(
         }
 
         // Layers grid.
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.cardEntrance(2), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionTitle(
                 stringResource(R.string.section_layers),
                 stringResource(R.string.finish_setup_count, activeLayers)
@@ -277,10 +282,10 @@ fun ProtectionScreen(
         }
 
         if (locked) {
-            ParentLockedSummary(state)
+            Box(Modifier.cardEntrance(3)) { ParentLockedSummary(state) }
         }
 
-        CardGroup(title = stringResource(R.string.section_activity)) {
+        CardGroup(title = stringResource(R.string.section_activity), modifier = Modifier.cardEntrance(3)) {
             StatusRow(
                 symbol = Icons.Rounded.Language,
                 title = stringResource(R.string.stat_queries),
@@ -299,7 +304,8 @@ fun ProtectionScreen(
             lastWeek = state.lastWeekBlocked,
             topHosts = state.topHosts,
             topApps = state.topApps,
-            usageAccess = state.usageAccess
+            usageAccess = state.usageAccess,
+            modifier = Modifier.cardEntrance(4)
         )
     }
 }
@@ -433,7 +439,8 @@ private fun WeeklyReportCard(
     lastWeek: Long,
     topHosts: List<Stats.HostCount>,
     topApps: List<AppRules.UsedApp>,
-    usageAccess: Boolean
+    usageAccess: Boolean,
+    modifier: Modifier = Modifier
 ) {
     val p = palette
     val maxBlocked = maxOf(days.maxOfOrNull { it.blocked } ?: 0L, 1L)
@@ -441,7 +448,8 @@ private fun WeeklyReportCard(
     val change = total - lastWeek
     CardGroup(
         title = stringResource(R.string.weekly_title),
-        footer = stringResource(R.string.weekly_footer)
+        footer = stringResource(R.string.weekly_footer),
+        modifier = modifier
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -654,14 +662,18 @@ fun BlockersScreen(
         stringResource(R.string.browser_sub_off)
     }) + " · " + controlsLabel
 
-    ScreenScaffold(
+    LazyScreenScaffold(
         symbol = Icons.Rounded.Lock,
         title = stringResource(R.string.tab_blockers),
         subtitle = subtitle,
         onReload = onRefresh,
         isBusy = false
     ) {
-        CardGroup(title = stringResource(R.string.section_filters)) {
+        item(key = "filters") {
+        CardGroup(
+            title = stringResource(R.string.section_filters),
+            modifier = Modifier.cardEntrance(0)
+        ) {
             CardToggle(
                 symbol = Icons.Rounded.Shield,
                 title = stringResource(R.string.layer_adult),
@@ -699,10 +711,13 @@ fun BlockersScreen(
                 isOn = state.running
             )
         }
+        }
 
+        item(key = "blocking") {
         CardGroup(
             title = stringResource(R.string.section_blocking),
-            footer = stringResource(R.string.blocking_footer)
+            footer = stringResource(R.string.blocking_footer),
+            modifier = Modifier.cardEntrance(1)
         ) {
             Text(
                 stringResource(R.string.blocking_apps),
@@ -739,14 +754,24 @@ fun BlockersScreen(
             )
             if (state.sites.isEmpty()) {
                 Text(stringResource(R.string.sites_empty), color = p.body, fontSize = 13.sp)
-            }
-            state.sites.forEach { site ->
-                ListRow(
-                    symbol = Icons.Rounded.Language,
-                    text = site,
-                    removeLabel = stringResource(R.string.sites_remove, site),
-                    onRemove = { onRemoveSite(site) }
-                )
+            } else {
+                // Bounded height: the list scrolls on its own, so 50 sites do not
+                // make the card grow without a limit.
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    itemsIndexed(state.sites, key = { _, site -> site }) { _, site ->
+                        ListRow(
+                            symbol = Icons.Rounded.Language,
+                            text = site,
+                            removeLabel = stringResource(R.string.sites_remove, site),
+                            onRemove = { onRemoveSite(site) }
+                        )
+                    }
+                }
             }
             AddRow(
                 placeholder = stringResource(R.string.sites_placeholder),
@@ -780,14 +805,22 @@ fun BlockersScreen(
             }
             if (state.keywords.isEmpty()) {
                 Text(stringResource(R.string.keywords_empty), color = p.body, fontSize = 13.sp)
-            }
-            state.keywords.forEach { keyword ->
-                ListRow(
-                    symbol = Icons.Rounded.Shield,
-                    text = keyword,
-                    removeLabel = stringResource(R.string.keywords_remove, keyword),
-                    onRemove = { onRemoveKeyword(keyword) }
-                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    itemsIndexed(state.keywords, key = { _, keyword -> keyword }) { _, keyword ->
+                        ListRow(
+                            symbol = Icons.Rounded.Shield,
+                            text = keyword,
+                            removeLabel = stringResource(R.string.keywords_remove, keyword),
+                            onRemove = { onRemoveKeyword(keyword) }
+                        )
+                    }
+                }
             }
             AddRow(
                 placeholder = stringResource(R.string.keywords_placeholder),
@@ -796,10 +829,13 @@ fun BlockersScreen(
                 onAdd = onAddKeyword
             )
         }
+        }
 
+        item(key = "limits") {
         CardGroup(
             title = stringResource(R.string.limits_section_title),
-            footer = stringResource(R.string.limits_footer)
+            footer = stringResource(R.string.limits_footer),
+            modifier = Modifier.cardEntrance(2)
         ) {
             if (!state.appLockService) {
                 NoticeCard(
@@ -884,9 +920,13 @@ fun BlockersScreen(
             }
         }
 
+        }
+
+        item(key = "schedules") {
         CardGroup(
             title = stringResource(R.string.schedule_section_title),
-            footer = stringResource(R.string.schedule_footer)
+            footer = stringResource(R.string.schedule_footer),
+            modifier = Modifier.cardEntrance(3)
         ) {
             CardToggle(
                 symbol = Icons.Rounded.CalendarMonth,
@@ -946,10 +986,13 @@ fun BlockersScreen(
                 minute = state.scheduleEnd
             ) { next -> onSetQuietEnd(next) }
         }
+        }
 
+        item(key = "access") {
         CardGroup(
             title = stringResource(R.string.section_access),
-            footer = if (state.owner) null else stringResource(R.string.managed_off_body)
+            footer = if (state.owner) null else stringResource(R.string.managed_off_body),
+            modifier = Modifier.cardEntrance(4)
         ) {
             if (state.owner) {
                 StatusRow(
@@ -1027,28 +1070,32 @@ fun BlockersScreen(
                 }
             }
         }
+        }
 
         if (state.owner || state.adminActive) {
-            CardGroup(
-                title = stringResource(R.string.section_this_app),
-                footer = stringResource(R.string.this_app_footer)
-            ) {
-                if (state.owner) {
-                    CardToggle(
+            item(key = "this_app") {
+                CardGroup(
+                    title = stringResource(R.string.section_this_app),
+                    footer = stringResource(R.string.this_app_footer),
+                    modifier = Modifier.cardEntrance(5)
+                ) {
+                    if (state.owner) {
+                        CardToggle(
+                            symbol = Icons.Rounded.Lock,
+                            title = stringResource(R.string.managed_always_on),
+                            isOn = state.alwaysOn,
+                            onChange = onAlwaysOn,
+                            isEnabled = true
+                        )
+                        Hairline()
+                    }
+                    CardRow(
                         symbol = Icons.Rounded.Lock,
-                        title = stringResource(R.string.managed_always_on),
-                        isOn = state.alwaysOn,
-                        onChange = onAlwaysOn,
-                        isEnabled = true
+                        title = stringResource(R.string.managed_lock_now),
+                        showsChevron = false,
+                        onClick = onLockNow
                     )
-                    Hairline()
                 }
-                CardRow(
-                    symbol = Icons.Rounded.Lock,
-                    title = stringResource(R.string.managed_lock_now),
-                    showsChevron = false,
-                    onClick = onLockNow
-                )
             }
         }
     }
@@ -1101,17 +1148,24 @@ private fun durationLabel(minutes: Int): String {
 }
 
 @Composable
-private fun StepButton(text: String, onClick: () -> Unit) {
+private fun StepButton(text: String, description: String, onClick: () -> Unit) {
     val p = palette
     Box(
         modifier = Modifier
-            .size(32.dp)
+            .size(36.dp)
+            .semantics { contentDescription = description }
             .background(p.surface, RoundedCornerShape(10.dp))
             .pressable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(text, color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
     }
+}
+
+/** Case-insensitive label filter shared by the app pickers. */
+private fun filterApps(apps: List<AdminManager.ManagedApp>, query: String): List<AdminManager.ManagedApp> {
+    val q = query.trim()
+    return if (q.isEmpty()) apps else apps.filter { it.label.contains(q, ignoreCase = true) }
 }
 
 @Composable
@@ -1130,8 +1184,10 @@ private fun ScheduleTimeRow(label: String, minute: Int, onChange: (Int) -> Unit)
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f)
         )
-        StepButton("−") { onChange((minute - 30 + 1440) % 1440) }
-        StepButton("+") { onChange((minute + 30) % 1440) }
+        val earlier = stringResource(R.string.step_decrease)
+        val later = stringResource(R.string.step_increase)
+        StepButton("−", earlier) { onChange((minute - 30 + 1440) % 1440) }
+        StepButton("+", later) { onChange((minute + 30) % 1440) }
     }
 }
 
@@ -1182,95 +1238,117 @@ private fun AppLimitsDialog(
                         modifier = Modifier.width(100.dp)
                     )
                 }
+                var query by remember { mutableStateOf("") }
+                val filtered = remember(state.managedApps, query) { filterApps(state.managedApps, query) }
+                val earlier = stringResource(R.string.step_decrease)
+                val later = stringResource(R.string.step_increase)
                 Column(
                     modifier = Modifier
                         .widthIn(max = 560.dp)
                         .fillMaxWidth()
                         .weight(1f)
-                        .align(Alignment.CenterHorizontally)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp)
-                        .padding(top = 8.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .align(Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    SectionCard {
-                        if (state.managedApps.isEmpty()) {
-                            Text(
+                    SearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = stringResource(R.string.picker_search_placeholder),
+                        clearLabel = stringResource(R.string.search_clear),
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                    SectionCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 20.dp)
+                    ) {
+                        when {
+                            state.managedApps.isEmpty() -> Text(
                                 stringResource(R.string.managed_apps_empty),
                                 color = p.body,
                                 fontSize = 14.sp
                             )
-                        } else {
-                            state.managedApps.forEachIndexed { index, app ->
-                                val minutes = state.appLimits[app.packageName]
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                            filtered.isEmpty() -> Text(
+                                stringResource(R.string.picker_no_results),
+                                color = p.body,
+                                fontSize = 14.sp
+                            )
+                            else -> LazyColumn(
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                itemsIndexed(filtered, key = { _, app -> app.packageName }) { index, app ->
+                                    val minutes = state.appLimits[app.packageName]
                                     Row(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .pressable {
-                                                onSetLimit(
-                                                    app.packageName,
-                                                    if (minutes == null) AppRules.DEFAULT_MINUTES else null
-                                                )
-                                            },
+                                        modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Checkbox(
-                                            checked = minutes != null,
-                                            onCheckedChange = null,
-                                            colors = CheckboxDefaults.colors(checkedColor = p.accent)
-                                        )
-                                        Column(Modifier.weight(1f)) {
-                                            Text(app.label, color = p.ink, fontSize = 15.sp)
-                                            if (minutes != null) {
-                                                Text(
-                                                    stringResource(R.string.limits_minutes, minutes),
-                                                    color = p.body,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                                if (state.usageAccess) {
-                                                    val remaining = remember(minutes, usageTick) {
-                                                        remainingLimitMinutes(context, app.packageName, minutes)
-                                                    }
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .pressable {
+                                                    onSetLimit(
+                                                        app.packageName,
+                                                        if (minutes == null) AppRules.DEFAULT_MINUTES else null
+                                                    )
+                                                }
+                                                .padding(vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Checkbox(
+                                                checked = minutes != null,
+                                                onCheckedChange = null,
+                                                colors = CheckboxDefaults.colors(checkedColor = p.accent)
+                                            )
+                                            Column(Modifier.weight(1f)) {
+                                                Text(app.label, color = p.ink, fontSize = 15.sp)
+                                                if (minutes != null) {
                                                     Text(
-                                                        if (remaining <= 0) {
-                                                            stringResource(R.string.limits_reached_today)
-                                                        } else {
-                                                            stringResource(
-                                                                R.string.limits_time_left,
-                                                                durationLabel(remaining)
-                                                            )
-                                                        },
-                                                        color = if (remaining <= 0) p.red else p.accent,
+                                                        stringResource(R.string.limits_minutes, minutes),
+                                                        color = p.body,
                                                         fontSize = 12.sp,
                                                         fontWeight = FontWeight.SemiBold
                                                     )
+                                                    if (state.usageAccess) {
+                                                        val remaining = remember(minutes, usageTick) {
+                                                            remainingLimitMinutes(context, app.packageName, minutes)
+                                                        }
+                                                        Text(
+                                                            if (remaining <= 0) {
+                                                                stringResource(R.string.limits_reached_today)
+                                                            } else {
+                                                                stringResource(
+                                                                    R.string.limits_time_left,
+                                                                    durationLabel(remaining)
+                                                                )
+                                                            },
+                                                            color = if (remaining <= 0) p.red else p.accent,
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
-                                    if (minutes != null) {
-                                        StepButton("−") {
-                                            onSetLimit(
-                                                app.packageName,
-                                                (minutes - AppRules.STEP).coerceAtLeast(AppRules.MIN_MINUTES)
-                                            )
+                                        if (minutes != null) {
+                                            StepButton("−", earlier) {
+                                                onSetLimit(
+                                                    app.packageName,
+                                                    (minutes - AppRules.STEP).coerceAtLeast(AppRules.MIN_MINUTES)
+                                                )
+                                            }
+                                            StepButton("+", later) {
+                                                onSetLimit(
+                                                    app.packageName,
+                                                    (minutes + AppRules.STEP).coerceAtMost(AppRules.MAX_MINUTES)
+                                                )
+                                            }
                                         }
-                                        StepButton("+") {
-                                            onSetLimit(
-                                                app.packageName,
-                                                (minutes + AppRules.STEP).coerceAtMost(AppRules.MAX_MINUTES)
-                                            )
-                                        }
                                     }
+                                    if (index != filtered.lastIndex) Hairline()
                                 }
-                                if (index != state.managedApps.lastIndex) Hairline()
                             }
                         }
                     }
@@ -1279,7 +1357,7 @@ private fun AppLimitsDialog(
                         color = p.body,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 4.dp)
+                        modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp)
                     )
                 }
             }
@@ -1326,53 +1404,72 @@ private fun ScheduleAppsDialog(
                         modifier = Modifier.width(100.dp)
                     )
                 }
+                var query by remember { mutableStateOf("") }
+                val filtered = remember(state.managedApps, query) { filterApps(state.managedApps, query) }
                 Column(
                     modifier = Modifier
                         .widthIn(max = 560.dp)
                         .fillMaxWidth()
                         .weight(1f)
-                        .align(Alignment.CenterHorizontally)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp)
-                        .padding(top = 8.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .align(Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    SectionCard {
-                        if (state.managedApps.isEmpty()) {
-                            Text(
+                    SearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = stringResource(R.string.picker_search_placeholder),
+                        clearLabel = stringResource(R.string.search_clear),
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                    SectionCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 20.dp)
+                    ) {
+                        when {
+                            state.managedApps.isEmpty() -> Text(
                                 stringResource(R.string.managed_apps_empty),
                                 color = p.body,
                                 fontSize = 14.sp
                             )
-                        } else {
-                            state.managedApps.forEachIndexed { index, app ->
-                                val checked = app.packageName in state.appScheduleApps
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .pressable {
-                                            onSetApps(
-                                                if (checked) state.appScheduleApps - app.packageName
-                                                else state.appScheduleApps + app.packageName
-                                            )
-                                        }
-                                        .padding(vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Checkbox(
-                                        checked = checked,
-                                        onCheckedChange = null,
-                                        colors = CheckboxDefaults.colors(checkedColor = p.accent)
-                                    )
-                                    Text(
-                                        app.label,
-                                        color = p.ink,
-                                        fontSize = 15.sp,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                            filtered.isEmpty() -> Text(
+                                stringResource(R.string.picker_no_results),
+                                color = p.body,
+                                fontSize = 14.sp
+                            )
+                            else -> LazyColumn(
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                itemsIndexed(filtered, key = { _, app -> app.packageName }) { index, app ->
+                                    val checked = app.packageName in state.appScheduleApps
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .pressable {
+                                                onSetApps(
+                                                    if (checked) state.appScheduleApps - app.packageName
+                                                    else state.appScheduleApps + app.packageName
+                                                )
+                                            }
+                                            .padding(vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Checkbox(
+                                            checked = checked,
+                                            onCheckedChange = null,
+                                            colors = CheckboxDefaults.colors(checkedColor = p.accent)
+                                        )
+                                        Text(
+                                            app.label,
+                                            color = p.ink,
+                                            fontSize = 15.sp,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (index != filtered.lastIndex) Hairline()
                                 }
-                                if (index != state.managedApps.lastIndex) Hairline()
                             }
                         }
                     }
@@ -1381,7 +1478,7 @@ private fun ScheduleAppsDialog(
                         color = p.body,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 4.dp)
+                        modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp)
                     )
                 }
             }
@@ -1429,49 +1526,68 @@ fun AppPickerDialog(
                         modifier = Modifier.width(100.dp)
                     )
                 }
+                var query by remember { mutableStateOf("") }
+                val filtered = remember(state.managedApps, query) { filterApps(state.managedApps, query) }
                 Column(
                     modifier = Modifier
                         .widthIn(max = 560.dp)
                         .fillMaxWidth()
                         .weight(1f)
-                        .align(Alignment.CenterHorizontally)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp)
-                        .padding(top = 8.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .align(Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    SectionCard {
-                        if (state.managedApps.isEmpty()) {
-                            Text(
+                    SearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = stringResource(R.string.picker_search_placeholder),
+                        clearLabel = stringResource(R.string.search_clear),
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                    SectionCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 20.dp)
+                    ) {
+                        when {
+                            state.managedApps.isEmpty() -> Text(
                                 stringResource(R.string.managed_apps_empty),
                                 color = p.body,
                                 fontSize = 14.sp
                             )
-                        } else {
-                            state.managedApps.forEachIndexed { index, app ->
-                                val checked = app.packageName in state.selectedApps ||
-                                    app.packageName in state.parentBlockedApps
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .pressable { onToggleApp(app.packageName) }
-                                        .padding(vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Checkbox(
-                                        checked = checked,
-                                        onCheckedChange = null,
-                                        colors = CheckboxDefaults.colors(checkedColor = p.accent)
-                                    )
-                                    Text(
-                                        app.label,
-                                        color = p.ink,
-                                        fontSize = 15.sp,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                            filtered.isEmpty() -> Text(
+                                stringResource(R.string.picker_no_results),
+                                color = p.body,
+                                fontSize = 14.sp
+                            )
+                            else -> LazyColumn(
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                itemsIndexed(filtered, key = { _, app -> app.packageName }) { index, app ->
+                                    val checked = app.packageName in state.selectedApps ||
+                                        app.packageName in state.parentBlockedApps
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .pressable { onToggleApp(app.packageName) }
+                                            .padding(vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Checkbox(
+                                            checked = checked,
+                                            onCheckedChange = null,
+                                            colors = CheckboxDefaults.colors(checkedColor = p.accent)
+                                        )
+                                        Text(
+                                            app.label,
+                                            color = p.ink,
+                                            fontSize = 15.sp,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (index != filtered.lastIndex) Hairline()
                                 }
-                                if (index != state.managedApps.lastIndex) Hairline()
                             }
                         }
                     }
@@ -1480,7 +1596,7 @@ fun AppPickerDialog(
                         color = p.body,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 4.dp)
+                        modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp)
                     )
                 }
             }

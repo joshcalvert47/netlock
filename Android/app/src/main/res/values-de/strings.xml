@@ -433,4 +433,10 @@
     <string name="pin_settings_title">Gib die Eltern-PIN ein, um Einstellungen zu ändern.</string>
     <string name="parent_request_settings">Dein Kind möchte Einstellungen auf dem Kinder-Telefon ändern.</string>
     <string name="parent_request_sent">Anfrage an deine Eltern gesendet.</string>
+    <string name="action_refresh">Aktualisieren</string>
+    <string name="search_clear">Suche löschen</string>
+    <string name="picker_search_placeholder">Apps suchen</string>
+    <string name="picker_no_results">Keine Apps passen zu deiner Suche</string>
+    <string name="step_decrease">Um 30 Minuten verringern</string>
+    <string name="step_increase">Um 30 Minuten erhöhen</string>
 </resources>

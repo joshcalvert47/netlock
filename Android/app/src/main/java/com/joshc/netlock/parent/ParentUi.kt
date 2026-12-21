@@ -3,6 +3,8 @@ package com.joshc.netlock.parent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -59,8 +61,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -218,6 +224,38 @@ fun Modifier.pressable(enabled: Boolean = true, onClick: () -> Unit): Modifier {
             enabled = enabled,
             onClick = onClick
         )
+}
+
+/**
+ * Fades and lifts a card into place the first time it appears. [key] scopes
+ * the animation to the screen or child, so later recompositions do not replay
+ * it. The stagger is capped so long pages still settle quickly.
+ */
+@Composable
+fun StaggeredEntrance(key: Any?, index: Int, content: @Composable () -> Unit) {
+    var shown by remember(key) { mutableStateOf(false) }
+    val delayMs = index.coerceIn(0, 6) * 45
+    val alpha by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(durationMillis = 220, delayMillis = delayMs, easing = FastOutSlowInEasing),
+        label = "entranceAlpha"
+    )
+    val lift by animateDpAsState(
+        targetValue = if (shown) 0.dp else 10.dp,
+        animationSpec = tween(durationMillis = 220, delayMillis = delayMs, easing = FastOutSlowInEasing),
+        label = "entranceLift"
+    )
+    LaunchedEffect(key) { shown = true }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                this.alpha = alpha
+                translationY = lift.toPx()
+            }
+    ) {
+        content()
+    }
 }
 
 @Composable

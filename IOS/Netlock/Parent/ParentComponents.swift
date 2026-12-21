@@ -346,6 +346,68 @@ struct CardField: View {
     }
 }
 
+/// A search box in the card style, used to filter long app and activity lists.
+struct ParentSearchField: View {
+    let placeholder: String
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(ParentTheme.body)
+                .accessibilityHidden(true)
+            TextField(placeholder, text: $text)
+                .font(.system(size: 15, weight: .semibold))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            ParentTheme.track.opacity(0.6),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+    }
+}
+
+// MARK: - Card entrance
+
+/// Subtle fade and rise for a card when its screen first opens. The parent's
+/// reduce motion setting turns it off.
+private struct ParentEntranceModifier: ViewModifier {
+    let index: Int
+    let appeared: Bool
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(appeared || reduceMotion ? 1 : 0)
+            .offset(y: appeared || reduceMotion ? 0 : 12)
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: 0.3).delay(Double(min(index, 6)) * 0.05),
+                value: appeared
+            )
+    }
+}
+
+extension View {
+    func parentEntrance(_ index: Int, appeared: Bool, reduceMotion: Bool) -> some View {
+        modifier(ParentEntranceModifier(index: index, appeared: appeared, reduceMotion: reduceMotion))
+    }
+}
+
 // MARK: - Scafolds
 
 /// The pinned top bar shared by every parent tab.

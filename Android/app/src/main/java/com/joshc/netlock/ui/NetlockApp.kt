@@ -6,6 +6,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -117,7 +119,16 @@ fun NetlockApp(
                     AnimatedContent(
                         targetState = if (settingsLocked) AppTab.PROTECTION else tab,
                         transitionSpec = {
-                            fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                            // Slide a short way in the direction of the tab change,
+                            // so the page feels like it moved sideways instead of blinking.
+                            val forward = targetState.ordinal >= initialState.ordinal
+                            if (forward) {
+                                (slideInHorizontally(tween(220)) { it / 10 } + fadeIn(tween(200)))
+                                    .togetherWith(slideOutHorizontally(tween(180)) { -it / 10 } + fadeOut(tween(140)))
+                            } else {
+                                (slideInHorizontally(tween(220)) { -it / 10 } + fadeIn(tween(200)))
+                                    .togetherWith(slideOutHorizontally(tween(180)) { it / 10 } + fadeOut(tween(140)))
+                            }
                         },
                         label = "tabPage"
                     ) { currentTab ->
