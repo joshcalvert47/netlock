@@ -161,12 +161,26 @@ enum AppDetector {
             if let token = application.token { tokenCache[bundleID] = token }
             let rawName = (application.localizedDisplayName ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            apps.append(InstalledAppInfo(id: bundleID, name: rawName.isEmpty ? bundleID : rawName))
+            let fallback = AppMetadata.knownName(for: bundleID) ?? AppMetadata.cleanedName(for: bundleID)
+            apps.append(InstalledAppInfo(id: bundleID, name: rawName.isEmpty ? fallback : rawName))
         }
         for app in probedInstalled() where !seen.contains(app.bundleID) {
             seen.insert(app.bundleID)
             if let token = app.token { tokenCache[app.bundleID] = token }
             apps.append(InstalledAppInfo(id: app.bundleID, name: app.name))
+        }
+        // Some iOS system apps come back with no display name. Try the public
+        // App Store lookup for those so the parent gets a real name. The icons
+        // stay on the parent phone's local cache, not in the server payload.
+        let unresolved = apps.filter { app in
+            AppMetadata.looksLikeBundleID(app.name, id: app.id) || app.name == app.id
+        }.map(\.id)
+        if !unresolved.isEmpty {
+            await AppMetadataStore.shared.loadAll(ids: Array(unresolved.prefix(60)))
+            apps = apps.map { app in
+                let reported = AppMetadataStore.shared.displayName(id: app.id, reported: app.name)
+                return InstalledAppInfo(id: app.id, name: reported)
+            }
         }
         return apps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }

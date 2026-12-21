@@ -70,6 +70,7 @@ struct ChildDetailView: View {
     @State private var promptRequest: ChildRequest?
     @State private var reviewRequest: ChildRequest?
     @State private var newKeyword = ""
+    @StateObject private var appMeta = AppMetadataStore.shared
 
     private var child: ChildRecord? { model.child(childId) }
 
@@ -545,7 +546,7 @@ struct ChildDetailView: View {
             } else {
                 ForEach(draft.appLimits) { limit in
                     HStack(spacing: 12) {
-                        ParentSymbolTile(symbol: "hourglass", tint: .secondary)
+                        AppIconView(id: limit.id, tint: .secondary)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(appName(limit.id, in: child))
                                 .font(.system(size: 15, weight: .semibold))
@@ -597,7 +598,7 @@ struct ChildDetailView: View {
             } else {
                 Menu {
                     ForEach(available.prefix(100)) { app in
-                        Button(app.name) {
+                        Button(appMeta.displayName(id: app.id, reported: app.name)) {
                             set { $0.appLimits.append(ParentAppLimit(id: app.id, minutes: 60)) }
                         }
                     }
@@ -611,6 +612,9 @@ struct ChildDetailView: View {
                 }
                 .tint(.primary)
             }
+        }
+        .task(id: available.prefix(100).map(\.id)) {
+            await appMeta.loadAll(ids: Array(available.prefix(100).map(\.id)))
         }
     }
 
@@ -659,7 +663,10 @@ struct ChildDetailView: View {
                                     }
                                 }
                             } label: {
-                                Label(app.name, systemImage: chosen.contains(app.id) ? "checkmark.circle.fill" : "circle")
+                                Label(
+                                    appMeta.displayName(id: app.id, reported: app.name),
+                                    systemImage: chosen.contains(app.id) ? "checkmark.circle.fill" : appMeta.symbol(for: app.id)
+                                )
                             }
                         }
                     } label: {
@@ -674,10 +681,14 @@ struct ChildDetailView: View {
                 }
             }
         }
+        .task(id: apps.prefix(100).map(\.id)) {
+            await appMeta.loadAll(ids: Array(apps.prefix(100).map(\.id)))
+        }
     }
 
     private func appName(_ id: String, in child: ChildRecord) -> String {
-        child.installedAppList.first { $0.id == id }?.name ?? id
+        let reported = child.installedAppList.first { $0.id == id }?.name ?? AppMetadata.cleanedName(for: id)
+        return appMeta.displayName(id: id, reported: reported)
     }
 
     /// Joined app names for a summary row, for example "TikTok, Safari +2".

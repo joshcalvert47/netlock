@@ -11,6 +11,7 @@ struct BlockedAppsView: View {
     var onSet: (ChildSettings) -> Void
 
     @State private var query = ""
+    @StateObject private var appMeta = AppMetadataStore.shared
 
     private var child: ChildRecord? { model.child(childId) }
 
@@ -153,14 +154,15 @@ struct BlockedAppsView: View {
 
     private func appRow(_ app: InstalledApp) -> some View {
         let isBlocked = draft.blockedApps.contains(app.id)
+        let name = appMeta.displayName(id: app.id, reported: app.name)
         return HStack(spacing: 12) {
-            ParentSymbolTile(symbol: "app.fill", tint: isBlocked ? ParentTheme.red : .secondary)
-            Text(app.name)
+            AppIconView(id: app.id, tint: isBlocked ? ParentTheme.red : .secondary)
+            Text(name)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(ParentTheme.ink)
                 .lineLimit(1)
             Spacer(minLength: 8)
-            Toggle("Block \(app.name)", isOn: Binding(
+            Toggle("Block \(name)", isOn: Binding(
                 get: { draft.blockedApps.contains(app.id) },
                 set: { value in setBlocked(app, value) }
             ))

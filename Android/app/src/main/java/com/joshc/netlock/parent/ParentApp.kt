@@ -1561,10 +1561,14 @@ private fun keywordsSection(
 private fun appLimitsSection(child: ChildRecord, draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
     val p = palette
     var expanded by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val apps = child.installedApps
     val limited = draft.appLimits.map { it.id }.toSet()
     val available = apps.filter { it.id !in limited }
-    fun appName(id: String): String = apps.firstOrNull { it.id == id }?.name ?: id
+    fun appName(id: String): String = AppMetadataStore.displayName(id, apps.firstOrNull { it.id == id }?.name ?: "")
+    LaunchedEffect(apps.map { it.id }) {
+        AppMetadataStore.prefetch(context, apps.map { it.id })
+    }
     CardGroup(
         title = "App time limits",
         footer = "Each chosen app is blocked on the child phone after its daily minutes run out."
@@ -1578,7 +1582,7 @@ private fun appLimitsSection(child: ChildRecord, draft: ChildSettings, set: ((Ch
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    SymbolTile(Icons.Rounded.HourglassEmpty, p.body)
+                    AppIcon(limit.id, p.body)
                     Column(Modifier.weight(1f)) {
                         Text(appName(limit.id), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("${limit.minutes} min a day", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.body)
@@ -1623,7 +1627,8 @@ private fun appLimitsSection(child: ChildRecord, draft: ChildSettings, set: ((Ch
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     available.take(100).forEach { app ->
                         DropdownMenuItem(
-                            text = { Text(app.name) },
+                            text = { Text(AppMetadataStore.displayName(app.id, app.name)) },
+                            leadingIcon = { AppIcon(app.id, p.body, 24.dp) },
                             onClick = {
                                 expanded = false
                                 set { it.copy(appLimits = it.appLimits + ParentAppLimit(app.id, 60)) }
@@ -1640,8 +1645,12 @@ private fun appLimitsSection(child: ChildRecord, draft: ChildSettings, set: ((Ch
 private fun scheduleSection(child: ChildRecord, draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
     val p = palette
     var expanded by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val apps = child.installedApps
     val chosen = draft.scheduleApps.toSet()
+    LaunchedEffect(apps.map { it.id }) {
+        AppMetadataStore.prefetch(context, apps.map { it.id })
+    }
     CardGroup(
         title = "App schedule",
         footer = "During this window the chosen apps are blocked on the child phone. Other apps keep working."
@@ -1672,7 +1681,8 @@ private fun scheduleSection(child: ChildRecord, draft: ChildSettings, set: ((Chi
                     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         apps.take(100).forEach { app ->
                             DropdownMenuItem(
-                                text = { Text((if (chosen.contains(app.id)) "✓ " else "") + app.name) },
+                                text = { Text((if (chosen.contains(app.id)) "✓ " else "") + AppMetadataStore.displayName(app.id, app.name)) },
+                                leadingIcon = { AppIcon(app.id, p.body, 24.dp) },
                                 onClick = {
                                     expanded = false
                                     set { current ->
@@ -2199,15 +2209,22 @@ private fun BlockedAppsScreen(
     onChange: (ChildSettings) -> Unit
 ) {
     val p = palette
+    val context = LocalContext.current
     var query by remember { mutableStateOf("") }
-    val apps = remember(child.installedApps) { child.installedApps.sortedBy { it.name.lowercase(Locale.US) } }
-    val filtered = remember(apps, query) {
+    val apps = remember(child.installedApps) {
+        child.installedApps.sortedBy { AppMetadataStore.displayName(it.id, it.name).lowercase(Locale.US) }
+    }
+    val filtered = run {
         val text = query.trim()
         if (text.isEmpty()) apps else apps.filter {
-            it.name.contains(text, ignoreCase = true) || it.id.contains(text, ignoreCase = true)
+            val name = AppMetadataStore.displayName(it.id, it.name)
+            name.contains(text, ignoreCase = true) || it.name.contains(text, ignoreCase = true) || it.id.contains(text, ignoreCase = true)
         }
     }
     val blocked = draft.blockedApps.toSet()
+    LaunchedEffect(apps.map { it.id }) {
+        AppMetadataStore.prefetch(context, apps.map { it.id })
+    }
 
     fun toggle(app: InstalledApp, checked: Boolean) {
         val next = blocked.toMutableSet()
@@ -2314,6 +2331,7 @@ private fun BlockedAppsScreen(
                     }
                     items(filtered, key = { it.id }) { app ->
                         val isBlocked = blocked.contains(app.id)
+                        val name = rememberAppName(app.id, app.name)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2321,8 +2339,8 @@ private fun BlockedAppsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            SymbolTile(Icons.Rounded.Apps, if (isBlocked) p.red else p.body)
-                            Text(app.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            AppIcon(app.id, if (isBlocked) p.red else p.body)
+                            Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Switch(
                                 checked = isBlocked,
                                 onCheckedChange = { checked -> toggle(app, checked) },
