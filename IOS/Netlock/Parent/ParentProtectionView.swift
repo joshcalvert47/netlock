@@ -1,0 +1,197 @@
+import SwiftUI
+
+/// Protection for the parent's own phone. One simple page with the dashboard
+/// and controls. No PIN prompts and no settings.
+struct ParentProtectionView: View {
+    @Environment(ProtectionModel.self) private var model
+
+    private var mascotMood: MascotFace.Mood {
+        switch model.score {
+        case 85...: .happy
+        case 45..<85: .calm
+        default: .worried
+        }
+    }
+
+    private var vpnStatus: String {
+        if model.filterPaused { return "Paused" }
+        if model.vpnConnected || model.otherVPNAllowed { return "Other VPN" }
+        if model.tunnelConnecting { return "Connecting" }
+        if model.dnsEnabled { return "On" }
+        return model.dnsInstalled ? "Off" : "Not set up"
+    }
+
+    var body: some View {
+        ParentScreenScaffold(
+            symbol: "shield.lefthalf.filled",
+            title: "Protection",
+            subtitle: "\(model.activeLayers) of 5 layers active",
+            isRefreshing: false,
+            onRefresh: { Task { await model.refresh() } }
+        ) {
+            statusCard
+            notices
+            controlsCard
+            safariCard
+        }
+        .refreshable { await model.reload() }
+        .task { await model.refresh() }
+    }
+
+    // MARK: - Dashboard
+
+    private var statusCard: some View {
+        ParentCard {
+            HStack(spacing: 18) {
+                ScoreRing(score: model.score)
+
+                Text(model.summary)
+                    .font(.system(.body, weight: .bold))
+                    .foregroundStyle(ParentTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer(minLength: 0)
+
+                MascotFace(mood: mascotMood, size: 40)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var notices: some View {
+        if model.hasLoaded, !model.isAuthorized {
+            ParentCard {
+                ParentNoticeCard(
+                    symbol: "hourglass",
+                    tint: ParentTheme.orange,
+                    title: "Screen Time access is off",
+                    message: "The adult filter and app locks are paused until access is turned back on in the Settings app."
+                )
+            }
+        }
+
+        if model.vpnConnected || model.otherVPNAllowed {
+            ParentCard {
+                ParentNoticeCard(
+                    symbol: "exclamationmark.triangle.fill",
+                    tint: ParentTheme.orange,
+                    title: "Another VPN is on",
+                    message: model.allowOtherVPN
+                        ? "It can run for 1 hour, then Netlock reconnects the filter."
+                        : "Netlock is reconnecting the filter."
+                )
+            }
+        } else if model.isProtectionDown {
+            ParentCard {
+                ParentNoticeCard(
+                    symbol: "exclamationmark.triangle.fill",
+                    tint: ParentTheme.orange,
+                    title: "Protection is down",
+                    message: "The filter VPN is off. Turn it back on below."
+                )
+            }
+        }
+    }
+
+    // MARK: - Controls
+
+    private var controlsCard: some View {
+        ParentCardGroup(
+            title: "Controls",
+            footer: "These switches apply to this phone right away."
+        ) {
+            ParentCardToggle(
+                symbol: "lock.shield.fill",
+                title: "Filter VPN",
+                subtitle: "\(vpnStatus) · Filters DNS in every app",
+                isOn: filterBinding
+            )
+
+            Divider()
+
+            ParentCardToggle(
+                symbol: "hand.raised.fill",
+                title: "Adult content",
+                subtitle: "Blocks adult sites in apps and Safari",
+                isOn: adultFilterBinding,
+                isEnabled: model.isAuthorized
+            )
+
+            Divider()
+
+            ParentCardToggle(
+                symbol: "eye.slash.fill",
+                title: "Skin filter",
+                subtitle: "Greys out skin in images in Safari",
+                isOn: skinFilterBinding,
+                isEnabled: model.isAuthorized
+            )
+
+            Divider()
+
+            ParentCardToggle(
+                symbol: "lock.fill",
+                title: "Lock selected apps",
+                subtitle: "Selected apps cannot be opened",
+                isOn: appsLockedBinding,
+                isEnabled: model.isAuthorized
+            )
+        }
+    }
+
+    private var safariCard: some View {
+        ParentCardGroup(
+            title: "Safari extensions",
+            footer: model.safariExtensionsOff
+                ? "Turn on both extensions in Safari. Set each one to Allow on All Websites."
+                : "Both extensions are on. In Safari settings, set each one to Allow on All Websites."
+        ) {
+            SafariExtensionRows()
+
+            if model.safariExtensionsOff, model.isAuthorized {
+                Divider()
+                ParentNoticeCard(
+                    symbol: "lock.fill",
+                    title: "Safari switch is off",
+                    message: "Turn off Screen Time access, turn the extension on, then allow access again."
+                )
+            }
+        }
+    }
+
+    // MARK: - Bindings
+
+    private var filterBinding: Binding<Bool> {
+        Binding(
+            get: { model.dnsInstalled && !model.filterPaused },
+            set: { value in
+                Task { await model.setFilterVPN(value) }
+            }
+        )
+    }
+
+    private var adultFilterBinding: Binding<Bool> {
+        Binding(
+            get: { model.adultFilterOn },
+            set: { value in
+                Task { await model.setAdultFilter(value) }
+            }
+        )
+    }
+
+    private var skinFilterBinding: Binding<Bool> {
+        Binding(
+            get: { model.skinFilterOn },
+            set: { value in model.setSkinFilter(value) }
+        )
+    }
+
+    private var appsLockedBinding: Binding<Bool> {
+        Binding(
+            get: { model.appsShielded },
+            set: { value in
+                Task { await model.setAppsLocked(value) }
+            }
+        )
+    }
+}
