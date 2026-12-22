@@ -384,6 +384,11 @@
     <string name="limits_apps_none">None set</string>
     <string name="limits_apps_count">%1$d set</string>
     <string name="limits_rule_after">Blocked after %1$s a day</string>
+    <string name="time_left_title">Time left today</string>
+    <string name="time_left_footer">Limits reset at midnight.</string>
+    <string name="time_left_schedule_title">App schedule</string>
+    <string name="time_left_schedule_now">Blocked now · ends in %1$s</string>
+    <string name="time_left_schedule_starts">%1$s–%2$s · starts in %3$s</string>
     <string name="limits_time_left">%1$s left today</string>
     <string name="limits_reached_today">Limit reached for today</string>
     <string name="limits_more">+%1$d more</string>

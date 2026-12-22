@@ -466,6 +466,11 @@
     <string name="pin_set_parent">Eltern-PIN festlegen</string>
     <string name="onb_pin_set_note">Die Eltern-PIN ist festgelegt. Du kannst sie in den Einstellungen ändern.</string>
     <string name="blocking_apps">Gesperrte Apps</string>
+    <string name="time_left_title">Heute noch übrig</string>
+    <string name="time_left_footer">Limits starten um Mitternacht neu.</string>
+    <string name="time_left_schedule_title">App-Zeitplan</string>
+    <string name="time_left_schedule_now">Jetzt gesperrt · endet in %1$s</string>
+    <string name="time_left_schedule_starts">%1$s–%2$s · beginnt in %3$s</string>
     <string name="limits_time_left">Noch %1$s heute</string>
     <string name="limits_reached_today">Limit für heute erreicht</string>
     <string name="family_title">Familienverknüpfung</string>

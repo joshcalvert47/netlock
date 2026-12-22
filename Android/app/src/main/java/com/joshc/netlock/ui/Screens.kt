@@ -103,7 +103,15 @@ fun ProtectionScreen(
     onResume: () -> Unit
 ) {
     val p = palette
+    val context = LocalContext.current
     var showReport by remember { mutableStateOf(false) }
+    var usageTick by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(20_000)
+            usageTick = System.currentTimeMillis()
+        }
+    }
     val adultOn = state.adultFilter && state.running
     val keywordOn = true
     val vpnOn = state.running
@@ -146,6 +154,23 @@ fun ProtectionScreen(
         lockedOn && lockedPackages.isNotEmpty() ->
             stringResource(R.string.status_locked_count, lockedPackages.size)
         else -> stringResource(R.string.status_none)
+    }
+
+    val appLabels = remember(state.managedApps) {
+        state.managedApps.associate { it.packageName to it.label }
+    }
+    val limitedApps = remember(state.appLimits) {
+        state.appLimits.entries.sortedByDescending { it.value }
+    }
+    val remainingByApp = remember(state.appLimits, state.usageAccess, usageTick) {
+        limitedApps.associate { entry ->
+            entry.key to remainingLimitMinutes(context, entry.key, entry.value)
+        }
+    }
+    val scheduleActive = state.appScheduleOn && state.appScheduleApps.isNotEmpty() &&
+        state.appScheduleStart != state.appScheduleEnd
+    val scheduleState = remember(state.appScheduleStart, state.appScheduleEnd, usageTick) {
+        scheduleTimeLeft(state.appScheduleStart, state.appScheduleEnd, usageTick)
     }
 
     ScreenScaffold(
@@ -227,11 +252,55 @@ fun ProtectionScreen(
             }
         }
 
+        if (limitedApps.isNotEmpty() || scheduleActive) {
+            CardGroup(
+                title = stringResource(R.string.time_left_title),
+                footer = stringResource(R.string.time_left_footer),
+                modifier = Modifier.cardEntrance(2)
+            ) {
+                limitedApps.forEachIndexed { index, entry ->
+                    if (index > 0) Hairline()
+                    val remaining = remainingByApp[entry.key]
+                    StatusRow(
+                        symbol = Icons.Rounded.Timer,
+                        title = appLabels[entry.key] ?: entry.key,
+                        value = when {
+                            !state.usageAccess || remaining == null -> stringResource(
+                                R.string.limits_rule_after,
+                                durationLabel(entry.value)
+                            )
+                            remaining <= 0 -> stringResource(R.string.limits_reached_today)
+                            else -> stringResource(R.string.limits_time_left, durationLabel(remaining))
+                        },
+                        isOn = remaining == null || remaining > 0
+                    )
+                }
+                if (scheduleActive) {
+                    if (limitedApps.isNotEmpty()) Hairline()
+                    StatusRow(
+                        symbol = Icons.Rounded.CalendarMonth,
+                        title = stringResource(R.string.time_left_schedule_title),
+                        value = if (scheduleState.active) {
+                            stringResource(R.string.time_left_schedule_now, durationLabel(scheduleState.minutes))
+                        } else {
+                            stringResource(
+                                R.string.time_left_schedule_starts,
+                                Schedule.label(state.appScheduleStart),
+                                Schedule.label(state.appScheduleEnd),
+                                durationLabel(scheduleState.minutes)
+                            )
+                        },
+                        isOn = scheduleState.active
+                    )
+                }
+            }
+        }
+
         // Layers: the same four rows on iOS and Android.
         CardGroup(
             title = stringResource(R.string.section_layers),
             footer = stringResource(R.string.section_layers_footer),
-            modifier = Modifier.cardEntrance(2)
+            modifier = Modifier.cardEntrance(3)
         ) {
             val layers = listOf(
                 LayerRowItem(
@@ -279,7 +348,7 @@ fun ProtectionScreen(
         }
 
         if (locked) {
-            Box(Modifier.cardEntrance(3)) { ParentLockedSummary(state) }
+            Box(Modifier.cardEntrance(4)) { ParentLockedSummary(state) }
         }
 
         WeeklyReportCard(
@@ -288,7 +357,7 @@ fun ProtectionScreen(
             queriesToday = state.queries,
             blockedToday = state.blocked,
             onOpenReport = { showReport = true },
-            modifier = Modifier.cardEntrance(3)
+            modifier = Modifier.cardEntrance(5)
         )
     }
 
@@ -1178,6 +1247,21 @@ private fun remainingLimitMinutes(
     val used = AppRules.usedTodayMillis(context, packageName)
     val leftMs = limitMinutes * 60_000L - used
     return if (leftMs <= 0) 0 else ((leftMs + 59_999L) / 60_000L).toInt()
+}
+
+private data class ScheduleTimeLeft(val active: Boolean, val minutes: Int)
+
+/** Time until the schedule window ends (when active) or starts (when not). */
+private fun scheduleTimeLeft(start: Int, end: Int, now: Long): ScheduleTimeLeft {
+    val calendar = java.util.Calendar.getInstance().apply { timeInMillis = now }
+    val minute = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 + calendar.get(java.util.Calendar.MINUTE)
+    val active = if (start < end) {
+        minute >= start && minute < end
+    } else {
+        minute >= start || minute < end
+    }
+    val diff = if (active) (end - minute + 1440) % 1440 else (start - minute + 1440) % 1440
+    return ScheduleTimeLeft(active, if (diff == 0) 1440 else diff)
 }
 
 @Composable

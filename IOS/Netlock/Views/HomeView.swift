@@ -65,16 +65,19 @@ struct HomeView: View {
                         .cardEntrance(index: 3)
                 }
 
-                layersSection
+                timeLeftCard
                     .cardEntrance(index: 4)
+
+                layersSection
+                    .cardEntrance(index: 5)
 
                 if locked {
                     lockedSummary
-                        .cardEntrance(index: 5)
+                        .cardEntrance(index: 6)
                 }
 
                 weeklyCard
-                    .cardEntrance(index: 6)
+                    .cardEntrance(index: 7)
             }
             .refreshable { await model.reload() }
             .pinGate($pinRequest)
@@ -259,6 +262,68 @@ struct HomeView: View {
         let parts = Calendar.current.dateComponents([.hour, .minute], from: until)
         let minute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
         return String(format: "Until %02d:%02d", minute / 60, minute % 60)
+    }
+
+    /// Time left today on limited apps, and the current app schedule.
+    @ViewBuilder
+    private var timeLeftCard: some View {
+        let scheduled = model.limitScheduleSelection.applicationTokens.count
+            + model.limitScheduleSelection.categoryTokens.count
+        let hasSchedule = model.limitScheduleOn && scheduled > 0
+        if !model.limitRules.isEmpty || hasSchedule {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                CardGroup(
+                    title: "Time left today",
+                    footer: "Limits reset at midnight."
+                ) {
+                    let reached = NetlockShared.limitReachedIDs
+                    ForEach(model.limitRules) { rule in
+                        let hit = reached.contains(rule.id.uuidString)
+                        StatusRow(
+                            symbol: "hourglass",
+                            title: rule.appCount == 1 ? "1 item" : "\(rule.appCount) items",
+                            value: hit ? "Limit reached for today" : "\(rule.minutes) min a day",
+                            isOn: !hit
+                        )
+                        Divider()
+                    }
+                    if hasSchedule {
+                        let status = scheduleLeft(now: context.date)
+                        StatusRow(
+                            symbol: "calendar.badge.clock",
+                            title: "App schedule",
+                            value: status.text,
+                            isOn: status.active
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private func scheduleLeft(now: Date) -> (text: String, active: Bool) {
+        let start = model.limitScheduleStart
+        let end = model.limitScheduleEnd
+        guard start != end else { return ("Off", false) }
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: now)
+        let minute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        let active = start < end
+            ? (minute >= start && minute < end)
+            : (minute >= start || minute < end)
+        let diff = active ? (end - minute + 1440) % 1440 : (start - minute + 1440) % 1440
+        let wait = diff == 0 ? 1440 : diff
+        if active {
+            return ("Blocked now · ends in \(durationLabel(wait))", true)
+        }
+        return ("\(timeRange(start, end)) · starts in \(durationLabel(wait))", false)
+    }
+
+    private func durationLabel(_ minutes: Int) -> String {
+        let hours = minutes / 60
+        let rest = minutes % 60
+        if hours == 0 { return "\(rest) min" }
+        if rest == 0 { return hours == 1 ? "1 hour" : "\(hours) hours" }
+        return "\(hours) h \(rest) min"
     }
 
     private var layersSection: some View {
