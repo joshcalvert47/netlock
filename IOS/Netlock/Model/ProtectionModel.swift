@@ -27,6 +27,7 @@ final class ProtectionModel {
         static let parentBlockedApps = "parentBlockedAppBundleIDs"
         static let dismissedParentBlockedApps = "dismissedParentBlockedAppBundleIDs"
         static let parentAppLimits = "parentAppLimits"
+        static let parentAppLimitRuleIDs = "parentAppLimitRuleIDs"
         static let parentScheduleApps = "parentScheduleApps"
     }
 
@@ -408,6 +409,7 @@ final class ProtectionModel {
         parentBlockedApps = []
         dismissedParentBlockedApps = []
         parentAppLimits = []
+        defaults.removeObject(forKey: Key.parentAppLimitRuleIDs)
         parentScheduleApps = []
         blockedDomains = []
         allowedSites = NetlockShared.allowedSites.map { AllowedSite(domain: $0.domain, until: $0.until) }
@@ -1579,12 +1581,19 @@ final class ProtectionModel {
                 defaults.set(data, forKey: Key.parentAppLimits)
             }
             await AppDetector.refreshTokenCache()
+            // Keep each rule's id, so a limit already reached today stays
+            // reached when the parent changes a different limit.
+            let savedIDs = defaults.dictionary(forKey: Key.parentAppLimitRuleIDs) as? [String: String] ?? [:]
+            var ruleIDs: [String: String] = [:]
             var rules: [LimitRule] = []
             for limit in limits {
                 let selection = parentSelection(ids: [limit.id])
                 guard !selection.applicationTokens.isEmpty || !selection.categoryTokens.isEmpty else { continue }
-                rules.append(LimitRule(id: UUID(), minutes: limit.minutes, selection: selection))
+                let id = savedIDs[limit.id].flatMap(UUID.init(uuidString:)) ?? UUID()
+                ruleIDs[limit.id] = id.uuidString
+                rules.append(LimitRule(id: id, minutes: limit.minutes, selection: selection))
             }
+            defaults.set(ruleIDs, forKey: Key.parentAppLimitRuleIDs)
             limitRules = rules
             saveLimits()
             changed = true

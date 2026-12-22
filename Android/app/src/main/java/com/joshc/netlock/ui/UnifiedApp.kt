@@ -52,6 +52,7 @@ import com.joshc.netlock.data.Stats
 import com.joshc.netlock.family.FamilyLink
 import com.joshc.netlock.parent.ParentApp
 import com.joshc.netlock.parent.ParentModel
+import com.joshc.netlock.parent.ParentOwnProtection
 import com.joshc.netlock.vm.MainViewModel
 import com.joshc.netlock.vpn.FilterState
 import com.joshc.netlock.vpn.FilterVpnService
@@ -193,12 +194,10 @@ fun UnifiedApp(
                             mode = "child"
                         },
                         phoneProtectionContent = {
-                            NetlockApp(
+                            ParentOwnProtection(
                                 model = childModel,
                                 onTurnOn = onTurnOn,
-                                onResume = onResume,
-                                onSwitchMode = null,
-                                embedded = true
+                                onResume = onResume
                             )
                         }
                     )

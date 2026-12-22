@@ -102,6 +102,21 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import com.joshc.netlock.data.PinStore
+import com.joshc.netlock.ui.CardGroup
+import com.joshc.netlock.ui.CardRow
+import com.joshc.netlock.ui.CardToggle
+import com.joshc.netlock.ui.GlassButton
+import com.joshc.netlock.ui.NoticeCard
+import com.joshc.netlock.ui.RadiusCard
+import com.joshc.netlock.ui.RadiusMedium
+import com.joshc.netlock.ui.RadiusSmall
+import com.joshc.netlock.ui.SectionCard
+import com.joshc.netlock.ui.StatusBadge
+import com.joshc.netlock.ui.StatusRow
+import com.joshc.netlock.ui.SymbolTile
+import com.joshc.netlock.ui.NetlockTheme
+import com.joshc.netlock.ui.palette
+import com.joshc.netlock.ui.pressable
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -119,7 +134,7 @@ fun ParentApp(
     val state by model.state.collectAsStateWithLifecycle()
     val hasProtectionTab = protectPhone && phoneProtectionContent != null
 
-    ParentTheme {
+    NetlockTheme {
         Box(Modifier.fillMaxSize()) {
             run {
                 var tab by remember { mutableStateOf(if (startOnProtection && hasProtectionTab) ParentTab.PROTECTION else ParentTab.CHILDREN) }
@@ -230,9 +245,6 @@ fun ParentApp(
                                     onRegisterPush = model::registerPush,
                                     protectPhone = protectPhone,
                                     onProtectPhoneChange = onProtectPhoneChange,
-                                    onOpenPhoneProtection = if (hasProtectionTab) {
-                                        { tab = ParentTab.PROTECTION }
-                                    } else null,
                                     onConnectFamily = if (state.token == null) ({ showConnect = true }) else null,
                                     onResetPhone = onResetPhone,
                                     onSwitchToChild = onSwitchToChild
@@ -435,7 +447,7 @@ private fun ConnectScreen(
                 }
 
                 Text(
-                    "Both phones use the same family server. Each family can only see and change its own children.",
+                    "Both phones use the same server. Each family can only see and change its own children.",
                     fontSize = 12.sp,
                     color = palette.body
                 )
@@ -466,14 +478,14 @@ private fun ChildrenPage(
         isBusy = state.isLoading,
         onReload = onRefresh
     ) {
-        SummaryCard(state = state, onAddChild = onAddChild)
+        SummaryCard(state = state)
 
         if (state.isOffline) {
             SectionCard {
                 NoticeCard(
                     symbol = Icons.Rounded.Info,
                     title = "Offline",
-                    message = "Showing the last data saved on this phone. Tap refresh to try the family server again.",
+                    message = "Showing the last data saved on this phone. Tap refresh to try the server again.",
                     tint = palette.orange
                 )
             }
@@ -485,7 +497,7 @@ private fun ChildrenPage(
                     NoticeCard(
                         symbol = Icons.Rounded.PhoneAndroid,
                         title = "Loading children",
-                        message = "Getting your linked child phones from the family server.",
+                        message = "Getting your linked child phones from the server.",
                         tint = palette.accent
                     )
                 }
@@ -495,7 +507,7 @@ private fun ChildrenPage(
                         symbol = Icons.Rounded.Add,
                         title = if (state.token == null) "No family linked yet" else "No children yet",
                         message = if (state.token == null) {
-                            "You can skip linking for now. Add a child with the 8-character code from their phone, or join another parent's family with an invite code. You can also protect this phone from Settings."
+                            "Add a child with the 8-character code from their phone, or join another parent's family with an invite code. You can also protect this phone from the Protection tab."
                         } else {
                             "Tap Add a Child and type the 8-character code from the child phone."
                         },
@@ -515,7 +527,7 @@ private fun ChildrenPage(
         } else {
             CardGroup(
                 title = "Children",
-                footer = "Tap a child to see its state and change its settings. Children check for changes every few seconds while the app is open."
+                footer = "Tap a child to see its state and change its settings."
             ) {
                 state.children.forEachIndexed { index, child ->
                     ChildRow(child = child, hasAlert = state.hasUnseen(child)) { onOpenChild(child.childId) }
@@ -527,7 +539,7 @@ private fun ChildrenPage(
 }
 
 @Composable
-private fun SummaryCard(state: ParentModel.State, onAddChild: () -> Unit) {
+private fun SummaryCard(state: ParentModel.State) {
     val healthy = state.children.count { it.status.isHealthy() }
     val alertCount = state.alerts.size
     val p = palette
@@ -568,12 +580,6 @@ private fun SummaryCard(state: ParentModel.State, onAddChild: () -> Unit) {
                 modifier = Modifier.weight(1f)
             )
         }
-        GlassButton(
-            text = "Add a Child",
-            onClick = onAddChild,
-            prominent = false,
-            icon = Icons.Rounded.Add
-        )
     }
 }
 
@@ -794,7 +800,6 @@ private fun SettingsPage(
     onRegisterPush: () -> Unit,
     protectPhone: Boolean = false,
     onProtectPhoneChange: ((Boolean) -> Unit)? = null,
-    onOpenPhoneProtection: (() -> Unit)? = null,
     onConnectFamily: (() -> Unit)? = null,
     onResetPhone: (() -> Unit)? = null,
     onSwitchToChild: (() -> Unit)? = null
@@ -827,6 +832,21 @@ private fun SettingsPage(
         isBusy = state.isLoading,
         onReload = onRefresh
     ) {
+        if (onProtectPhoneChange != null) {
+            CardGroup(
+                title = "This phone",
+                footer = "Protect this phone with the same filter and a PIN. This phone is not linked to the server as a child. When it is on, use the Protection tab to change it."
+            ) {
+                CardToggle(
+                    symbol = Icons.Rounded.PhoneAndroid,
+                    title = "Protect this phone too",
+                    isOn = protectPhone,
+                    onChange = { next -> onProtectPhoneChange(next) },
+                    subtitle = if (protectPhone) "Filtering this phone is on" else "Off"
+                )
+            }
+        }
+
         CardGroup(
             title = "Notifications",
             footer = "Android asks for permission the first time the app opens. You can change it later in the Settings app."
@@ -923,6 +943,7 @@ private fun SettingsPage(
             }
         }
 
+        if (state.token != null) {
         CardGroup(
             title = "Add another parent",
             footer = "Another parent phone can join this family with this code. The code works once and lasts 10 minutes. Up to 5 parent phones per family."
@@ -960,62 +981,6 @@ private fun SettingsPage(
             }
         }
 
-        CardGroup(
-            title = "Server",
-            footer = "Both apps use the same public family server. Each family can only read and change its own children."
-        ) {
-            StatusRow(
-                symbol = Icons.Rounded.Dns,
-                title = "Family server",
-                value = "Connected",
-                isOn = true
-            )
-        }
-
-        CardGroup(
-            title = "Family data",
-            footer = "Deleting removes every child, all settings and every parent phone from the server. The child phones keep filtering with their last settings."
-        ) {
-            CardRow(
-                symbol = Icons.Rounded.Delete,
-                tint = palette.red,
-                title = "Delete Family Data",
-                valueTint = palette.red,
-                showsChevron = false,
-                onClick = { confirmDelete = true }
-            )
-        }
-
-        CardGroup(title = "What the server stores") {
-            Text(
-                "The family server stores the link between this phone and each child phone, the settings you change, a short list of child events, and the small status each child phone reports (filter on or off, counts, last seen). It never stores browsing history or the pages a child opens.",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.body
-            )
-        }
-
-        if (onProtectPhoneChange != null) {
-            CardGroup(
-                title = "This phone",
-                footer = "Protect this phone with the same filter, a PIN and a schedule. This phone is not linked to the server as a child. When it is on, a Protection tab appears at the bottom."
-            ) {
-                CardToggle(
-                    symbol = Icons.Rounded.PhoneAndroid,
-                    title = "Protect this phone too",
-                    isOn = protectPhone,
-                    onChange = { next -> onProtectPhoneChange(next) },
-                    subtitle = if (protectPhone) "Filtering this phone is on" else "Off"
-                )
-                if (protectPhone && onOpenPhoneProtection != null) {
-                    ParentDivider()
-                    CardRow(
-                        symbol = Icons.Rounded.Security,
-                        title = "Open Protection Controls",
-                        onClick = onOpenPhoneProtection
-                    )
-                }
-            }
         }
 
         if (onSwitchToChild != null) {
@@ -1030,6 +995,27 @@ private fun SettingsPage(
                     onClick = onSwitchToChild
                 )
             }
+        }
+
+        CardGroup(
+            title = "Server",
+            footer = "Both apps use the same public server. Each family can only read and change its own children."
+        ) {
+            StatusRow(
+                symbol = Icons.Rounded.Dns,
+                title = "Server",
+                value = "Connected",
+                isOn = true
+            )
+        }
+
+        CardGroup(title = "What the server stores") {
+            Text(
+                "The server stores the link between this phone and each child phone, the settings you change, a short list of child events, and the small status each child phone reports (filter on or off, counts, last seen). It never stores browsing history or the pages a child opens.",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.body
+            )
         }
 
         if (onResetPhone != null) {
@@ -1052,6 +1038,24 @@ private fun SettingsPage(
                 )
             }
         }
+
+        if (state.token != null) {
+        CardGroup(
+            title = "Family data",
+            footer = "Deleting removes every child, all settings and every parent phone from the server. The child phones keep filtering with their last settings."
+        ) {
+            CardRow(
+                symbol = Icons.Rounded.Delete,
+                tint = palette.red,
+                title = "Delete Family Data",
+                valueTint = palette.red,
+                showsChevron = false,
+                onClick = { confirmDelete = true }
+            )
+        }
+
+        }
+
     }
 
     if (confirmReset) {

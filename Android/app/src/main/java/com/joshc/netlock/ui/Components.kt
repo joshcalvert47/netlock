@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -73,6 +74,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -83,6 +85,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -104,13 +107,13 @@ fun Modifier.pressable(enabled: Boolean = true, onClick: () -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        if (pressed) 0.97f else 1f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        if (pressed) 0.975f else 1f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "press"
     )
     val pressedAlpha by animateFloatAsState(
-        if (pressed) 0.85f else 1f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        if (pressed) 0.88f else 1f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "pressAlpha"
     )
     return this
@@ -194,35 +197,28 @@ fun NetlockBackdrop(content: @Composable BoxScope.() -> Unit) {
 
 // MARK: - Surfaces
 
-/** A flat panel with a hard 2dp outline and a strip under the bottom edge. */
+/** A soft panel: rounded corners, a light line and one soft shadow. */
 @Composable
 fun SectionCard(
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(16.dp),
+    contentPadding: PaddingValues = PaddingValues(18.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val p = palette
-    val shape = RoundedCornerShape(16.dp)
-    Box(modifier.fillMaxWidth().padding(bottom = 3.dp)) {
-        Box(
-            Modifier
-                .matchParentSize()
-                .offset(y = 3.dp)
-                .background(p.cardEdge, shape)
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .animateContentSize(
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.85f)
-                )
-                .background(p.card, shape)
-                .border(2.dp, p.cardLine, shape)
-                .padding(contentPadding),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            content = content
-        )
-    }
+    val shape = RoundedCornerShape(RadiusCard)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(elevation = if (p.dark) 14.dp else 10.dp, shape = shape, ambientColor = Color.Black, spotColor = Color.Black)
+            .animateContentSize(
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.85f)
+            )
+            .background(p.card, shape)
+            .border(1.dp, p.cardLine.copy(alpha = 0.6f), shape)
+            .padding(contentPadding),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        content = content
+    )
 }
 
 /** A titled card with an optional footer, the setup wizard's group shape. */
@@ -295,7 +291,7 @@ fun TopBar(
             modifier = Modifier
                 .size(46.dp)
                 .scale(bounce.value)
-                .background(p.accent.copy(alpha = 0.16f), RoundedCornerShape(15.dp)),
+                .background(p.accent.copy(alpha = 0.16f), RoundedCornerShape(RadiusSmall)),
             contentAlignment = Alignment.Center
         ) {
             Icon(symbol, contentDescription = null, tint = p.accent, modifier = Modifier.size(22.dp))
@@ -417,12 +413,12 @@ fun SearchField(
     modifier: Modifier = Modifier
 ) {
     val p = palette
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(RadiusMedium)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(p.card, shape)
-            .border(2.dp, p.cardLine, shape)
+            .border(1.dp, p.cardLine.copy(alpha = 0.6f), shape)
             .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -474,7 +470,7 @@ fun SymbolTile(symbol: ImageVector, tint: Color = palette.accent, size: Dp = 32.
     Box(
         modifier = Modifier
             .size(size)
-            .background(tint.copy(alpha = 0.14f), RoundedCornerShape(10.dp)),
+            .background(tint.copy(alpha = 0.14f), RoundedCornerShape(RadiusSmall)),
         contentAlignment = Alignment.Center
     ) {
         Icon(symbol, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.45f))
@@ -699,8 +695,8 @@ fun CircleIconButton(
         modifier = Modifier
             .size(44.dp)
             .clip(CircleShape)
-            .background(p.card)
-            .border(1.dp, p.cardLine, CircleShape)
+            .background(p.card.copy(alpha = if (p.dark) 0.55f else 0.72f))
+            .border(1.dp, p.cardLine.copy(alpha = 0.6f), CircleShape)
             .pressable { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -739,7 +735,7 @@ fun LayerTile(
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .background(tint.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+                    .background(tint.copy(alpha = 0.16f), RoundedCornerShape(RadiusSmall)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(symbol, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
@@ -772,6 +768,23 @@ fun LayerTile(
                 .background(tint.copy(alpha = 0.14f), RoundedCornerShape(50))
                 .padding(vertical = 6.dp, horizontal = 10.dp)
         )
+    }
+}
+
+/** A quiet line that fills the gap when a list has nothing in it. */
+@Composable
+fun EmptyLine(text: String, modifier: Modifier = Modifier) {
+    val p = palette
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(p.track.copy(alpha = 0.5f), RoundedCornerShape(RadiusSmall))
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        SymbolTile(Icons.Rounded.Info, tint = p.body)
+        Text(text, color = p.body, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -932,7 +945,7 @@ fun MascotFace(mood: MascotMood = MascotMood.HAPPY, size: Dp = 40.dp) {
 
 // MARK: - Buttons
 
-/** The primary action: a solid accent fill; the secondary one: a quiet card. */
+/** The primary action: a soft accent capsule; the secondary one: a tinted capsule. */
 @Composable
 fun GlassButton(
     text: String,
@@ -941,24 +954,29 @@ fun GlassButton(
     prominent: Boolean = true,
     enabled: Boolean = true,
     icon: ImageVector? = null,
-    fillWidth: Boolean = true
+    fillWidth: Boolean = true,
+    busy: Boolean = false
 ) {
     val p = palette
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        if (pressed) 0.98f else 1f,
-        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        if (pressed) 0.97f else 1f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "button"
     )
     val pressAlpha by animateFloatAsState(
         if (pressed) 0.92f else 1f,
-        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "buttonAlpha"
     )
-    val shape = RoundedCornerShape(16.dp)
-    val background = if (prominent) p.accent else p.surface
-    val foreground = if (prominent) Color.White else p.ink
+    val shape = RoundedCornerShape(50)
+    val fill: Brush = if (prominent) {
+        Brush.verticalGradient(listOf(lerp(p.accent, Color.White, 0.14f), p.accent))
+    } else {
+        Brush.verticalGradient(listOf(p.accent.copy(alpha = 0.18f), p.accent.copy(alpha = 0.12f)))
+    }
+    val foreground = if (prominent) Color.White else p.accent
     val contentColor by animateColorAsState(
         targetValue = if (enabled) foreground else foreground.copy(alpha = 0.45f),
         label = "buttonColor"
@@ -967,15 +985,15 @@ fun GlassButton(
     Row(
         modifier = modifier
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
-            .alpha(pressAlpha)
+            .alpha(if (enabled) pressAlpha else pressAlpha * 0.45f)
             .scale(scale)
+            .shadow(elevation = if (enabled) 6.dp else 0.dp, shape = shape, ambientColor = Color.Black, spotColor = Color.Black)
             .clip(shape)
-            .background(if (enabled) background else background.copy(alpha = 0.45f), shape)
-            .then(if (prominent) Modifier else Modifier.border(1.dp, p.hairline, shape))
+            .background(fill, shape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
-                enabled = enabled,
+                enabled = enabled && !busy,
                 onClick = onClick
             )
             .defaultMinSize(minHeight = 50.dp)
@@ -983,7 +1001,14 @@ fun GlassButton(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (icon != null) {
+        if (busy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                color = contentColor,
+                strokeWidth = 2.dp
+            )
+            Spacer(Modifier.width(8.dp))
+        } else if (icon != null) {
             Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
         }

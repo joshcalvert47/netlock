@@ -20,6 +20,8 @@
     <string name="status_off_detail">Keine App wird gefiltert, solange das VPN aus ist.</string>
     <string name="stat_queries">Anfragen</string>
     <string name="stat_blocked">Blockiert</string>
+    <string name="stat_queries_today">Abfragen heute</string>
+    <string name="stat_blocked_today">Heute blockiert</string>
     <string name="stat_leak">Leck-Test</string>
 
     <!-- Filter card -->
@@ -48,7 +50,7 @@
     <string name="sites_body">Zusätzlich zur mitgelieferten Liste. Bis zu 50 Seiten.</string>
     <string name="sites_placeholder">beispiel.de</string>
     <string name="sites_empty">Noch nichts eingetragen.</string>
-    <string name="sites_add">Seite hinzufügen</string>
+    <string name="sites_add">Hinzufügen</string>
     <string name="sites_remove">%1$s entfernen</string>
 
     <!-- Keyword filter -->
@@ -56,7 +58,7 @@
     <string name="keywords_body">Standardmäßig an und nicht abschaltbar. Eine Seite mit einem dieser Wörter im Namen ist gesperrt. Bis zu 50 Wörter.</string>
     <string name="keywords_placeholder">Wort hinzufügen</string>
     <string name="keywords_empty">Noch keine Wörter eingetragen.</string>
-    <string name="keywords_add">Schlüsselwort hinzufügen</string>
+    <string name="keywords_add">Hinzufügen</string>
     <string name="keywords_remove">%1$s entfernen</string>
 
     <!-- Quiet hours -->
@@ -143,17 +145,22 @@
     <string name="tab_browser">Chrome</string>
     <string name="tab_blockers">Blocker</string>
     <string name="tab_settings">Einstellungen</string>
+    <string name="parent_tab_children">Kinder</string>
+    <string name="parent_tab_alerts">Meldungen</string>
 
     <!-- Protection tab -->
     <string name="badge_protected">Geschützt</string>
     <string name="badge_needs_action">Handlungsbedarf</string>
     <string name="layers_active">%1$d von 5 Ebenen aktiv</string>
     <string name="section_layers">Ebenen</string>
+    <string name="section_layers_footer">Tippe auf eine Ebene, um ihre Einstellungen zu öffnen.</string>
     <string name="section_layers_detail">%1$d von 5 an</string>
     <string name="layer_adult">Erwachseneninhalte</string>
     <string name="layer_keyword">Schlüsselwort-Filter</string>
     <string name="layer_vpn">Filter-VPN</string>
     <string name="layer_locked">Gesperrte Apps</string>
+    <string name="layer_sites_words">Blockierte Seiten und Wörter</string>
+    <string name="status_sites_words">%1$d Seiten · %2$d Wörter</string>
     <string name="layer_browsers">Chrome gefiltert</string>
     <string name="status_filtering">Filtert</string>
     <string name="status_on">An</string>
@@ -347,7 +354,16 @@
     <string name="admin_disable_warning">Device Admin lässt sich nur ausschalten, nachdem du deine Eltern-PIN in Netlock eingegeben hast. Netlock schließt den System-Bildschirm für Device Admin und öffnet die App, wenn der App-Sperrdienst aktiv ist.</string>
     <string name="pin_admin_off_title">Gib deine Eltern-PIN ein, um Device Admin auszuschalten.</string>
     <string name="pin_app_lock_off_title">Gib deine Eltern-PIN ein, um den App-Sperrdienst zu ändern.</string>
-    <string name="section_sites_keywords">Gesperrte Seiten und Schlüsselwörter</string>
+    <string name="section_sites_keywords">Gesperrte Seiten und Wörter</string>
+
+    <!-- Parent own-phone protection -->
+    <string name="own_controls">Steuerung</string>
+    <string name="own_protection_footer">Diese Schalter gelten sofort für dieses Telefon.</string>
+    <string name="section_filters">Filter</string>
+    <string name="section_blocking">Sperren</string>
+    <string name="blocking_footer">Eigene Regeln. Sperrt diese Apps, Seiten und Wörter in jeder App.</string>
+    <string name="blocking_sites">Gesperrte Seiten</string>
+    <string name="blocking_words">Gesperrte Wörter</string>
 
     <!-- Weekly report -->
     <string name="weekly_title">Letzte 7 Tage</string>
@@ -356,7 +372,7 @@
 
     <!-- App limits and schedules -->
     <string name="limits_section_title">Tägliche App-Limits</string>
-    <string name="limits_footer">Apps stoppen nach ihrer täglichen Zeit und starten um Mitternacht neu.</string>
+    <string name="limits_footer">Limits starten um Mitternacht neu. Das Limit fürs ganze Telefon gilt für alle Apps.</string>
     <string name="limits_need_service">Aktiviere den App-Sperrdienst, um Limits und den Zeitplan durchzusetzen.</string>
     <string name="limits_usage_access">Nutzungszugriff</string>
     <string name="limits_usage_needed">Aktiviere den Nutzungszugriff, um tägliche App-Limits zu nutzen.</string>
@@ -407,6 +423,8 @@
     <string name="report_top_sites">Heute meistblockierte Seiten</string>
     <string name="report_top_apps">Heute meistgenutzte Apps</string>
     <string name="report_none">Noch nichts.</string>
+    <string name="report_title">Bericht</string>
+    <string name="report_open">Top-Seiten und Apps</string>
     <string name="report_apps_need_usage">Aktiviere den Nutzungszugriff, um die meistgenutzten Apps zu sehen.</string>
     <string name="report_usage_minutes">%1$d Min.</string>
     <string name="report_usage_hours">%1$d Std. %2$d Min.</string>
@@ -445,4 +463,94 @@
     <string name="family_phone_name_note">Das Eltern-Telefon zeigt diesen Namen. Leer lassen, um den Namen dieses Telefons zu verwenden.</string>
     <string name="family_phone_name_placeholder">Zum Beispiel Sachas iPhone</string>
     <string name="family_phone_name_save">Telefonnamen speichern</string>
+    <string name="pin_set_parent">Eltern-PIN festlegen</string>
+    <string name="onb_pin_set_note">Die Eltern-PIN ist festgelegt. Du kannst sie in den Einstellungen ändern.</string>
+    <string name="blocking_apps">Gesperrte Apps</string>
+    <string name="limits_time_left">Noch %1$s heute</string>
+    <string name="limits_reached_today">Limit für heute erreicht</string>
+    <string name="family_title">Familienverknüpfung</string>
+    <string name="family_footer">Ein Eltern-Telefon kann Filter, Seiten, App-Sperren und Limits ändern. Es kann keinen Browserverlauf sehen.</string>
+    <string name="family_open">Mit Eltern-Telefon verknüpfen</string>
+    <string name="family_open_linked">Mit %1$s verknüpft</string>
+    <string name="family_sheet_title">Mit Eltern-Telefon verknüpfen</string>
+    <string name="family_not_linked">Nicht verknüpft</string>
+    <string name="family_setup_title">Dieses Telefon mit einem Eltern-Telefon verknüpfen</string>
+    <string name="family_setup_body">Tippe auf die Schaltfläche, um einen 8-stelligen Code zu erhalten. Gib den Code auf dem Eltern-Telefon in Netlock Parent ein.</string>
+    <string name="family_get_code">Link-Code holen</string>
+    <string name="family_getting_code">Code wird geholt…</string>
+    <string name="family_code_title">Gib diesen Code auf dem Eltern-Telefon ein</string>
+    <string name="family_waiting">Warte auf Eingabe des Codes durch ein Elternteil…</string>
+    <string name="family_expires_in">Code läuft in %1$s ab</string>
+    <string name="family_expired">Code abgelaufen</string>
+    <string name="family_cancel">Abbrechen</string>
+    <string name="family_linked_to">Mit %1$s verknüpft</string>
+    <string name="family_linked_default">einem Eltern-Telefon</string>
+    <string name="family_last_sync">Letzte Synchronisierung %1$s</string>
+    <string name="family_waiting_sync">Warte auf erste Synchronisierung</string>
+    <string name="family_sync_now">Jetzt synchronisieren</string>
+    <string name="family_syncing">Synchronisiere…</string>
+    <string name="family_unlink">Elternteil um Trennung bitten</string>
+    <string name="family_server_url"></string>
+    <string name="switch_to_parent_mode">In den Elternmodus wechseln</string>
+    <string name="app_mode_title">App-Modus</string>
+    <string name="mode_choose_title">Wie nutzt du dieses Telefon?</string>
+    <string name="mode_choose_sub">Wähle Kind, um dieses Telefon zu filtern. Wähle Elternteil, um Kinder-Telefone zu verwalten. Du kannst den Modus später in den Einstellungen wechseln. Jeder Modus behält denselben Schutz, dieselben Verknüpfungen, dieselbe PIN und dieselben Einstellungen.</string>
+    <string name="mode_child">Kind</string>
+    <string name="mode_child_desc">Dieses Telefon filtern, eine Eltern-PIN festlegen und optional mit einem Eltern-Telefon verknüpfen.</string>
+    <string name="mode_parent">Elternteil</string>
+    <string name="mode_parent_desc">Kinder-Telefone sehen, Einstellungen ändern und Anfragen beantworten. Du kannst auch dieses Telefon schützen.</string>
+    <string name="mode_confirm_switch">Modus wechseln?</string>
+    <string name="mode_confirm_child">Beim Wechsel in den Kindmodus werden die Eltern-Bildschirme ausgeblendet. Der Schutz bleibt unverändert. Gib die PIN ein, falls eine festgelegt ist.</string>
+    <string name="mode_confirm_parent">Beim Wechsel in den Elternmodus werden die Kinderschutz-Bildschirme ausgeblendet. Schutz und Familienverknüpfung bleiben erhalten. Gib die PIN ein, falls eine festgelegt ist.</string>
+    <string name="mode_pin_hint">Eltern-PIN</string>
+    <string name="mode_switch_action">Wechseln</string>
+    <string name="parent_setup_title">Elternmodus einrichten</string>
+    <string name="parent_setup_notifications">Erlaube Benachrichtigungen, damit Hinweise auch bei geschlossener App ankommen.</string>
+    <string name="parent_setup_protect">Dieses Telefon auch schützen</string>
+    <string name="parent_setup_protect_desc">Nutzt denselben Filter und eine PIN auf diesem Telefon. Du legst die PIN im nächsten Schritt fest.</string>
+    <string name="parent_setup_link">Kind hinzufügen</string>
+    <string name="parent_setup_link_desc">Öffne Netlock auf dem Kinder-Telefon, hole einen 8-stelligen Code und gib ihn hier ein. Du kannst diesen Schritt auch überspringen und später ein Kind hinzufügen.</string>
+    <string name="parent_setup_continue">Weiter</string>
+    <string name="parent_setup_open_settings">Benachrichtigungseinstellungen öffnen</string>
+    <string name="phone_protection_back">Eltern-Übersicht</string>
+    <string name="onb_schedule_title">Zeitplan</string>
+    <string name="onb_schedule_sub">Wähle, wann ausgewählte Apps gesperrt werden. Dieser Schritt ist optional.</string>
+    <string name="onb_schedule_encourage">Du kannst das später in der App ändern.</string>
+    <string name="onb_schedule_toggle">Ausgewählte Apps nach Zeitplan sperren</string>
+    <string name="onb_schedule_times">Standardmäßig 21:00 bis 07:00. Ändere Zeiten und Apps später unter Zeitplan.</string>
+    <string name="onb_pinlink_title">Eltern-PIN und Verknüpfung</string>
+    <string name="onb_pinlink_sub">Lege eine Eltern-PIN fest (erforderlich). Du kannst dieses Telefon auch jetzt mit einem Eltern-Telefon verknüpfen (optional).</string>
+    <string name="onb_pinlink_encourage">Eine PIN verhindert, dass jemand den Schutz ausschaltet. Ein verknüpftes Eltern-Telefon kann Einstellungen von dort ändern.</string>
+    <string name="onb_link_button">Mit einem Eltern-Telefon verknüpfen</string>
+    <string name="onb_link_linked">Mit %1$s verknüpft</string>
+    <string name="family_request_title">Seite bei einem Elternteil anfragen</string>
+    <string name="family_request_body">Wähle eine gesperrte Seite oder gib eine ein. Dein Elternteil erhält die Anfrage auf dem Eltern-Telefon.</string>
+    <string name="family_request_hint">Seite, z. B. example.com</string>
+    <string name="family_request_note">Notiz (optional)</string>
+    <string name="family_request_send">Anfrage senden</string>
+    <string name="family_request_sending">Sende…</string>
+    <string name="family_request_blocked_sites">Gesperrte Seiten</string>
+    <string name="family_requests_title">Deine Seitenanfragen</string>
+    <string name="family_request_open">Warte auf ein Elternteil</string>
+    <string name="family_request_allowed">Erlaubt</string>
+    <string name="family_request_allowed_until">Erlaubt bis %1$s</string>
+    <string name="family_request_denied">Nicht erlaubt</string>
+    <string name="family_request_expired">Abgelaufen</string>
+    <string name="family_push_title">Netlock-Familienverknüpfung</string>
+    <string name="family_push_body">Öffne Netlock, um mit deinem Elternteil zu synchronisieren.</string>
+    <string name="family_note">Das Eltern-Telefon kann den Adultfilter, gesperrte und erlaubte Seiten, Ruhezeiten, das Tageslimit und App-Sperren ändern. Änderungen gelten automatisch auf diesem Telefon. Es kann keinen Browserverlauf sehen. Der Filter funktioniert auch offline.</string>
+    <string name="pin_family_unlink_title">Gib deine Eltern-PIN ein, um dieses Telefon zu trennen.</string>
+    <string name="parent_locked_blocked">Was gesperrt ist</string>
+    <string name="parent_locked_limits">Zeitlimits</string>
+    <string name="parent_locked_permissions">Berechtigungen und Status</string>
+    <string name="parent_locked_footer">Von deinem Eltern-Telefon festgelegt. Nur dein Eltern-Telefon kann dies ändern.</string>
+    <string name="parent_locked_safe_search">SafeSearch</string>
+    <string name="parent_locked_sites">Gesperrte Seiten</string>
+    <string name="parent_locked_words">Gesperrte Wörter</string>
+    <string name="parent_locked_app_limits">App-Zeitlimits</string>
+    <string name="parent_locked_limits_title">Zeitlimits</string>
+    <string name="parent_locked_quiet_hours">Ruhezeiten</string>
+    <string name="parent_locked_app_lock">App-Sperrdienst</string>
+    <string name="parent_locked_parent_link">Eltern-Telefon</string>
+    <string name="parent_locked_linked">Verknüpft</string>
 </resources>

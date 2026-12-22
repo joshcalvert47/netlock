@@ -339,7 +339,7 @@ object FamilyLink {
                 }
                 startPolling(context)
             } catch (error: Exception) {
-                update { it.copy(isPairing = false, lastError = error.message ?: "Could not reach the family server.") }
+                update { it.copy(isPairing = false, lastError = error.message ?: "Could not reach the server.") }
             }
         }
     }
@@ -420,7 +420,7 @@ object FamilyLink {
                 true
             }
         } catch (error: Exception) {
-            update { it.copy(lastError = error.message ?: "Could not reach the family server.") }
+            update { it.copy(lastError = error.message ?: "Could not reach the server.") }
             true
         }
     }
@@ -530,7 +530,7 @@ object FamilyLink {
                     update { it.copy(lastError = error.message) }
                 }
             } catch (error: Exception) {
-                update { it.copy(lastError = error.message ?: "Could not reach the family server.") }
+                update { it.copy(lastError = error.message ?: "Could not reach the server.") }
             } finally {
                 update { it.copy(isSyncing = false) }
             }
@@ -864,7 +864,7 @@ object FamilyLink {
                         update { it.copy(lastError = error.message) }
                     }
                 } catch (error: Exception) {
-                    update { it.copy(lastError = "Could not reach the family server. Check the connection.") }
+                    update { it.copy(lastError = "Could not reach the server. Check the connection.") }
                 }
             } else {
                 clearStoredCredentials()
@@ -873,7 +873,7 @@ object FamilyLink {
         }
     }
 
-    /** Forgets the family link on this phone without contacting the family server. */
+    /** Forgets the family link on this phone without contacting the server. */
     fun resetLocal(context: Context) {
         appContext = context.applicationContext
         clearStoredCredentials()
@@ -951,14 +951,14 @@ object FamilyLink {
             }
             if (status !in 200..299) {
                 val message = json.optString("error").takeIf { it.isNotEmpty() }
-                    ?: "The family server answered with an error ($status)."
+                    ?: "The server answered with an error ($status)."
                 throw ApiError(status, message)
             }
             json
         } catch (error: ApiError) {
             throw error
         } catch (error: Exception) {
-            throw ApiError(0, "Could not reach the family server. Check the connection.")
+            throw ApiError(0, "Could not reach the server. Check the connection.")
         } finally {
             connection.disconnect()
         }

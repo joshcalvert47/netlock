@@ -17,7 +17,6 @@ struct ParentSettingsView: View {
     @AppStorage("didCompleteOnboarding") private var didCompleteOwnSetup = false
     @AppStorage("appMode") private var appMode = AppMode.parent
     @AppStorage("didCompleteParentOnboarding") private var didCompleteParentOnboarding = false
-    @State private var showOwnProtection = false
     @State private var showDisableProtection = false
     @State private var showResetConfirm = false
     @State private var resetPINRequest: PINRequest?
@@ -47,15 +46,43 @@ struct ParentSettingsView: View {
                 isRefreshing: model.isRefreshing,
                 onRefresh: { Task { await model.refresh() } }
             ) {
+                // MARK: This phone
+                ParentCardGroup(
+                    title: "This phone",
+                    footer: "Protection on this phone stays on this phone and is guarded by your PIN. When it is on, use the Protection tab to change it."
+                ) {
+                    Toggle(isOn: Binding(
+                        get: { protectThisPhone },
+                        set: { on in
+                            if on {
+                                protectThisPhone = true
+                            } else {
+                                showDisableProtection = true
+                            }
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Protect this phone too")
+                                .font(.system(.callout, weight: .bold))
+                                .foregroundStyle(ParentTheme.ink)
+                            Text(protectThisPhone ? (didCompleteOwnSetup ? "Filter on this phone is on" : "Finish setup to turn filtering on") : "Off")
+                                .font(.system(.caption, weight: .semibold))
+                                .foregroundStyle(ParentTheme.body)
+                        }
+                    }
+                    .tint(ParentTheme.accent)
+                }
+
+                // MARK: Notifications
                 ParentCardGroup(
                     title: "Notifications",
-                    footer: "iOS asks for permission the first time the app opens. You can change it later in the Settings app."
+                    footer: "iOS asks for permission the first time the app opens. You can change it in the Settings app."
                 ) {
                     ParentNoticeCard(
                         symbol: "bell.badge.fill",
                         tint: ParentTheme.accent,
                         title: "Child alerts",
-                        message: "This phone sends a notification when a child phone changes a setting, enters a wrong PIN, loses protection, or asks for a site. Push arrives at once when the family server has push keys; otherwise the app checks on open and on background refresh."
+                        message: "This phone sends a notification when a child phone changes a setting, enters a wrong PIN, loses protection, or asks for a site. Push arrives at once when the server has push keys; otherwise the app checks on open and on background refresh."
                     )
                     Divider()
                     ParentStatusRow(
@@ -98,27 +125,16 @@ struct ParentSettingsView: View {
                     .tint(.primary)
                 }
 
-                ParentCardGroup(
-                    title: "Server",
-                    footer: "Both apps use the same family server. Each family can only read and change its own children."
-                ) {
-                    ParentStatusRow(
-                        symbol: "server.rack",
-                        title: "Family server",
-                        value: model.isOffline ? "Offline — last data" : "Connected",
-                        isOn: !model.isOffline
-                    )
-                }
-
+                // MARK: Family
                 if model.isPaired {
                     ParentCardGroup(
-                        title: "Second parent",
-                        footer: "An invite code links another parent phone to this same family. The code works once and expires after 10 minutes."
+                        title: "Family",
+                        footer: "An invite code links another parent phone to this family. It works once and expires after 10 minutes."
                     ) {
                         if let invite {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(spacedCode(invite.code))
-                                    .font(.system(size: 30, weight: .bold, design: .monospaced))
+                                    .font(.system(.largeTitle, design: .monospaced, weight: .bold))
                                     .foregroundStyle(ParentTheme.accent)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 12)
@@ -130,12 +146,12 @@ struct ParentSettingsView: View {
                                     Text(left > 0
                                          ? String(format: "Code expires in %d:%02d", left / 60, left % 60)
                                          : "Code expired. Tap Add Another Parent for a new one.")
-                                        .font(.system(size: 13, weight: .semibold))
+                                        .font(.system(.footnote, weight: .semibold))
                                         .foregroundStyle(left > 0 ? ParentTheme.body : ParentTheme.red)
                                         .monospacedDigit()
                                 }
                                 Text("On the other parent phone, open Netlock Parent, tap Join a Family, and type this code.")
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.system(.footnote, weight: .semibold))
                                     .foregroundStyle(ParentTheme.body)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -151,9 +167,9 @@ struct ParentSettingsView: View {
                         }
                         .buttonStyle(ParentGlassButtonStyle(prominent: false))
                         .disabled(inviteWorking)
-                    }
 
-                    ParentCardGroup(title: "This parent phone") {
+                        Divider()
+
                         Button(role: .destructive) {
                             showDisconnect = true
                         } label: {
@@ -168,28 +184,9 @@ struct ParentSettingsView: View {
                         .buttonStyle(ParentPressableStyle())
                         .tint(ParentTheme.red)
                     }
-
-                    ParentCardGroup(
-                        title: "Family data",
-                        footer: "This removes every child and parent link and all stored settings from the server. Each child phone keeps filtering with the settings it already has."
-                    ) {
-                        Button(role: .destructive) {
-                            showDeleteFamily = true
-                        } label: {
-                            ParentCardRow(
-                                symbol: "trash",
-                                tint: ParentTheme.red,
-                                title: "Delete Family Data",
-                                valueTint: ParentTheme.red,
-                                showsChevron: false
-                            )
-                        }
-                        .buttonStyle(ParentPressableStyle())
-                        .tint(ParentTheme.red)
-                    }
-
                 }
 
+                // MARK: App mode
                 ParentCardGroup(
                     title: "App mode",
                     footer: "Switch to Child mode to use the filter and child screens. Protection, links, PIN and saved settings stay as they are. You can switch back from the child Settings screen."
@@ -208,6 +205,27 @@ struct ParentSettingsView: View {
                     .tint(.primary)
                 }
 
+                // MARK: Server
+                ParentCardGroup(
+                    title: "Server",
+                    footer: "Both apps use the same server. Each family can only read and change its own children."
+                ) {
+                    ParentStatusRow(
+                        symbol: "server.rack",
+                        title: "Server",
+                        value: model.isOffline ? "Offline — last data" : "Connected",
+                        isOn: !model.isOffline
+                    )
+                }
+
+                ParentCardGroup(title: "What the server stores") {
+                    Text("The server stores the link between parent phones and each child phone, the settings parents change, site requests, a short list of child events, the child's installed app list, push tokens, and the small status each child phone reports (filter on or off, counts, last seen). It never stores browsing history or the pages a child opens. Unlinking a child or deleting the family removes it.")
+                        .font(.system(.footnote, weight: .semibold))
+                        .foregroundStyle(ParentTheme.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                // MARK: Reset this phone
                 ParentCardGroup(
                     title: "Reset this phone",
                     footer: "Removes Netlock data on this phone only: the filter, PIN, links, mode choice and saved settings. Family data and linked children on the server stay as they are."
@@ -238,53 +256,26 @@ struct ParentSettingsView: View {
                     .disabled(resetWorking)
                 }
 
-                ParentCardGroup(
-                    title: "This phone",
-                    footer: "Protection on this phone stays on this phone and is guarded by your PIN. When it is on, a Protection tab appears in the tab bar."
-                ) {
-                    Toggle(isOn: Binding(
-                        get: { protectThisPhone },
-                        set: { on in
-                            if on {
-                                protectThisPhone = true
-                            } else {
-                                showDisableProtection = true
-                            }
-                        }
-                    )) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Protect this phone too")
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(ParentTheme.ink)
-                            Text(protectThisPhone ? (didCompleteOwnSetup ? "Filter on this phone is on" : "Finish setup to turn filtering on") : "Off")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(ParentTheme.body)
-                        }
-                    }
-                    .tint(ParentTheme.accent)
-                    if protectThisPhone {
-                        Divider()
-                        Button {
-                            showOwnProtection = true
+                // MARK: Delete family data
+                if model.isPaired {
+                    ParentCardGroup(
+                        title: "Family data",
+                        footer: "This removes every child and parent link and all stored settings from the server. Each child phone keeps filtering with the settings it already has."
+                    ) {
+                        Button(role: .destructive) {
+                            showDeleteFamily = true
                         } label: {
                             ParentCardRow(
-                                symbol: "shield.lefthalf.filled",
-                                title: didCompleteOwnSetup ? "Open This Phone Protection" : "Set Up Protection on This Phone",
-                                value: didCompleteOwnSetup ? nil : "Required",
-                                valueTint: ParentTheme.orange,
-                                showsChevron: didCompleteOwnSetup
+                                symbol: "trash",
+                                tint: ParentTheme.red,
+                                title: "Delete Family Data",
+                                valueTint: ParentTheme.red,
+                                showsChevron: false
                             )
                         }
                         .buttonStyle(ParentPressableStyle())
-                        .tint(.primary)
+                        .tint(ParentTheme.red)
                     }
-                }
-
-                ParentCardGroup(title: "What the server stores") {
-                    Text("The family server stores the link between parent phones and each child phone, the settings parents change, site requests, a short list of child events, the child's installed app list, push tokens, and the small status each child phone reports (filter on or off, counts, last seen). It never stores browsing history or the pages a child opens. Unlinking a child or deleting the family removes it.")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(ParentTheme.body)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .refreshable { await model.refresh() }
@@ -294,15 +285,7 @@ struct ParentSettingsView: View {
                     Task { await refreshAuthStatus() }
                 }
             }
-            .fullScreenCover(isPresented: $showOwnProtection) {
-                RootView()
-            }
             .pinGate($resetPINRequest)
-            .onChange(of: protectThisPhone) { _, on in
-                if on && !didCompleteOwnSetup {
-                    showOwnProtection = true
-                }
-            }
             .confirmationDialog(
                 "Turn off protection on this phone?",
                 isPresented: $showDisableProtection,

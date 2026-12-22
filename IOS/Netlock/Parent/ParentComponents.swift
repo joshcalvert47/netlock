@@ -68,7 +68,7 @@ struct ParentPressableStyle: ButtonStyle {
         configuration.label
             .contentShape(Rectangle())
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
                     .fill(Color.primary.opacity(configuration.isPressed ? 0.06 : 0))
             )
             .scaleEffect(configuration.isPressed ? 0.975 : 1)
@@ -86,12 +86,12 @@ struct ParentSymbolTile: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 14, weight: .bold))
+            .font(.system(.subheadline, weight: .bold))
             .foregroundStyle(tint)
             .frame(width: 32, height: 32)
             .background(
                 tint.opacity(0.14),
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                in: RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
             )
             .accessibilityHidden(true)
     }
@@ -117,11 +117,11 @@ struct ParentStatusRow: View {
         HStack(spacing: 12) {
             ParentSymbolTile(symbol: symbol, tint: tint)
             Text(title)
-                .font(.system(size: 16, weight: .bold))
+                .font(.system(.callout, weight: .bold))
                 .foregroundStyle(ParentTheme.ink)
             Spacer(minLength: 8)
             Text(value)
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(.subheadline, weight: .bold))
                 .foregroundStyle(valueColor)
                 .multilineTextAlignment(.trailing)
                 .contentTransition(.opacity)
@@ -142,10 +142,10 @@ struct ParentNoticeCard: View {
             ParentSymbolTile(symbol: symbol, tint: tint)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(.subheadline, weight: .bold))
                     .foregroundStyle(ParentTheme.ink)
                 Text(message)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -160,7 +160,7 @@ struct ParentStatusBadge: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(.caption, weight: .semibold))
             .tracking(0.6)
             .foregroundStyle(tint)
             .padding(.horizontal, 10)
@@ -176,12 +176,12 @@ struct ParentSectionTitle: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
-                .font(.system(size: 20, weight: .bold))
+                .font(.system(.title3, weight: .bold))
                 .foregroundStyle(ParentTheme.ink)
             Spacer(minLength: 8)
             if let detail {
                 Text(detail)
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(.footnote, weight: .bold))
                     .foregroundStyle(ParentTheme.body)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
@@ -206,7 +206,7 @@ struct ParentCircleIconButton: View {
                         .tint(ParentTheme.accent)
                 } else {
                     Image(systemName: symbol)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(.callout, weight: .bold))
                         .foregroundStyle(ParentTheme.accent)
                 }
             }
@@ -241,7 +241,7 @@ struct ParentCardGroup<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.system(size: 18, weight: .bold))
+                .font(.system(.title3, weight: .bold))
                 .foregroundStyle(ParentTheme.ink)
                 .padding(.horizontal, 4)
 
@@ -251,7 +251,7 @@ struct ParentCardGroup<Content: View>: View {
 
             if let footer {
                 Text(footer)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
@@ -272,19 +272,19 @@ struct ParentCardRow: View {
         HStack(spacing: 12) {
             ParentSymbolTile(symbol: symbol, tint: tint)
             Text(title)
-                .font(.system(size: 16, weight: .bold))
+                .font(.system(.callout, weight: .bold))
                 .foregroundStyle(ParentTheme.ink)
             Spacer(minLength: 8)
             if let value {
                 Text(value)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(.subheadline, weight: .bold))
                     .foregroundStyle(valueTint)
                     .monospacedDigit()
                     .contentTransition(.numericText())
             }
             if showsChevron {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(.footnote, weight: .bold))
                     .foregroundStyle(ParentTheme.body.opacity(0.6))
                     .accessibilityHidden(true)
             }
@@ -308,11 +308,11 @@ struct ParentCardToggle: View {
                 ParentSymbolTile(symbol: symbol, tint: tint)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(.callout, weight: .bold))
                         .foregroundStyle(ParentTheme.ink)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(.caption, weight: .semibold))
                             .foregroundStyle(ParentTheme.body)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -338,7 +338,7 @@ struct CardField: View {
         HStack(spacing: 12) {
             ParentSymbolTile(symbol: symbol, tint: tint)
             TextField(placeholder, text: $text)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(.callout, weight: .semibold))
                 .textInputAutocapitalization(capitalization)
                 .autocorrectionDisabled()
                 .keyboardType(keyboardType)
@@ -354,11 +354,11 @@ struct ParentSearchField: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
                 .foregroundStyle(ParentTheme.body)
                 .accessibilityHidden(true)
             TextField(placeholder, text: $text)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -377,7 +377,7 @@ struct ParentSearchField: View {
         .padding(.vertical, 10)
         .background(
             ParentTheme.track.opacity(0.6),
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            in: RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
         )
     }
 }
@@ -422,10 +422,10 @@ struct ParentTopBar: View {
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
                     .fill(tint.opacity(0.16))
                 Image(systemName: symbol)
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(.system(.title3, weight: .semibold))
                     .foregroundStyle(tint)
                     .symbolEffect(.bounce, value: title)
             }
@@ -434,14 +434,14 @@ struct ParentTopBar: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.system(.title, weight: .bold))
                     .foregroundStyle(ParentTheme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .contentTransition(.opacity)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(.footnote, weight: .semibold))
                         .foregroundStyle(ParentTheme.body)
                         .lineLimit(1)
                         .contentTransition(.opacity)
@@ -522,7 +522,7 @@ struct ParentDetailScaffold<Content: View>: View {
                     dismiss()
                 } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(.callout, weight: .bold))
                         .foregroundStyle(ParentTheme.accent)
                         .frame(width: 44, height: 44)
                         .parentGlassControl(cornerRadius: 22)
@@ -531,10 +531,10 @@ struct ParentDetailScaffold<Content: View>: View {
                 .accessibilityLabel("Back")
 
                 ZStack {
-                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
                         .fill(tint.opacity(0.16))
                     Image(systemName: symbol)
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.system(.title3, weight: .semibold))
                         .foregroundStyle(tint)
                 }
                 .frame(width: 46, height: 46)
@@ -542,12 +542,12 @@ struct ParentDetailScaffold<Content: View>: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 24, weight: .bold))
+                        .font(.system(.title2, weight: .bold))
                         .foregroundStyle(ParentTheme.ink)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                     Text(subtitle)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(.footnote, weight: .semibold))
                         .foregroundStyle(ParentTheme.body)
                         .lineLimit(1)
                 }
@@ -639,7 +639,7 @@ struct ParentTabBar: View {
             VStack(spacing: 3) {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: isSelected ? filled : outline)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(.body, weight: .semibold))
                         .frame(height: 20)
                     if badge {
                         Circle()
@@ -649,7 +649,7 @@ struct ParentTabBar: View {
                     }
                 }
                 Text(title)
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(.caption2, weight: .bold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }

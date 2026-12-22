@@ -26,31 +26,7 @@ struct ParentRootView: View {
                     page(.children) { ParentChildrenPage(showAdd: $showAdd, path: $childrenPath) }
                 }
                 if protectThisPhone, opened.contains(.protection) {
-                    page(.protection) {
-                        VStack(spacing: 0) {
-                            HStack {
-                                Button {
-                                    tab = .children
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "chevron.left")
-                                        Text("Parent")
-                                    }
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(ParentTheme.accent)
-                                    .padding(.vertical, 8)
-                                    .padding(.trailing, 12)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.horizontal, 16)
-                            .background(ParentTheme.card)
-                            Divider()
-                            RootView()
-                        }
-                    }
+                    page(.protection) { ParentProtectionView() }
                 }
                 if opened.contains(.settings) {
                     page(.settings) { ParentSettingsView() }
@@ -58,16 +34,17 @@ struct ParentRootView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            if !(protectThisPhone && tab == .protection) {
-                ParentTabBar(tab: $tab, hasAlerts: hasUnseenAlerts, showsProtection: protectThisPhone)
-            }
+            ParentTabBar(tab: $tab, hasAlerts: hasUnseenAlerts, showsProtection: protectThisPhone)
         }
         .parentThemeBackdrop()
         .onChange(of: tab) { _, value in
             opened.insert(value)
         }
         .onChange(of: protectThisPhone) { _, on in
-            if !on && tab == .protection {
+            if on {
+                opened.insert(.protection)
+                tab = .protection
+            } else if tab == .protection {
                 tab = .children
             }
         }
@@ -230,7 +207,7 @@ struct ParentChildrenPage: View {
             HStack(spacing: 12) {
                 ParentSymbolTile(symbol: "person.2.fill", tint: ParentTheme.accent)
                 Text("Link a child phone")
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(.body, weight: .bold))
                     .foregroundStyle(ParentTheme.ink)
             }
 
@@ -253,7 +230,7 @@ struct ParentChildrenPage: View {
             }
             .buttonStyle(ParentGlassButtonStyle(prominent: false))
 
-            Text("Join a family when another parent phone already linked the children. That phone shows an 8-character invite code under Settings.")
+            Text("That parent phone has an 8-character invite code in Settings.")
                 .font(.footnote)
                 .foregroundStyle(ParentTheme.body)
                 .fixedSize(horizontal: false, vertical: true)
@@ -300,37 +277,27 @@ struct ParentChildrenPage: View {
                 )
             }
 
-            Button {
-                showAdd = true
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "plus")
-                    Text("Add a Child")
-                    Spacer(minLength: 0)
-                }
-            }
-            .buttonStyle(ParentGlassButtonStyle(prominent: false))
         }
     }
 
     private func summaryTile(symbol: String, title: String, value: String, tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
                     .fill(tint.opacity(0.16))
                 Image(systemName: symbol)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(.body, weight: .semibold))
                     .foregroundStyle(tint)
             }
             .frame(width: 40, height: 40)
             .accessibilityHidden(true)
 
             Text(value)
-                .font(.system(size: 24, weight: .bold))
+                .font(.system(.title2, weight: .bold))
                 .foregroundStyle(ParentTheme.ink)
                 .monospacedDigit()
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(.caption, weight: .semibold))
                 .foregroundStyle(ParentTheme.body)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -361,7 +328,7 @@ struct ParentChildrenPage: View {
         } else {
             ParentCardGroup(
                 title: "Children",
-                footer: "Tap a child to see its state and change its settings. Children check for changes every few seconds while the app is open."
+                footer: "Tap a child to see its state and change its settings."
             ) {
                 ForEach(model.children) { child in
                     NavigationLink(value: child.childId) {
@@ -396,7 +363,7 @@ private struct ChildRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(child.name)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(.callout, weight: .bold))
                         .foregroundStyle(ParentTheme.ink)
                         .lineLimit(1)
                     if hasAlert {
@@ -407,16 +374,16 @@ private struct ChildRow: View {
                     }
                 }
                 Text(child.deviceText)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(.caption, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
                 HStack(spacing: 6) {
                     Text(child.status.stateText)
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(.caption, weight: .bold))
                         .foregroundStyle(tint)
                     Text("·")
                         .foregroundStyle(ParentTheme.body)
                     Text(child.status.lastSeenText)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(.caption, weight: .semibold))
                         .foregroundStyle(ParentTheme.body)
                 }
             }
@@ -424,7 +391,7 @@ private struct ChildRow: View {
             Spacer(minLength: 8)
 
             Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .bold))
+                .font(.system(.footnote, weight: .bold))
                 .foregroundStyle(ParentTheme.body.opacity(0.6))
                 .accessibilityHidden(true)
         }
@@ -510,16 +477,16 @@ struct ParentAlertsPage: View {
 
                     HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(.subheadline, weight: .bold))
                             .foregroundStyle(ParentTheme.body)
                         TextField("Search child or alert", text: $query)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(.subheadline, weight: .semibold))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
-                    .background(ParentTheme.track.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(ParentTheme.track.opacity(0.55), in: RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous))
 
                     Button {
                         model.markAllViewed()
@@ -627,17 +594,17 @@ private struct AlertRow: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(child.name)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(.subheadline, weight: .bold))
                     .foregroundStyle(ParentTheme.ink)
                 Text(event.title)
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.system(.caption, weight: .bold))
                     .foregroundStyle(tint)
                 Text(event.detail)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(event.timeText)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(.caption2, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
             }
 
@@ -681,14 +648,14 @@ struct AddChildView: View {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(spacing: 12) {
                     Button("Cancel") { dismiss() }
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(.callout, weight: .semibold))
                     Spacer(minLength: 0)
                 }
 
                 HStack(spacing: 12) {
                     ParentSymbolTile(symbol: "person.badge.plus", tint: ParentTheme.accent)
                     Text("Add a Child")
-                        .font(.system(size: 24, weight: .bold))
+                        .font(.system(.title2, weight: .bold))
                         .foregroundStyle(ParentTheme.ink)
                 }
 
@@ -701,7 +668,7 @@ struct AddChildView: View {
                     Divider()
 
                     TextField("ABCD2345", text: $code)
-                        .font(.system(size: 28, weight: .bold, design: .monospaced))
+                        .font(.system(.title, design: .monospaced, weight: .bold))
                         .foregroundStyle(ParentTheme.ink)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
@@ -783,14 +750,14 @@ struct JoinFamilyView: View {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(spacing: 12) {
                     Button("Cancel") { dismiss() }
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(.callout, weight: .semibold))
                     Spacer(minLength: 0)
                 }
 
                 HStack(spacing: 12) {
                     ParentSymbolTile(symbol: "person.2.badge.gearshape", tint: ParentTheme.accent)
                     Text("Join a Family")
-                        .font(.system(size: 24, weight: .bold))
+                        .font(.system(.title2, weight: .bold))
                         .foregroundStyle(ParentTheme.ink)
                 }
 
@@ -803,7 +770,7 @@ struct JoinFamilyView: View {
                     Divider()
 
                     TextField("ABCD2345", text: $code)
-                        .font(.system(size: 28, weight: .bold, design: .monospaced))
+                        .font(.system(.title, design: .monospaced, weight: .bold))
                         .foregroundStyle(ParentTheme.ink)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()

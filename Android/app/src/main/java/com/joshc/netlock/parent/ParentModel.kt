@@ -187,7 +187,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
 
     // MARK: - Push
 
-    /** Asks Firebase for the device token, then registers it with the family server. */
+    /** Asks Firebase for the device token, then registers it with the server. */
     fun registerPush() {
         val token = _state.value.token ?: return
         viewModelScope.launch { registerPushNow(token) }

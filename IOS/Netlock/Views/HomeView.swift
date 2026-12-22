@@ -13,18 +13,15 @@ struct HomeView: View {
     }
 
     @State private var showSetup = false
-
-    private let columns = [
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12)
-    ]
+    @State private var showPauseOptions = false
+    @State private var pinRequest: PINRequest?
 
     var body: some View {
         NavigationStack {
             ScreenScaffold(
                 symbol: "shield.lefthalf.filled",
                 title: "Protection",
-                subtitle: model.summary
+                subtitle: "\(model.activeLayers) of 5 layers active"
             ) {
                 scoreCard
                     .cardEntrance(index: 0)
@@ -38,9 +35,6 @@ struct HomeView: View {
                             if !locked {
                                 Button("Turn On Screen Time Access") {
                                     Task { await model.authorize(as: .individual) }
-                                }
-                                Button("Set up for a child") {
-                                    Task { await model.authorize(as: .child) }
                                 }
                             }
                         }
@@ -60,25 +54,30 @@ struct HomeView: View {
                                 Button("Reconnect Now") {
                                     Task { await model.installDNS() }
                                 }
-                                SettingsPathRow(target: .vpn)
                             }
                         }
                     }
                 }
                 .cardEntrance(index: 2)
 
+                if !locked {
+                    pauseCard
+                        .cardEntrance(index: 3)
+                }
+
                 layersSection
-                    .cardEntrance(index: 3)
+                    .cardEntrance(index: 4)
 
                 if locked {
                     lockedSummary
-                        .cardEntrance(index: 4)
+                        .cardEntrance(index: 5)
                 }
 
                 weeklyCard
-                    .cardEntrance(index: 5)
+                    .cardEntrance(index: 6)
             }
             .refreshable { await model.reload() }
+            .pinGate($pinRequest)
             .animation(.smooth, value: model.score)
             .sensoryFeedback(.success, trigger: model.activeLayers) { old, new in
                 new > old
@@ -107,32 +106,18 @@ struct HomeView: View {
 
     private var scoreCard: some View {
         Card {
-            HStack(alignment: .center) {
-                StatusBadge(
-                    text: model.score >= 100 ? "Protected" : "Needs action",
-                    tint: model.score >= 100 ? Theme.accent : Theme.orange
-                )
-                Spacer(minLength: 0)
-                MascotFace(mood: mascotMood, size: 40)
-            }
-
             HStack(spacing: 18) {
                 ScoreRing(score: model.score)
 
-                VStack(alignment: .leading, spacing: 9) {
-                    Text(model.summary)
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(Theme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .contentTransition(.opacity)
-                    ScoreProgressBar(value: model.score)
-                    Text("\(model.activeLayers) of 5 layers active")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Theme.body)
-                        .contentTransition(.numericText())
-                }
+                Text(model.summary)
+                    .font(.system(.body, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.opacity)
 
                 Spacer(minLength: 0)
+
+                MascotFace(mood: mascotMood, size: 40)
             }
 
             if model.setupIncomplete && !locked {
@@ -144,7 +129,7 @@ struct HomeView: View {
                         Text("Finish setup")
                         Spacer(minLength: 0)
                         Text("\(model.activeLayers) of 5")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(.subheadline, weight: .bold))
                             .opacity(0.85)
                     }
                 }
@@ -167,7 +152,7 @@ struct HomeView: View {
                 ForEach(model.weekly) { day in
                     VStack(spacing: 6) {
                         Text("\(day.blocked)")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(.caption2, weight: .bold))
                             .foregroundStyle(Theme.body)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
@@ -175,7 +160,7 @@ struct HomeView: View {
                             .fill(Theme.accent.opacity(day.blocked > 0 ? 1 : 0.2))
                             .frame(height: max(6, 64 * CGFloat(day.blocked) / CGFloat(maxBlocked)))
                         Text(day.label)
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.system(.caption2, weight: .semibold))
                             .foregroundStyle(Theme.body)
                     }
                     .frame(maxWidth: .infinity)
@@ -189,6 +174,15 @@ struct HomeView: View {
 
             StatusRow(
                 symbol: "hand.raised.fill",
+                title: "Blocked today",
+                value: "\(model.weekly.last?.blocked ?? 0)",
+                isOn: nil
+            )
+
+            Divider()
+
+            StatusRow(
+                symbol: "calendar",
                 title: "Blocked this week",
                 value: "\(total)",
                 isOn: nil
@@ -196,87 +190,158 @@ struct HomeView: View {
         }
     }
 
-    private var layersSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(title: "Layers", detail: "\(model.activeLayers) of 5 on")
-
-            LazyVGrid(columns: columns, spacing: 12) {
-                layerTile(
-                    .dns,
-                    symbol: "lock.shield.fill",
-                    title: "Filter VPN",
-                    status: dnsStatus,
-                    isOn: model.dnsEnabled
+    /// One pause action for every timed restriction: app limits, schedules and
+    /// quiet hours. It lives here, not in the Blockers tab.
+    private var pauseCard: some View {
+        Card {
+            if let until = model.restrictionsPausedUntil, until > .now {
+                StatusRow(
+                    symbol: "pause.circle.fill",
+                    title: "Protection paused",
+                    value: pauseEndLabel(until),
+                    isOn: false
                 )
-
-                layerTile(
-                    .blockers,
-                    symbol: "hand.raised.fill",
-                    title: "Adult content",
-                    status: model.adultFilterOn ? "Filtering" : "Off",
-                    isOn: model.adultFilterOn
-                )
-
-                layerTile(
-                    .blockers,
-                    symbol: "safari",
-                    title: "Safari blocker",
-                    status: model.safariExtensionsOff
-                        ? "Extension off"
-                        : (model.safariEnabled == true ? "On" : "Off"),
-                    isOn: model.safariEnabled == true && !model.safariExtensionsOff
-                )
-
-                layerTile(
-                    .blockers,
-                    symbol: "lock.fill",
-                    title: "Locked apps",
-                    status: model.lockedAppsCount > 0 ? "\(model.lockedAppsCount) locked" : "None",
-                    isOn: model.appsShielded
-                )
-
-                layerTile(
-                    .blockers,
-                    symbol: "globe",
-                    title: "Other browsers",
-                    status: browserStatus,
-                    isOn: model.browsersCovered
-                )
-
+                Button {
+                    model.resumeRestrictions()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "play.fill")
+                        Text("Resume protection")
+                        Spacer(minLength: 0)
+                    }
+                }
+                .buttonStyle(GlassButtonStyle())
+            } else {
+                Button {
+                    showPauseOptions = true
+                } label: {
+                    CardRow(
+                        symbol: "pause.circle",
+                        title: "Pause protection",
+                        showsChevron: false
+                    )
+                }
+                .buttonStyle(PressableStyle())
+                .tint(.primary)
+                .accessibilityHint("Pauses app limits, schedules and quiet hours for a set time")
             }
+        }
+        .confirmationDialog(
+            "Pause protection",
+            isPresented: $showPauseOptions,
+            titleVisibility: .visible
+        ) {
+            Button("15 minutes") { pauseProtection(for: 15 * 60) }
+            Button("30 minutes") { pauseProtection(for: 30 * 60) }
+            Button("1 hour") { pauseProtection(for: 60 * 60) }
+            Button("Until I resume") { pauseProtection(for: nil) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("App limits, schedules and quiet hours stop until the pause ends.")
         }
     }
 
-    private func layerTile(
+    private func pauseProtection(for duration: TimeInterval?) {
+        let apply = { model.pauseRestrictions(for: duration) }
+        if model.pinSet {
+            pinRequest = PINRequest(
+                title: "Enter your parent PIN to pause protection."
+            ) {
+                apply()
+            }
+        } else {
+            apply()
+        }
+    }
+
+    private func pauseEndLabel(_ until: Date) -> String {
+        if until.timeIntervalSinceNow > 365 * 86_400 { return "Until you resume" }
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: until)
+        let minute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        return String(format: "Until %02d:%02d", minute / 60, minute % 60)
+    }
+
+    private var layersSection: some View {
+        CardGroup(
+            title: "Layers",
+            footer: "Tap a layer to open its settings."
+        ) {
+            layerRow(
+                .dns,
+                symbol: "lock.shield.fill",
+                title: "Filter VPN",
+                status: dnsStatus,
+                isOn: model.dnsEnabled
+            )
+            Divider()
+            layerRow(
+                .blockers,
+                symbol: "hand.raised.fill",
+                title: "Adult content",
+                status: model.adultFilterOn ? "Filtering" : "Off",
+                isOn: model.adultFilterOn
+            )
+            Divider()
+            layerRow(
+                .blockers,
+                symbol: "lock.fill",
+                title: "Locked apps",
+                status: model.lockedAppsCount > 0 ? "\(model.lockedAppsCount) locked" : "None",
+                isOn: model.appsShielded
+            )
+            Divider()
+            layerRow(
+                .blockers,
+                symbol: "nosign",
+                title: "Blocked sites and words",
+                status: sitesWordsStatus,
+                isOn: !model.blockedDomains.isEmpty || !model.userKeywords.isEmpty
+            )
+        }
+    }
+
+    private var sitesWordsStatus: String {
+        let sites = model.blockedDomains.count
+        let words = model.userKeywords.count
+        if sites == 0 && words == 0 { return "None" }
+        return "\(sites) sites, \(words) words"
+    }
+
+    /// One layer as a row that opens the screen that controls it.
+    @ViewBuilder
+    private func layerRow(
         _ tab: AppTab,
         symbol: String,
         title: String,
         status: String,
         isOn: Bool
     ) -> some View {
-        Group {
-            if locked {
-                LayerTile(
+        let tint: Color = isOn ? Theme.accent : Theme.orange
+        if locked {
+            CardRow(
+                symbol: symbol,
+                tint: tint,
+                title: title,
+                value: status,
+                valueTint: tint,
+                showsChevron: false
+            )
+        } else {
+            Button {
+                openTab(tab)
+            } label: {
+                CardRow(
                     symbol: symbol,
+                    tint: tint,
                     title: title,
-                    status: status,
-                    isOn: isOn
+                    value: status,
+                    valueTint: tint,
+                    showsChevron: true
                 )
-            } else {
-                Button {
-                    openTab(tab)
-                } label: {
-                    LayerTile(
-                        symbol: symbol,
-                        title: title,
-                        status: status,
-                        isOn: isOn
-                    )
-                }
-                .buttonStyle(PressableStyle())
-                .tint(.primary)
-                .accessibilityHint("Opens the screen that controls this layer")
             }
+            .buttonStyle(PressableStyle())
+            .tint(.primary)
+            .accessibilityHint("Opens the screen that controls this layer")
         }
     }
 
@@ -430,7 +495,4 @@ struct HomeView: View {
         return model.dnsEnabled ? "On" : "Off"
     }
 
-    private var browserStatus: String {
-        model.browsersFiltered ? "Filtered" : "Off"
-    }
 }

@@ -78,11 +78,12 @@ struct ScreenTimeView: View {
 
                 CardGroup(
                     title: "Filters",
-                    footer: "Adult content blocks adult sites. Skin filter covers skin in grey. Keywords are always on."
+                    footer: "Adult content blocks adult sites. Skin filter greys out skin. Keywords are always on."
                 ) {
                     CardToggle(
                         symbol: "hand.raised.fill",
                         title: "Adult content",
+                        subtitle: "Blocks adult sites in apps and Safari",
                         isOn: adultFilterBinding,
                         isEnabled: model.isAuthorized
                     )
@@ -92,6 +93,7 @@ struct ScreenTimeView: View {
                     CardToggle(
                         symbol: "eye.slash.fill",
                         title: "Skin filter",
+                        subtitle: "Greys out skin in images in Safari",
                         isOn: skinFilterBinding,
                         isEnabled: model.isAuthorized
                     )
@@ -107,67 +109,23 @@ struct ScreenTimeView: View {
                 }
                 .cardEntrance(index: 2)
 
-                CardGroup(
-                    title: "Blocking",
-                    footer: "Custom rules. Blocks these apps, sites and words in every app."
-                ) {
+                CardGroup(title: "Blocked apps") {
                     blockedAppsBlock
-                    blockedSitesBlock
-                    blockedWordsBlock
                 }
                 .cardEntrance(index: 3)
 
+                CardGroup(title: "Blocked sites and words") {
+                    blockedSitesBlock
+                    blockedWordsBlock
+                }
+                .cardEntrance(index: 4)
+
                 CardGroup(
                     title: "Time limits",
-                    footer: "Apps and websites with a limit stop after their daily time and reset at midnight. Pausing turns off app limits, schedules and quiet hours for a set time."
+                    footer: "Limits reset at midnight. The whole-phone limit keeps Phone, FaceTime and Messages open."
                 ) {
-                    CardToggle(
-                        symbol: "hourglass",
-                        title: "Daily screen time limit",
-                        subtitle: "Stops all apps after the chosen minutes",
-                        isOn: dailyLimitBinding,
-                        isEnabled: model.isAuthorized
-                    )
-
-                    if model.dailyLimitMinutes > 0 {
-                        Divider()
-
-                        HStack(spacing: 12) {
-                            SymbolTile(symbol: "hourglass", tint: .secondary)
-                            Text("Minutes a day")
-                                .font(.subheadline.weight(.semibold))
-                            Spacer(minLength: 8)
-                            Button {
-                                changeDailyLimit(by: -15)
-                            } label: {
-                                Image(systemName: "minus.circle.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Fewer minutes")
-
-                            Text("\(model.dailyLimitMinutes)")
-                                .font(.subheadline.weight(.bold))
-                                .monospacedDigit()
-                                .frame(minWidth: 36)
-
-                            Button {
-                                changeDailyLimit(by: 15)
-                            } label: {
-                                Image(systemName: "plus.circle.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("More minutes")
-                        }
-                    }
-
-                    Divider()
-
-                    Text("App limits")
-                        .font(.system(size: 15, weight: .bold))
+                    Text("Apps and websites")
+                        .font(.system(.subheadline, weight: .bold))
                         .foregroundStyle(Theme.ink)
                         .padding(.vertical, 2)
 
@@ -206,44 +164,53 @@ struct ScreenTimeView: View {
 
                     Divider()
 
-                    if model.restrictionsPaused {
-                        StatusRow(
-                            symbol: "pause.circle.fill",
-                            title: "Restrictions paused",
-                            value: pauseEndLabel,
-                            isOn: false
-                        )
+                    Text("Whole phone")
+                        .font(.system(.subheadline, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+                        .padding(.vertical, 2)
 
-                        Divider()
+                    CardToggle(
+                        symbol: "hourglass",
+                        title: "Daily screen time limit",
+                        subtitle: "Stops all apps after the chosen minutes",
+                        isOn: dailyLimitBinding,
+                        isEnabled: model.isAuthorized
+                    )
 
-                        Button {
-                            model.resumeRestrictions()
-                        } label: {
-                            CardRow(
-                                symbol: "play.fill",
-                                title: "Resume restrictions",
-                                showsChevron: false
-                            )
+                    if model.dailyLimitMinutes > 0 {
+                        HStack(spacing: 12) {
+                            SymbolTile(symbol: "hourglass", tint: .secondary)
+                            Text("Minutes a day")
+                                .font(.subheadline.weight(.semibold))
+                            Spacer(minLength: 8)
+                            Button {
+                                changeDailyLimit(by: -15)
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Fewer minutes")
+
+                            Text("\(model.dailyLimitMinutes)")
+                                .font(.subheadline.weight(.bold))
+                                .monospacedDigit()
+                                .frame(minWidth: 36)
+
+                            Button {
+                                changeDailyLimit(by: 15)
+                            } label: {
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("More minutes")
                         }
-                        .buttonStyle(PressableStyle())
-                        .tint(.primary)
-                    } else {
-                        pauseRow("15 minutes", duration: 15 * 60)
-
-                        Divider()
-
-                        pauseRow("30 minutes", duration: 30 * 60)
-
-                        Divider()
-
-                        pauseRow("1 hour", duration: 60 * 60)
-
-                        Divider()
-
-                        pauseRow("Until I resume", duration: nil)
                     }
                 }
-                .cardEntrance(index: 4)
+                .cardEntrance(index: 5)
 
                 CardGroup(
                     title: "Schedules",
@@ -323,7 +290,7 @@ struct ScreenTimeView: View {
                     )
                     .font(.subheadline.weight(.semibold))
                 }
-                .cardEntrance(index: 5)
+                .cardEntrance(index: 6)
 
                 CardGroup(
                     title: "This app",
@@ -356,7 +323,7 @@ struct ScreenTimeView: View {
                         )
                     )
                 }
-                .cardEntrance(index: 6)
+                .cardEntrance(index: 7)
             }
             .refreshable { await model.reload() }
             .sheet(item: $pickerTarget) { target in
@@ -409,11 +376,6 @@ struct ScreenTimeView: View {
     @ViewBuilder
     private var blockedAppsBlock: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Blocked apps")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Theme.ink)
-                .padding(.vertical, 2)
-
             Button {
                 choose(.apps)
             } label: {
@@ -440,6 +402,7 @@ struct ScreenTimeView: View {
             CardToggle(
                 symbol: "lock.fill",
                 title: "Block chosen apps",
+                subtitle: "Chosen apps cannot be opened",
                 isOn: appsLockedBinding,
                 isEnabled: model.isAuthorized
             )
@@ -457,7 +420,7 @@ struct ScreenTimeView: View {
     private var blockedSitesBlock: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Blocked sites")
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(.subheadline, weight: .bold))
                 .foregroundStyle(Theme.ink)
                 .padding(.vertical, 2)
 
@@ -527,7 +490,7 @@ struct ScreenTimeView: View {
     private var blockedWordsBlock: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Blocked words")
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(.subheadline, weight: .bold))
                 .foregroundStyle(Theme.ink)
                 .padding(.vertical, 2)
 
@@ -910,24 +873,6 @@ struct ScreenTimeView: View {
         } else {
             model.setDailyLimit(minutes: next)
         }
-    }
-
-    private func pauseRow(_ title: String, duration: TimeInterval?) -> some View {
-        Button {
-            gate("Enter your parent PIN to pause restrictions.") {
-                model.pauseRestrictions(for: duration)
-            }
-        } label: {
-            CardRow(symbol: "pause.fill", title: title, showsChevron: false)
-        }
-        .buttonStyle(PressableStyle())
-        .tint(.primary)
-    }
-
-    private var pauseEndLabel: String {
-        guard let until = model.restrictionsPausedUntil else { return "Paused" }
-        if until.timeIntervalSinceNow > 365 * 86_400 { return "Until you resume" }
-        return "Until \(timeLabel(minute(from: until)))"
     }
 
     // MARK: - Bindings

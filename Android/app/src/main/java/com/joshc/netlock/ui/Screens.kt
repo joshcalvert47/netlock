@@ -81,6 +81,15 @@ import java.util.Locale
 /** The tabs, so a row on the dashboard can jump straight to the right screen. */
 enum class AppTab { PROTECTION, VPN, BLOCKERS, SETTINGS }
 
+/** One row in the Protection page Layers card. */
+private data class LayerRowItem(
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val title: String,
+    val status: String,
+    val isOn: Boolean,
+    val tab: AppTab
+)
+
 // MARK: - Protection
 
 @Composable
@@ -94,6 +103,7 @@ fun ProtectionScreen(
     onResume: () -> Unit
 ) {
     val p = palette
+    var showReport by remember { mutableStateOf(false) }
     val adultOn = state.adultFilter && state.running
     val keywordOn = true
     val vpnOn = state.running
@@ -141,7 +151,7 @@ fun ProtectionScreen(
     ScreenScaffold(
         symbol = Icons.Rounded.Shield,
         title = stringResource(R.string.tab_protection),
-        subtitle = summary,
+        subtitle = stringResource(R.string.layers_active, activeLayers),
         onReload = onRefresh,
         isBusy = false
     ) {
@@ -150,12 +160,16 @@ fun ProtectionScreen(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                StatusBadge(
-                    text = if (score >= 100) stringResource(R.string.badge_protected)
-                    else stringResource(R.string.badge_needs_action),
-                    tint = if (score >= 100) p.accent else p.orange
+                ScoreRing(score)
+                Text(
+                    summary,
+                    modifier = Modifier.weight(1f),
+                    color = p.ink,
+                    fontSize = 17.sp,
+                    lineHeight = 21.sp,
+                    fontWeight = FontWeight.Bold
                 )
                 MascotFace(
                     mood = when {
@@ -165,27 +179,6 @@ fun ProtectionScreen(
                     },
                     size = 40.dp
                 )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                ScoreRing(score)
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    Text(summary, color = p.ink, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
-                    ScoreProgressBar(score)
-                    Text(
-                        stringResource(R.string.layers_active, activeLayers),
-                        color = p.body,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
             }
 
             if (!state.onboardingDone && !locked) {
@@ -234,50 +227,54 @@ fun ProtectionScreen(
             }
         }
 
-        // Layers grid.
-        Column(modifier = Modifier.cardEntrance(2), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle(
-                stringResource(R.string.section_layers),
-                stringResource(R.string.finish_setup_count, activeLayers)
+        // Layers: the same four rows on iOS and Android.
+        CardGroup(
+            title = stringResource(R.string.section_layers),
+            footer = stringResource(R.string.section_layers_footer),
+            modifier = Modifier.cardEntrance(2)
+        ) {
+            val layers = listOf(
+                LayerRowItem(
+                    Icons.Rounded.Lock,
+                    stringResource(R.string.layer_vpn),
+                    vpnStatus,
+                    vpnOn,
+                    AppTab.VPN
+                ),
+                LayerRowItem(
+                    Icons.Rounded.Shield,
+                    stringResource(R.string.layer_adult),
+                    if (adultOn) stringResource(R.string.status_filtering) else stringResource(R.string.status_off),
+                    adultOn,
+                    AppTab.BLOCKERS
+                ),
+                LayerRowItem(
+                    Icons.Rounded.Lock,
+                    stringResource(R.string.layer_locked),
+                    lockedStatus,
+                    lockedOn && lockedPackages.isNotEmpty(),
+                    AppTab.BLOCKERS
+                ),
+                LayerRowItem(
+                    Icons.Rounded.Language,
+                    stringResource(R.string.layer_sites_words),
+                    stringResource(R.string.status_sites_words, state.sites.size, state.keywords.size),
+                    state.sites.isNotEmpty() || state.keywords.isNotEmpty(),
+                    AppTab.BLOCKERS
+                )
             )
-            val tiles: List<Triple<androidx.compose.ui.graphics.vector.ImageVector, Int, AppTab>> = listOf(
-                Triple(Icons.Rounded.Shield, R.string.layer_adult, AppTab.BLOCKERS),
-                Triple(Icons.Rounded.Lock, R.string.layer_vpn, AppTab.VPN),
-                Triple(Icons.Rounded.Key, R.string.layer_keyword, AppTab.BLOCKERS),
-                Triple(Icons.Rounded.Language, R.string.layer_browsers, AppTab.VPN),
-                Triple(Icons.Rounded.Key, R.string.layer_locked, AppTab.BLOCKERS)
-            )
-            val statuses = listOf(
-                if (adultOn) stringResource(R.string.status_filtering) else stringResource(R.string.status_off),
-                vpnStatus,
-                stringResource(R.string.status_on),
-                if (browsersOn) stringResource(R.string.status_filtered) else stringResource(R.string.status_off),
-                lockedStatus
-            )
-            val ons = listOf(adultOn, vpnOn, keywordOn, browsersOn, lockedOn && lockedPackages.isNotEmpty())
-            for (row in 0 until 3) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    for (col in 0 until 2) {
-                        val index = row * 2 + col
-                        if (index < tiles.size) {
-                            val (icon, titleRes, tab) = tiles[index]
-                            LayerTile(
-                                symbol = icon,
-                                title = stringResource(titleRes),
-                                status = statuses[index],
-                                isOn = ons[index],
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .then(if (locked) Modifier else Modifier.pressable { onOpenTab(tab) })
-                            )
-                        } else {
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
+            layers.forEachIndexed { index, row ->
+                val tint = if (row.isOn) p.accent else p.orange
+                if (index > 0) Hairline()
+                CardRow(
+                    symbol = row.icon,
+                    title = row.title,
+                    value = row.status,
+                    valueTint = tint,
+                    tint = tint,
+                    showsChevron = !locked,
+                    onClick = if (locked) null else { { onOpenTab(row.tab) } }
+                )
             }
         }
 
@@ -285,27 +282,22 @@ fun ProtectionScreen(
             Box(Modifier.cardEntrance(3)) { ParentLockedSummary(state) }
         }
 
-        CardGroup(title = stringResource(R.string.section_activity), modifier = Modifier.cardEntrance(3)) {
-            StatusRow(
-                symbol = Icons.Rounded.Language,
-                title = stringResource(R.string.stat_queries),
-                value = state.queries.toString()
-            )
-            Hairline()
-            StatusRow(
-                symbol = Icons.Rounded.Shield,
-                title = stringResource(R.string.stat_blocked),
-                value = state.blocked.toString()
-            )
-        }
-
         WeeklyReportCard(
             days = state.weekly,
             lastWeek = state.lastWeekBlocked,
+            queriesToday = state.queries,
+            blockedToday = state.blocked,
+            onOpenReport = { showReport = true },
+            modifier = Modifier.cardEntrance(3)
+        )
+    }
+
+    if (showReport) {
+        ReportDialog(
             topHosts = state.topHosts,
             topApps = state.topApps,
             usageAccess = state.usageAccess,
-            modifier = Modifier.cardEntrance(4)
+            onDismiss = { showReport = false }
         )
     }
 }
@@ -437,9 +429,9 @@ private fun ParentLockedSummary(state: MainViewModel.UiState) {
 private fun WeeklyReportCard(
     days: List<Stats.Day>,
     lastWeek: Long,
-    topHosts: List<Stats.HostCount>,
-    topApps: List<AppRules.UsedApp>,
-    usageAccess: Boolean,
+    queriesToday: Long,
+    blockedToday: Long,
+    onOpenReport: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val p = palette
@@ -451,6 +443,18 @@ private fun WeeklyReportCard(
         footer = stringResource(R.string.weekly_footer),
         modifier = modifier
     ) {
+        StatusRow(
+            symbol = Icons.Rounded.Language,
+            title = stringResource(R.string.stat_queries_today),
+            value = queriesToday.toString()
+        )
+        Hairline()
+        StatusRow(
+            symbol = Icons.Rounded.Shield,
+            title = stringResource(R.string.stat_blocked_today),
+            value = blockedToday.toString()
+        )
+        Hairline()
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -514,81 +518,141 @@ private fun WeeklyReportCard(
             isOn = if (change == 0L) null else change < 0
         )
         Hairline()
-        Text(
-            stringResource(R.string.report_top_sites),
-            color = p.ink,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold
+        CardRow(
+            symbol = Icons.Rounded.Language,
+            title = stringResource(R.string.report_open),
+            showsChevron = true,
+            onClick = onOpenReport
         )
-        if (topHosts.isEmpty()) {
-            Text(stringResource(R.string.report_none), color = p.body, fontSize = 13.sp)
-        } else {
-            topHosts.forEach { entry ->
+    }
+}
+
+/** Today's top blocked sites and top used apps, off the dashboard. */
+@Composable
+private fun ReportDialog(
+    topHosts: List<Stats.HostCount>,
+    topApps: List<AppRules.UsedApp>,
+    usageAccess: Boolean,
+    onDismiss: () -> Unit
+) {
+    val p = palette
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        NetlockBackdrop {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally)
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 12.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        entry.host,
+                        stringResource(R.string.report_title),
                         color = p.ink,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        entry.count.toString(),
-                        color = p.body,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
+                    GlassButton(
+                        text = stringResource(R.string.action_done),
+                        onClick = onDismiss,
+                        prominent = false,
+                        modifier = Modifier.width(100.dp)
                     )
                 }
-            }
-        }
-        Hairline()
-        Text(
-            stringResource(R.string.report_top_apps),
-            color = p.ink,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold
-        )
-        when {
-            !usageAccess -> Text(
-                stringResource(R.string.report_apps_need_usage),
-                color = p.body,
-                fontSize = 13.sp
-            )
-            topApps.isEmpty() -> Text(
-                stringResource(R.string.report_none),
-                color = p.body,
-                fontSize = 13.sp
-            )
-            else -> topApps.forEach { app ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                LazyColumn(
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .align(Alignment.CenterHorizontally)
+                        .padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp)
                 ) {
-                    Text(
-                        app.label,
-                        color = p.ink,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f)
-                    )
-                    val minutes = (app.millis / 60_000L).coerceAtLeast(1L)
-                    Text(
-                        if (minutes >= 60) {
-                            stringResource(R.string.report_usage_hours, (minutes / 60).toInt(), (minutes % 60).toInt())
-                        } else {
-                            stringResource(R.string.report_usage_minutes, minutes.toInt())
-                        },
-                        color = p.body,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    item {
+                        CardGroup(title = stringResource(R.string.report_top_sites)) {
+                            if (topHosts.isEmpty()) {
+                                Text(stringResource(R.string.report_none), color = p.body, fontSize = 13.sp)
+                            } else {
+                                topHosts.forEachIndexed { index, entry ->
+                                    if (index > 0) Hairline()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Text(
+                                            entry.host,
+                                            color = p.ink,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            entry.count.toString(),
+                                            color = p.body,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        CardGroup(title = stringResource(R.string.report_top_apps)) {
+                            when {
+                                !usageAccess -> Text(
+                                    stringResource(R.string.report_apps_need_usage),
+                                    color = p.body,
+                                    fontSize = 13.sp
+                                )
+                                topApps.isEmpty() -> Text(
+                                    stringResource(R.string.report_none),
+                                    color = p.body,
+                                    fontSize = 13.sp
+                                )
+                                else -> topApps.forEachIndexed { index, app ->
+                                    if (index > 0) Hairline()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Text(
+                                            app.label,
+                                            color = p.ink,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        val minutes = (app.millis / 60_000L).coerceAtLeast(1L)
+                                        Text(
+                                            if (minutes >= 60) {
+                                                stringResource(R.string.report_usage_hours, (minutes / 60).toInt(), (minutes % 60).toInt())
+                                            } else {
+                                                stringResource(R.string.report_usage_minutes, minutes.toInt())
+                                            },
+                                            color = p.body,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -713,18 +777,11 @@ fun BlockersScreen(
         }
         }
 
-        item(key = "blocking") {
+        item(key = "blocking_apps") {
         CardGroup(
-            title = stringResource(R.string.section_blocking),
-            footer = stringResource(R.string.blocking_footer),
+            title = stringResource(R.string.blocking_apps),
             modifier = Modifier.cardEntrance(1)
         ) {
-            Text(
-                stringResource(R.string.blocking_apps),
-                color = p.ink,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
-            )
             CardRow(
                 symbol = Icons.Rounded.Lock,
                 title = stringResource(R.string.onb_apps_value),
@@ -745,7 +802,14 @@ fun BlockersScreen(
                 onChange = onAppsLock,
                 isEnabled = state.owner || state.appLockService || state.parentBlockedApps.isNotEmpty()
             )
-            Hairline()
+        }
+        }
+
+        item(key = "sites_words") {
+        CardGroup(
+            title = stringResource(R.string.section_sites_keywords),
+            modifier = Modifier.cardEntrance(2)
+        ) {
             Text(
                 stringResource(R.string.blocking_sites),
                 color = p.ink,
@@ -753,7 +817,7 @@ fun BlockersScreen(
                 fontWeight = FontWeight.Bold
             )
             if (state.sites.isEmpty()) {
-                Text(stringResource(R.string.sites_empty), color = p.body, fontSize = 13.sp)
+                EmptyLine(stringResource(R.string.sites_empty))
             } else {
                 // Bounded height: the list scrolls on its own, so 50 sites do not
                 // make the card grow without a limit.
@@ -804,7 +868,7 @@ fun BlockersScreen(
                 )
             }
             if (state.keywords.isEmpty()) {
-                Text(stringResource(R.string.keywords_empty), color = p.body, fontSize = 13.sp)
+                EmptyLine(stringResource(R.string.keywords_empty))
             } else {
                 LazyColumn(
                     modifier = Modifier
@@ -835,7 +899,7 @@ fun BlockersScreen(
         CardGroup(
             title = stringResource(R.string.limits_section_title),
             footer = stringResource(R.string.limits_footer),
-            modifier = Modifier.cardEntrance(2)
+            modifier = Modifier.cardEntrance(3)
         ) {
             if (!state.appLockService) {
                 NoticeCard(
@@ -926,7 +990,7 @@ fun BlockersScreen(
         CardGroup(
             title = stringResource(R.string.schedule_section_title),
             footer = stringResource(R.string.schedule_footer),
-            modifier = Modifier.cardEntrance(3)
+            modifier = Modifier.cardEntrance(4)
         ) {
             CardToggle(
                 symbol = Icons.Rounded.CalendarMonth,
@@ -988,96 +1052,56 @@ fun BlockersScreen(
         }
         }
 
-        item(key = "access") {
-        CardGroup(
-            title = stringResource(R.string.section_access),
-            footer = if (state.owner) null else stringResource(R.string.managed_off_body),
-            modifier = Modifier.cardEntrance(4)
-        ) {
-            if (state.owner) {
-                StatusRow(
-                    symbol = Icons.Rounded.Lock,
-                    title = stringResource(R.string.managed_title),
-                    value = stringResource(R.string.status_on),
-                    isOn = true
-                )
-                Hairline()
-            }
-            if (!state.adminActive) {
-                NoticeCard(
-                    symbol = Icons.Rounded.Warning,
-                    title = stringResource(R.string.admin_title),
-                    message = stringResource(R.string.admin_off_body)
-                )
-                Hairline()
-                CardRow(
-                    symbol = Icons.Rounded.Lock,
-                    title = stringResource(R.string.admin_turn_on),
-                    showsChevron = false,
-                    onClick = onEnableAdmin
-                )
-            } else {
-                StatusRow(
-                    symbol = Icons.Rounded.Lock,
-                    title = stringResource(R.string.admin_title),
-                    value = stringResource(R.string.status_on),
-                    isOn = true
-                )
-                if (!state.owner) {
-                    Hairline()
-                    CardRow(
-                        symbol = Icons.Rounded.Lock,
-                        title = stringResource(R.string.admin_turn_off),
-                        tint = p.red,
-                        showsChevron = false,
-                        onClick = onDisableAdmin
-                    )
-                }
-            }
-            if (!state.owner) {
-                Hairline()
-                if (!state.appLockService) {
-                    NoticeCard(
-                        symbol = Icons.Rounded.Lock,
-                        title = stringResource(R.string.app_lock_service_title),
-                        message = stringResource(
-                            if (Prefs.appLockServiceWanted && !state.owner) R.string.app_lock_service_lost_body
-                            else R.string.app_lock_service_off_body
+        // Only shown when a service that is needed is off.
+        if (!state.owner && (!state.adminActive || !state.appLockService)) {
+            item(key = "access") {
+                CardGroup(
+                    title = stringResource(R.string.section_access),
+                    footer = stringResource(R.string.managed_off_body),
+                    modifier = Modifier.cardEntrance(5)
+                ) {
+                    if (!state.adminActive) {
+                        NoticeCard(
+                            symbol = Icons.Rounded.Warning,
+                            title = stringResource(R.string.admin_title),
+                            message = stringResource(R.string.admin_off_body)
                         )
-                    )
-                    Hairline()
-                    CardRow(
-                        symbol = Icons.Rounded.Lock,
-                        title = stringResource(R.string.app_lock_service_turn_on),
-                        showsChevron = false,
-                        onClick = onEnableAppLock
-                    )
-                } else {
-                    StatusRow(
-                        symbol = Icons.Rounded.Lock,
-                        title = stringResource(R.string.app_lock_service_title),
-                        value = stringResource(R.string.status_on),
-                        isOn = true
-                    )
-                    Hairline()
-                    CardRow(
-                        symbol = Icons.Rounded.Lock,
-                        title = stringResource(R.string.app_lock_service_turn_off),
-                        tint = p.red,
-                        showsChevron = false,
-                        onClick = onDisableAppLock
-                    )
+                        Hairline()
+                        CardRow(
+                            symbol = Icons.Rounded.Lock,
+                            title = stringResource(R.string.admin_turn_on),
+                            showsChevron = false,
+                            onClick = onEnableAdmin
+                        )
+                    }
+                    if (!state.appLockService) {
+                        if (!state.adminActive) Hairline()
+                        NoticeCard(
+                            symbol = Icons.Rounded.Lock,
+                            title = stringResource(R.string.app_lock_service_title),
+                            message = stringResource(
+                                if (Prefs.appLockServiceWanted) R.string.app_lock_service_lost_body
+                                else R.string.app_lock_service_off_body
+                            )
+                        )
+                        Hairline()
+                        CardRow(
+                            symbol = Icons.Rounded.Lock,
+                            title = stringResource(R.string.app_lock_service_turn_on),
+                            showsChevron = false,
+                            onClick = onEnableAppLock
+                        )
+                    }
                 }
             }
-        }
         }
 
-        if (state.owner || state.adminActive) {
+        if (state.owner || state.adminActive || state.appLockService) {
             item(key = "this_app") {
                 CardGroup(
                     title = stringResource(R.string.section_this_app),
                     footer = stringResource(R.string.this_app_footer),
-                    modifier = Modifier.cardEntrance(5)
+                    modifier = Modifier.cardEntrance(6)
                 ) {
                     if (state.owner) {
                         CardToggle(
@@ -1095,6 +1119,26 @@ fun BlockersScreen(
                         showsChevron = false,
                         onClick = onLockNow
                     )
+                    if (!state.owner && state.adminActive) {
+                        Hairline()
+                        CardRow(
+                            symbol = Icons.Rounded.Lock,
+                            title = stringResource(R.string.admin_turn_off),
+                            tint = p.red,
+                            showsChevron = false,
+                            onClick = onDisableAdmin
+                        )
+                    }
+                    if (!state.owner && state.appLockService) {
+                        Hairline()
+                        CardRow(
+                            symbol = Icons.Rounded.Lock,
+                            title = stringResource(R.string.app_lock_service_turn_off),
+                            tint = p.red,
+                            showsChevron = false,
+                            onClick = onDisableAppLock
+                        )
+                    }
                 }
             }
         }
@@ -1154,7 +1198,7 @@ private fun StepButton(text: String, description: String, onClick: () -> Unit) {
         modifier = Modifier
             .size(36.dp)
             .semantics { contentDescription = description }
-            .background(p.surface, RoundedCornerShape(10.dp))
+            .background(p.surface, RoundedCornerShape(RadiusSmall))
             .pressable { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -1263,11 +1307,7 @@ private fun AppLimitsDialog(
                             .padding(horizontal = 20.dp)
                     ) {
                         when {
-                            state.managedApps.isEmpty() -> Text(
-                                stringResource(R.string.managed_apps_empty),
-                                color = p.body,
-                                fontSize = 14.sp
-                            )
+                            state.managedApps.isEmpty() -> EmptyLine(stringResource(R.string.managed_apps_empty))
                             filtered.isEmpty() -> Text(
                                 stringResource(R.string.picker_no_results),
                                 color = p.body,
@@ -1427,11 +1467,7 @@ private fun ScheduleAppsDialog(
                             .padding(horizontal = 20.dp)
                     ) {
                         when {
-                            state.managedApps.isEmpty() -> Text(
-                                stringResource(R.string.managed_apps_empty),
-                                color = p.body,
-                                fontSize = 14.sp
-                            )
+                            state.managedApps.isEmpty() -> EmptyLine(stringResource(R.string.managed_apps_empty))
                             filtered.isEmpty() -> Text(
                                 stringResource(R.string.picker_no_results),
                                 color = p.body,
@@ -1549,11 +1585,7 @@ fun AppPickerDialog(
                             .padding(horizontal = 20.dp)
                     ) {
                         when {
-                            state.managedApps.isEmpty() -> Text(
-                                stringResource(R.string.managed_apps_empty),
-                                color = p.body,
-                                fontSize = 14.sp
-                            )
+                            state.managedApps.isEmpty() -> EmptyLine(stringResource(R.string.managed_apps_empty))
                             filtered.isEmpty() -> Text(
                                 stringResource(R.string.picker_no_results),
                                 color = p.body,
@@ -1653,7 +1685,7 @@ fun AddRow(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .background(p.surface, RoundedCornerShape(12.dp))
+                .background(p.surface, RoundedCornerShape(RadiusSmall))
                 .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             if (input.isEmpty()) {

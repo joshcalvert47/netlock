@@ -333,14 +333,14 @@ private struct RecoverySecretView: View {
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.tertiary)
             Text(secret)
-                .font(.system(size: 16, weight: .semibold, design: .monospaced))
+                .font(.system(.callout, design: .monospaced, weight: .semibold))
                 .textSelection(.enabled)
 
             Text("LINK")
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.tertiary)
             Text(Totp.uri(secret: secret))
-                .font(.system(size: 12, design: .monospaced))
+                .font(.system(.caption, design: .monospaced))
                 .textSelection(.enabled)
 
             Button {

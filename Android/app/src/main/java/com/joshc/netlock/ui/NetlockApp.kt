@@ -76,8 +76,7 @@ fun NetlockApp(
     model: MainViewModel,
     onTurnOn: () -> Unit,
     onResume: () -> Unit,
-    onSwitchMode: (() -> Unit)? = null,
-    embedded: Boolean = false
+    onSwitchMode: (() -> Unit)? = null
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     // "Only parent changes settings": a linked child phone shows only the
@@ -108,12 +107,9 @@ fun NetlockApp(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .then(if (embedded) Modifier else Modifier.statusBarsPadding())
+                    .statusBarsPadding()
                     .imePadding()
             ) {
-                if (embedded && !settingsLocked) {
-                    EmbeddedTabRow(current = tab, onSelect = { tab = it })
-                }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     Box(Modifier.fillMaxSize()) {
                     AnimatedContent(
@@ -211,7 +207,7 @@ fun NetlockApp(
                     }
                     }
                 }
-                if (!embedded && !settingsLocked) {
+                if (!settingsLocked) {
                     TabBar(current = tab, onSelect = { tab = it })
                 }
             }
@@ -319,57 +315,6 @@ private val tabs = listOf(
     TabItem(AppTab.BLOCKERS, R.string.tab_blockers, Icons.Rounded.Block, Icons.Outlined.Block),
     TabItem(AppTab.SETTINGS, R.string.tab_settings, Icons.Rounded.Settings, Icons.Outlined.Settings)
 )
-
-@Composable
-private fun EmbeddedTabRow(current: AppTab, onSelect: (AppTab) -> Unit) {
-    val p = palette
-    Column(Modifier.fillMaxWidth().background(p.background)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-                .background(p.card, RoundedCornerShape(14.dp))
-                .padding(4.dp)
-        ) {
-            tabs.forEach { item ->
-                val selected = item.tab == current
-                val tint by animateColorAsState(
-                    targetValue = if (selected) p.accent else p.body,
-                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                    label = "tabTint"
-                )
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(
-                            if (selected) p.track else androidx.compose.ui.graphics.Color.Transparent,
-                            RoundedCornerShape(10.dp)
-                        )
-                        .pressable { if (!selected) onSelect(item.tab) }
-                        .padding(vertical = 9.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = if (selected) item.filled else item.outline,
-                        contentDescription = null,
-                        tint = tint,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        stringResource(item.title),
-                        color = tint,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(p.cardLine))
-    }
-}
 
 @Composable
 private fun TabBar(current: AppTab, onSelect: (AppTab) -> Unit) {

@@ -68,7 +68,7 @@ struct FamilyLinkSheet: View {
     private var phoneNameCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Phone name")
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(.subheadline, weight: .bold))
                 .foregroundStyle(Theme.ink)
 
             Text("The parent phone shows this name. Leave it empty to use this phone's name.")
@@ -77,12 +77,12 @@ struct FamilyLinkSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             TextField(FamilyLinkController.deviceName, text: $phoneNameDraft)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
-                .background(Theme.track.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Theme.track.opacity(0.55), in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
                 .onChange(of: phoneNameDraft) { _, value in
                     if value.count > 60 {
                         phoneNameDraft = String(value.prefix(60))
@@ -105,7 +105,7 @@ struct FamilyLinkSheet: View {
     private var setupCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Link this phone to a parent phone")
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(.subheadline, weight: .bold))
                 .foregroundStyle(Theme.ink)
 
             Text("Check the phone name above. It is the name the parent phone shows. Tap the button to get an 8-character code. Type that code on the parent phone in Netlock Parent.")
@@ -129,11 +129,11 @@ struct FamilyLinkSheet: View {
     private var codeCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Enter this code on the parent phone")
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(.subheadline, weight: .bold))
                 .foregroundStyle(Theme.ink)
 
             Text(spacedCode(family.linkCode ?? ""))
-                .font(.system(size: 34, weight: .bold, design: .monospaced))
+                .font(.system(.largeTitle, design: .monospaced, weight: .bold))
                 .foregroundStyle(Theme.accent)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
@@ -148,7 +148,7 @@ struct FamilyLinkSheet: View {
                     Text(family.codeSecondsLeft > 0
                          ? "Code expires in \(family.codeCountdown)"
                          : "Code expired")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(.subheadline, weight: .semibold))
                         .foregroundStyle(family.codeSecondsLeft > 0 ? Theme.body : Theme.red)
                         .monospacedDigit()
                 }
@@ -158,7 +158,7 @@ struct FamilyLinkSheet: View {
                 ProgressView()
                     .controlSize(.small)
                 Text("Waiting for a parent to enter the code…")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(.subheadline, weight: .semibold))
                     .foregroundStyle(Theme.body)
             }
 
@@ -179,24 +179,24 @@ struct FamilyLinkSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 28, weight: .semibold))
+                    .font(.system(.title, weight: .semibold))
                     .foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Linked to \(family.parentName ?? "a parent phone")")
-                        .font(.system(size: 17, weight: .bold))
+                        .font(.system(.body, weight: .bold))
                         .foregroundStyle(Theme.ink)
                     if let last = family.lastSyncAt {
                         Text("Last sync \(last.formatted(.relative(presentation: .named)))")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(.footnote, weight: .semibold))
                             .foregroundStyle(Theme.body)
                     } else {
                         Text("Waiting for the first sync")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(.footnote, weight: .semibold))
                             .foregroundStyle(Theme.body)
                     }
                     if let message = family.lastSyncMessage {
                         Label(message, systemImage: "checkmark.circle.fill")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(.footnote, weight: .semibold))
                             .foregroundStyle(Theme.accent)
                     }
                 }
@@ -220,7 +220,7 @@ struct FamilyLinkSheet: View {
     private var askParentCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Ask a parent for a site")
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(.subheadline, weight: .bold))
                 .foregroundStyle(Theme.ink)
 
             Text("Type a blocked site or pick one below. Your parent gets a notification and can allow it for a time or say no.")
@@ -236,7 +236,7 @@ struct FamilyLinkSheet: View {
                                 siteDomain = site
                             } label: {
                                 Text(site)
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.system(.caption, weight: .semibold))
                                     .foregroundStyle(Theme.accent)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 6)
@@ -249,19 +249,19 @@ struct FamilyLinkSheet: View {
             }
 
             TextField("Site, like mathsisfun.com", text: $siteDomain)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
-                .background(Theme.track.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Theme.track.opacity(0.55), in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
 
             TextField("Note for your parent (optional)", text: $siteNote)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
-                .background(Theme.track.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Theme.track.opacity(0.55), in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
 
             Button {
                 Task {
@@ -301,22 +301,22 @@ struct FamilyLinkSheet: View {
             if !items.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Your site requests")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(.subheadline, weight: .bold))
                         .foregroundStyle(Theme.ink)
 
                     ForEach(items) { request in
                         HStack(alignment: .top, spacing: 10) {
                             Image(systemName: symbol(for: request.state))
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.system(.callout, weight: .semibold))
                                 .foregroundStyle(tint(for: request.state))
                                 .frame(width: 24)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(request.domain)
-                                    .font(.system(size: 14, weight: .semibold))
+                                    .font(.system(.subheadline, weight: .semibold))
                                     .foregroundStyle(Theme.ink)
                                     .lineLimit(1)
                                 Text(request.stateText)
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.system(.caption, weight: .semibold))
                                     .foregroundStyle(Theme.body)
                             }
                             Spacer(minLength: 0)

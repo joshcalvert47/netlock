@@ -70,7 +70,7 @@ struct PressableStyle: ButtonStyle {
         configuration.label
             .contentShape(Rectangle())
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
                     .fill(Color.primary.opacity(configuration.isPressed ? 0.06 : 0))
             )
             .scaleEffect(configuration.isPressed ? 0.975 : 1)
@@ -132,13 +132,13 @@ struct ScoreRing: View {
 
             VStack(spacing: 0) {
                 Text("\(score)")
-                    .font(.system(size: 34, weight: .bold))
+                    .font(.system(.largeTitle, weight: .bold))
                     .foregroundStyle(Theme.ink)
                     .monospacedDigit()
                     .contentTransition(.numericText(value: Double(score)))
                     .animation(.snappy, value: score)
                 Text("of 100")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.system(.caption2, weight: .bold))
                     .foregroundStyle(Theme.body)
             }
         }
@@ -220,12 +220,12 @@ struct SymbolTile: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 14, weight: .bold))
+            .font(.system(.subheadline, weight: .bold))
             .foregroundStyle(tint)
             .frame(width: 32, height: 32)
             .background(
                 tint.opacity(0.14),
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
             )
             .accessibilityHidden(true)
     }
@@ -256,19 +256,19 @@ struct StatusRow: View {
         HStack(spacing: 12) {
             SymbolTile(symbol: symbol, tint: tint)
             Text(title)
-                .font(.system(size: 16, weight: .bold))
+                .font(.system(.callout, weight: .bold))
                 .foregroundStyle(Theme.ink)
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 6) {
                 Text(value)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(.subheadline, weight: .bold))
                     .foregroundStyle(valueColor)
                     .contentTransition(.opacity)
                     .animation(.snappy, value: isOn)
                 if let actionTitle, let action {
                     Button(action: action) {
                         Text(actionTitle)
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(.footnote, weight: .bold))
                             .foregroundStyle(Theme.accent)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
@@ -294,10 +294,10 @@ struct NoticeCard: View {
             SymbolTile(symbol: symbol, tint: tint)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(.subheadline, weight: .bold))
                     .foregroundStyle(Theme.ink)
                 Text(message)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                     .foregroundStyle(Theme.body)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -372,7 +372,7 @@ struct SearchField: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(Theme.track, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Theme.track, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
     }
 }
 
@@ -383,17 +383,18 @@ struct EmptyListLine: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
+            SymbolTile(symbol: symbol, tint: .secondary)
             Text(text)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 2)
+        .padding(12)
+        .background(
+            Theme.track.opacity(0.5),
+            in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+        )
         .accessibilityElement(children: .combine)
     }
 }
@@ -417,8 +418,8 @@ private struct CardEntrance: ViewModifier {
                 if reduceMotion {
                     shown = true
                 } else {
-                    let delay = Double(min(max(index, 0), 6)) * 0.045
-                    withAnimation(.smooth(duration: 0.32).delay(delay)) {
+                    let delay = Double(min(max(index, 0), 6)) * 0.04
+                    withAnimation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.22).delay(delay)) {
                         shown = true
                     }
                 }

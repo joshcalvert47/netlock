@@ -573,14 +573,14 @@ object ParentAPI {
             }
             if (status !in 200..299) {
                 val message = json.optString("error").takeIf { it.isNotEmpty() }
-                    ?: "The family server answered with an error ($status)."
+                    ?: "The server answered with an error ($status)."
                 throw ParentApiError(status, message, json)
             }
             json
         } catch (error: ParentApiError) {
             throw error
         } catch (error: Exception) {
-            throw ParentApiError(0, "Could not reach the family server. Check the connection.")
+            throw ParentApiError(0, "Could not reach the server. Check the connection.")
         } finally {
             connection.disconnect()
         }

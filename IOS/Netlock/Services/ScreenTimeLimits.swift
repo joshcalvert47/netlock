@@ -44,7 +44,9 @@ enum ScreenTimeLimits {
 
     /// Everything `apply()` registers as one string. A limit change changes it.
     private static func signature() -> String {
-        var parts: [String] = []
+        // Bump the version when the event setup changes, so old installs
+        // restart their monitors once and pick up the new setup.
+        var parts: [String] = ["v|2"]
         for rule in NetlockShared.limitRules.sorted(by: { $0.id < $1.id }) {
             parts.append("l|\(rule.id)|\(rule.minutes)|\(rule.selection.base64EncodedString())")
         }
@@ -100,7 +102,8 @@ enum ScreenTimeLimits {
                 applications: apps,
                 categories: categories,
                 webDomains: sites,
-                threshold: DateComponents(minute: minutes)
+                threshold: DateComponents(minute: minutes),
+                includesPastActivity: true
             )
         }
         guard hasTokens else { return }

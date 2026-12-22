@@ -34,13 +34,14 @@ enum ParentTheme {
             : UIColor(red: 0.84, green: 0.88, blue: 0.96, alpha: 1)
     })
 
-    static let cardEdge = Color(uiColor: UIColor { traits in
+    static let corner: CGFloat = 22
+    static let cornerMedium: CGFloat = 18
+    static let cornerSmall: CGFloat = 14
+    static let shadow = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.05, green: 0.08, blue: 0.18, alpha: 1)
-            : UIColor(red: 0.80, green: 0.85, blue: 0.94, alpha: 1)
+            ? UIColor(white: 0, alpha: 0.38)
+            : UIColor(white: 0, alpha: 0.07)
     })
-
-    static let corner: CGFloat = 16
 
     static let background = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
@@ -86,13 +87,11 @@ private struct ParentSectionCardModifier: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
         content
-            .background(shape.fill(ParentTheme.card))
-            .background {
-                shape
-                    .fill(ParentTheme.cardEdge)
-                    .offset(y: 3)
-            }
-            .overlay(shape.strokeBorder(ParentTheme.cardLine, lineWidth: 2))
+            .background(
+                shape.fill(ParentTheme.card)
+                    .shadow(color: ParentTheme.shadow, radius: 18, x: 0, y: 8)
+            )
+            .overlay(shape.strokeBorder(ParentTheme.cardLine.opacity(0.6), lineWidth: 1))
     }
 }
 
@@ -103,7 +102,7 @@ extension View {
     }
 
     /// Liquid Glass for small controls.
-    func parentGlassControl(cornerRadius: CGFloat = 14) -> some View {
+    func parentGlassControl(cornerRadius: CGFloat = ParentTheme.cornerSmall) -> some View {
         glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))
     }
 }
@@ -116,27 +115,27 @@ struct ParentGlassButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 17, weight: .semibold))
+            .font(.system(.headline, design: .rounded, weight: .semibold))
             .foregroundStyle(prominent ? Color.white : (tint ?? ParentTheme.ink))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .padding(.horizontal, 18)
-            .contentShape(RoundedRectangle(cornerRadius: ParentTheme.corner, style: .continuous))
+            .padding(.horizontal, 20)
+            .contentShape(Capsule())
             .background {
                 if prominent {
                     Color.clear.glassEffect(
                         .regular.tint(tint ?? ParentTheme.accent).interactive(),
-                        in: .rect(cornerRadius: ParentTheme.corner)
+                        in: Capsule()
                     )
                 } else {
                     Color.clear.glassEffect(
                         .regular.interactive(),
-                        in: .rect(cornerRadius: ParentTheme.corner)
+                        in: Capsule()
                     )
                 }
             }
             .overlay {
-                RoundedRectangle(cornerRadius: ParentTheme.corner, style: .continuous)
+                Capsule()
                     .fill(Color.white.opacity(configuration.isPressed ? (prominent ? 0.14 : 0.08) : 0))
                     .allowsHitTesting(false)
             }

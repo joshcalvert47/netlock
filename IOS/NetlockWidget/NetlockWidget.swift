@@ -46,7 +46,7 @@ struct NetlockWidgetEntryView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "shield.lefthalf.filled")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(.subheadline, weight: .bold))
                     .foregroundStyle(isProtected ? Color.accentColor : Color.orange)
                 Text("Netlock")
                     .font(.caption.bold())

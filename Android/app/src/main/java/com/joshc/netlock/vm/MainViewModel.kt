@@ -370,6 +370,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun stopNow() {
         FamilyLink.report("setting", "Filter turned off on the child phone")
+        stopFilterNow()
+    }
+
+    /** Turns the filter off from the parent protection page, with no PIN. */
+    fun parentStopFilter() {
+        stopFilterNow()
+    }
+
+    private fun stopFilterNow() {
         FilterVpnService.stop(getApplication())
         Prefs.wanted = false
         Prefs.paused = false
@@ -418,6 +427,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun setAdultFilterNow(enabled: Boolean) {
         FamilyLink.report("setting", if (enabled) "Adult filter on" else "Adult filter off")
+        applyAdultFilter(enabled)
+    }
+
+    /** Adult content switch on the parent protection page, with no PIN. */
+    fun parentSetAdultFilter(enabled: Boolean) {
+        applyAdultFilter(enabled)
+    }
+
+    private fun applyAdultFilter(enabled: Boolean) {
         Prefs.adultFilter = enabled
         EventLog.log(
             "filter",
@@ -749,6 +767,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             setAppsLockedNow(locked)
         }
+    }
+
+    /** Lock or unlock apps from the parent protection page, with no PIN. */
+    fun parentSetAppsLock(locked: Boolean) {
+        if (locked && !AdminManager.canLockApps()) {
+            _state.update { it.copy(message = text(R.string.app_lock_need_service)) }
+            return
+        }
+        setAppsLockedNow(locked)
     }
 
     private fun setAppsLockedNow(locked: Boolean) {

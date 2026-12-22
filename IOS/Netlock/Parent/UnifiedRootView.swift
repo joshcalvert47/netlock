@@ -20,13 +20,13 @@ struct ModeChoiceView: View {
                 HStack(spacing: 12) {
                     ParentSymbolTile(symbol: "shield.lefthalf.filled", tint: ParentTheme.accent)
                     Text("Netlock")
-                        .font(.system(size: 30, weight: .bold))
+                        .font(.system(.largeTitle, weight: .bold))
                         .foregroundStyle(ParentTheme.ink)
                 }
                 .padding(.top, 24)
 
                 Text("Choose how you use this phone. You can switch between Child and Parent mode later in Settings. Each mode keeps the same protection, links, PIN and settings.")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(.callout, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -35,10 +35,10 @@ struct ModeChoiceView: View {
                         ParentSymbolTile(symbol: "iphone", tint: ParentTheme.accent)
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Child phone")
-                                .font(.system(size: 19, weight: .bold))
+                                .font(.system(.title3, weight: .bold))
                                 .foregroundStyle(ParentTheme.ink)
                             Text("Filter this phone. Set a parent PIN. Link to a parent phone if you want one to manage it.")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(.footnote, weight: .semibold))
                                 .foregroundStyle(ParentTheme.body)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -60,10 +60,10 @@ struct ModeChoiceView: View {
                         ParentSymbolTile(symbol: "person.2.fill", tint: ParentTheme.accent)
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Parent phone")
-                                .font(.system(size: 19, weight: .bold))
+                                .font(.system(.title3, weight: .bold))
                                 .foregroundStyle(ParentTheme.ink)
                             Text("See your children's phones, answer requests and change settings. You can also protect this phone with a PIN.")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(.footnote, weight: .semibold))
                                 .foregroundStyle(ParentTheme.body)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -147,7 +147,7 @@ struct ParentOnboardingView: View {
                 HStack(spacing: 12) {
                     ParentSymbolTile(symbol: "person.2.fill", tint: ParentTheme.accent)
                     Text("Parent setup")
-                        .font(.system(size: 26, weight: .bold))
+                        .font(.system(.title, weight: .bold))
                         .foregroundStyle(ParentTheme.ink)
                 }
                 .padding(.top, 24)
@@ -178,10 +178,10 @@ struct ParentOnboardingView: View {
                     Toggle(isOn: $protectThisPhone) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Protect this phone")
-                                .font(.system(size: 16, weight: .bold))
+                                .font(.system(.callout, weight: .bold))
                                 .foregroundStyle(ParentTheme.ink)
                             Text(protectThisPhone ? "Tap below to allow permissions, choose filters and set a PIN." : "Off")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.system(.caption, weight: .semibold))
                                 .foregroundStyle(ParentTheme.body)
                         }
                     }
@@ -196,7 +196,7 @@ struct ParentOnboardingView: View {
                         .buttonStyle(ParentGlassButtonStyle(prominent: true))
                     } else if protectThisPhone && didCompleteOwnSetup {
                         Label("Protection is set up on this phone", systemImage: "checkmark.circle.fill")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(.footnote, weight: .semibold))
                             .foregroundStyle(ParentTheme.accent)
                     }
                 }
@@ -207,11 +207,11 @@ struct ParentOnboardingView: View {
                 ) {
                     if parent.children.isEmpty {
                         Text("No children linked yet.")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(.footnote, weight: .semibold))
                             .foregroundStyle(ParentTheme.body)
                     } else {
                         Text("\(parent.children.count) linked")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(.footnote, weight: .semibold))
                             .foregroundStyle(ParentTheme.accent)
                     }
                     Button {
@@ -231,14 +231,14 @@ struct ParentOnboardingView: View {
                 } label: {
                     Text(ownSetupDone ? "Finish" : "Finish Protection Setup First")
                 }
-                .buttonStyle(ParentGlassButtonStyle(prominent: true))
+                .buttonStyle(ParentGlassButtonStyle(prominent: ownSetupDone))
                 .disabled(!ownSetupDone)
                 .opacity(ownSetupDone ? 1 : 0.55)
 
                 Button("Skip for now") {
                     didCompleteParentOnboarding = true
                 }
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
                 .frame(maxWidth: .infinity)
             }
             .padding(20)

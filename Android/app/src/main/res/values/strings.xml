@@ -20,6 +20,8 @@
     <string name="status_off_detail">No app is filtered until the VPN is turned on.</string>
     <string name="stat_queries">Queries</string>
     <string name="stat_blocked">Blocked</string>
+    <string name="stat_queries_today">Queries today</string>
+    <string name="stat_blocked_today">Blocked today</string>
     <string name="stat_leak">Leak check</string>
 
     <!-- Filter card -->
@@ -48,7 +50,7 @@
     <string name="sites_body">On top of the bundled list. Up to 50 sites.</string>
     <string name="sites_placeholder">example.com</string>
     <string name="sites_empty">Nothing added yet.</string>
-    <string name="sites_add">Add site</string>
+    <string name="sites_add">Add</string>
     <string name="sites_remove">Remove %1$s</string>
 
     <!-- Keyword filter -->
@@ -56,7 +58,7 @@
     <string name="keywords_body">On by default and cannot be turned off. A site with one of these words in its name is blocked. Add up to 50 words.</string>
     <string name="keywords_placeholder">Add a word</string>
     <string name="keywords_empty">No words added yet.</string>
-    <string name="keywords_add">Add keyword</string>
+    <string name="keywords_add">Add</string>
     <string name="keywords_remove">Remove %1$s</string>
 
     <!-- Quiet hours -->
@@ -144,18 +146,23 @@
     <string name="tab_browser">Chrome</string>
     <string name="tab_blockers">Blockers</string>
     <string name="tab_settings">Settings</string>
+    <string name="parent_tab_children">Children</string>
+    <string name="parent_tab_alerts">Alerts</string>
 
     <!-- Protection tab -->
     <string name="badge_protected">Protected</string>
     <string name="badge_needs_action">Needs action</string>
     <string name="layers_active">%1$d of 5 layers active</string>
     <string name="section_layers">Layers</string>
+    <string name="section_layers_footer">Tap a layer to open its settings.</string>
     <string name="section_layers_detail">%1$d of 5 on</string>
     <string name="layer_adult">Adult content</string>
     <string name="layer_keyword">Keyword filter</string>
     <string name="layer_vpn">Filter VPN</string>
     <string name="layer_locked">Locked apps</string>
     <string name="layer_browsers">Chrome filtered</string>
+    <string name="layer_sites_words">Blocked sites and words</string>
+    <string name="status_sites_words">%1$d sites · %2$d words</string>
     <string name="status_filtering">Filtering</string>
     <string name="status_on">On</string>
     <string name="status_off">Off</string>
@@ -349,13 +356,17 @@
     <string name="admin_disable_warning">Device Admin can only be turned off after you enter your parent PIN in Netlock. Netlock closes the system Device Admin screen and opens the app when the App lock service is on.</string>
     <string name="pin_admin_off_title">Enter your parent PIN to turn off Device Admin.</string>
     <string name="pin_app_lock_off_title">Enter your parent PIN to change the App lock service.</string>
-    <string name="section_sites_keywords">Blocked sites and keywords</string>
+    <string name="section_sites_keywords">Blocked sites and words</string>
     <string name="section_filters">Filters</string>
     <string name="section_blocking">Blocking</string>
     <string name="blocking_footer">Custom rules. Blocks these apps, sites and words in every app.</string>
     <string name="blocking_apps">Blocked apps</string>
     <string name="blocking_sites">Blocked sites</string>
     <string name="blocking_words">Blocked words</string>
+
+    <!-- Parent own-phone protection -->
+    <string name="own_controls">Controls</string>
+    <string name="own_protection_footer">These switches apply to this phone right away.</string>
 
     <!-- Weekly report -->
     <string name="weekly_title">Last 7 days</string>
@@ -364,7 +375,7 @@
 
     <!-- App limits and schedules -->
     <string name="limits_section_title">Time limits</string>
-    <string name="limits_footer">Apps stop after their daily time and reset at midnight. The daily limit from a parent phone applies to the whole phone.</string>
+    <string name="limits_footer">Limits reset at midnight. The whole-phone limit applies to all apps.</string>
     <string name="limits_need_service">Turn on the App lock service to enforce limits and the schedule.</string>
     <string name="limits_usage_access">Usage access</string>
     <string name="limits_usage_needed">Turn on Usage access to use daily app limits.</string>
@@ -417,6 +428,8 @@
     <string name="report_top_sites">Top blocked sites today</string>
     <string name="report_top_apps">Top apps today</string>
     <string name="report_none">Nothing yet.</string>
+    <string name="report_title">Report</string>
+    <string name="report_open">Top sites and apps</string>
     <string name="report_apps_need_usage">Turn on Usage access to see top apps.</string>
     <string name="report_usage_minutes">%1$d min</string>
     <string name="report_usage_hours">%1$d h %2$d min</string>

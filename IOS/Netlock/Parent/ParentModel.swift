@@ -21,7 +21,7 @@ struct ParentInvite: Equatable {
 @MainActor
 @Observable
 final class ParentModel {
-    /// The public family server. Override with the FamilyServerURL Info.plist key.
+    /// The public server. Override with the FamilyServerURL Info.plist key.
     static let serverURL = "https://netlock.jcalv.workers.dev"
 
     private enum Key {
@@ -36,7 +36,7 @@ final class ParentModel {
 
     private let defaults = UserDefaults.standard
 
-    /// The family server address: the Info.plist override when set, else the default.
+    /// The server address: the Info.plist override when set, else the default.
     var workerURL: String {
         if let raw = Bundle.main.object(forInfoDictionaryKey: "FamilyServerURL") as? String {
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -138,7 +138,7 @@ final class ParentModel {
 
     // MARK: - Push
 
-    /// Sends this phone's APNs token to the family server. Best effort: push is
+    /// Sends this phone's APNs token to the server. Best effort: push is
     /// an extra, polling still works when it is not configured.
     func registerPush() async {
         guard let api, let token, let deviceToken = ParentPush.deviceToken, !deviceToken.isEmpty else { return }
@@ -170,7 +170,7 @@ final class ParentModel {
     /// and returns a token; later claims add more children to the same family.
     func claim(code: String, parentName: String) async -> Bool {
         guard let api else {
-            message = "The family server address is not valid."
+            message = "The server address is not valid."
             return false
         }
         let cleaned = code.uppercased().filter { $0.isLetter || $0.isNumber }
@@ -211,7 +211,7 @@ final class ParentModel {
     /// Joins an existing family with an invite code from another parent phone.
     func join(code: String, parentName: String) async -> Bool {
         guard let api else {
-            message = "The family server address is not valid."
+            message = "The server address is not valid."
             return false
         }
         let cleaned = code.uppercased().filter { $0.isLetter || $0.isNumber }

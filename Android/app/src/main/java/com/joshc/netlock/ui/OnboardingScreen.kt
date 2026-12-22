@@ -84,6 +84,7 @@ private val SetupStep.taskNumber: Int? get() = setupTasks.indexOf(this).takeIf {
 fun OnboardingScreen(
     state: MainViewModel.UiState,
     startAtFirstIncomplete: Boolean = false,
+    forOwnDevice: Boolean = false,
     onTurnOn: () -> Unit,
     onSetPin: () -> Unit,
     onToggleApp: (String) -> Unit,
@@ -288,7 +289,7 @@ fun OnboardingScreen(
                     label = "onboardingStep"
                 ) { current ->
                     Column(verticalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 20.dp)) {
-                        OnboardingHero(current)
+                        OnboardingHero(current, forOwnDevice)
                         when (current) {
                             SetupStep.WELCOME -> WelcomeContent()
                             SetupStep.ADULT -> AdultContent(state, onTurnOn)
@@ -301,7 +302,7 @@ fun OnboardingScreen(
                             )
                             SetupStep.APPS -> AppsContent(state, onToggleApp, onEnableAdmin, onEnableAppLock)
                             SetupStep.SCHEDULE -> ScheduleContent(state, onToggleSchedule)
-                            SetupStep.PINLINK -> PinLinkContent(state, onSetPin, onOpenFamilyLink)
+                            SetupStep.PINLINK -> PinLinkContent(state, onSetPin, onOpenFamilyLink, forOwnDevice)
                             SetupStep.DONE -> DoneContent(state)
                         }
                     }
@@ -354,7 +355,7 @@ fun OnboardingScreen(
 }
 
 @Composable
-private fun OnboardingHero(step: SetupStep) {
+private fun OnboardingHero(step: SetupStep, forOwnDevice: Boolean = false) {
     val p = palette
     val title = stringResource(
         when (step) {
@@ -363,10 +364,11 @@ private fun OnboardingHero(step: SetupStep) {
             SetupStep.PERMS -> R.string.onb_perms_title
             SetupStep.APPS -> R.string.onb_apps_title
             SetupStep.SCHEDULE -> R.string.onb_schedule_title
-            SetupStep.PINLINK -> R.string.onb_pinlink_title
+            SetupStep.PINLINK -> if (forOwnDevice) R.string.onb_pin_title else R.string.onb_pinlink_title
             SetupStep.DONE -> R.string.onb_done_title
         }
     )
+
     val subtitle = stringResource(
         when (step) {
             SetupStep.WELCOME -> R.string.onb_welcome_sub
@@ -374,7 +376,7 @@ private fun OnboardingHero(step: SetupStep) {
             SetupStep.PERMS -> R.string.onb_perms_sub
             SetupStep.APPS -> R.string.onb_apps_sub
             SetupStep.SCHEDULE -> R.string.onb_schedule_sub
-            SetupStep.PINLINK -> R.string.onb_pinlink_sub
+            SetupStep.PINLINK -> if (forOwnDevice) R.string.onb_pin_sub else R.string.onb_pinlink_sub
             SetupStep.DONE -> R.string.onb_done_sub
         }
     )
@@ -385,7 +387,7 @@ private fun OnboardingHero(step: SetupStep) {
             SetupStep.PERMS -> R.string.onb_encourage_perms
             SetupStep.APPS -> R.string.onb_encourage_apps
             SetupStep.SCHEDULE -> R.string.onb_schedule_encourage
-            SetupStep.PINLINK -> R.string.onb_pinlink_encourage
+            SetupStep.PINLINK -> if (forOwnDevice) R.string.onb_encourage_pin else R.string.onb_pinlink_encourage
             SetupStep.DONE -> R.string.onb_encourage_done
         }
     )
@@ -398,7 +400,7 @@ private fun OnboardingHero(step: SetupStep) {
         SetupStep.PINLINK -> Icons.Rounded.Key
         SetupStep.DONE -> Icons.Rounded.CheckCircle
     }
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(RadiusCard)
 
     Column(
         modifier = Modifier
@@ -756,7 +758,8 @@ private fun ScheduleContent(state: MainViewModel.UiState, onToggleSchedule: (Boo
 private fun PinLinkContent(
     state: MainViewModel.UiState,
     onSetPin: () -> Unit,
-    onOpenFamilyLink: () -> Unit
+    onOpenFamilyLink: () -> Unit,
+    forOwnDevice: Boolean = false
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SectionCard {
@@ -777,25 +780,27 @@ private fun PinLinkContent(
         } else {
             Note(stringResource(R.string.onb_pin_set_note))
         }
-        Hairline()
-        SectionCard {
-            StatusRow(
-                symbol = Icons.Rounded.Person,
-                title = stringResource(R.string.onb_link_button),
-                value = if (state.family.linked) {
-                    stringResource(R.string.onb_link_linked, state.family.parentName ?: stringResource(R.string.family_linked_default))
-                } else {
-                    stringResource(R.string.family_not_linked)
-                },
-                isOn = state.family.linked
+        if (!forOwnDevice) {
+            Hairline()
+            SectionCard {
+                StatusRow(
+                    symbol = Icons.Rounded.Person,
+                    title = stringResource(R.string.onb_link_button),
+                    value = if (state.family.linked) {
+                        stringResource(R.string.onb_link_linked, state.family.parentName ?: stringResource(R.string.family_linked_default))
+                    } else {
+                        stringResource(R.string.family_not_linked)
+                    },
+                    isOn = state.family.linked
+                )
+            }
+            GlassButton(
+                text = if (state.family.linked) stringResource(R.string.family_linked_to, state.family.parentName ?: stringResource(R.string.family_linked_default)) else stringResource(R.string.onb_link_button),
+                onClick = onOpenFamilyLink,
+                icon = Icons.Rounded.Person,
+                prominent = false
             )
         }
-        GlassButton(
-            text = if (state.family.linked) stringResource(R.string.family_linked_to, state.family.parentName ?: stringResource(R.string.family_linked_default)) else stringResource(R.string.onb_link_button),
-            onClick = onOpenFamilyLink,
-            icon = Icons.Rounded.Person,
-            prominent = false
-        )
     }
 }
 

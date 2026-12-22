@@ -311,7 +311,7 @@ enum FamilyKeychain {
 final class FamilyLinkController {
     static let shared = FamilyLinkController()
 
-    /// The public family server. It is the same for every family. An
+    /// The public server. It is the same for every family. An
     /// Info.plist key `FamilyServerURL` can point at a different Worker.
     static let serverURL = "https://netlock.jcalv.workers.dev"
 
@@ -331,7 +331,7 @@ final class FamilyLinkController {
 
     private let defaults = UserDefaults.standard
 
-    /// The family server address: the Info.plist override when set, else the
+    /// The server address: the Info.plist override when set, else the
     /// public Worker.
     var workerURL: String {
         if let raw = Bundle.main.object(forInfoDictionaryKey: "FamilyServerURL") as? String {
@@ -446,7 +446,7 @@ final class FamilyLinkController {
     /// Asks the server for a code and starts polling until a parent claims it.
     func beginPairing(model: ProtectionModel) async {
         guard hasServer else {
-            lastError = "The family server address is not valid."
+            lastError = "The server address is not valid."
             return
         }
         guard !isPairing else { return }
@@ -1181,11 +1181,11 @@ final class FamilyLinkController {
         rawBody: Data? = nil
     ) async throws -> Data {
         guard let base = URL(string: workerURL), var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
-            throw FamilyAPIError(status: 0, message: "The family server URL is not valid.")
+            throw FamilyAPIError(status: 0, message: "The server URL is not valid.")
         }
         components.path = (components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path) + path
         guard let url = components.url else {
-            throw FamilyAPIError(status: 0, message: "The family server URL is not valid.")
+            throw FamilyAPIError(status: 0, message: "The server URL is not valid.")
         }
 
         var request = URLRequest(url: url)
@@ -1208,12 +1208,12 @@ final class FamilyLinkController {
         do {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
-            throw FamilyAPIError(status: 0, message: "Could not reach the family server. Check the connection.")
+            throw FamilyAPIError(status: 0, message: "Could not reach the server. Check the connection.")
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let message = (try? JSONDecoder().decode(FamilyErrorBody.self, from: data))?.error
-                ?? "The family server answered with an error (\(status))."
+                ?? "The server answered with an error (\(status))."
             throw FamilyAPIError(status: status, message: message)
         }
         return data

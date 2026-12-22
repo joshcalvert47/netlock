@@ -176,7 +176,7 @@ private struct RecoveryCodeView: View {
             }
 
             Image(systemName: "key.horizontal.fill")
-                .font(.system(size: 28, weight: .semibold))
+                .font(.system(.title, weight: .semibold))
                 .foregroundStyle(Theme.accent)
 
             Text("Use authenticator code")
@@ -189,9 +189,9 @@ private struct RecoveryCodeView: View {
             TextField("6-digit code", text: $code)
                 .keyboardType(.numberPad)
                 .textContentType(.oneTimeCode)
-                .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                .font(.system(.title2, design: .monospaced, weight: .semibold))
                 .padding(12)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
                 .disabled(recovered || lockoutRemaining > 0)
                 .onChange(of: code) { _, value in
                     code = String(value.filter(\.isNumber).prefix(6))
@@ -442,7 +442,7 @@ private struct PINEntryScreen: View {
                     .foregroundStyle(.tertiary)
 
                 Image(systemName: success == nil ? icon : "checkmark.shield.fill")
-                    .font(.system(size: 32, weight: .semibold))
+                    .font(.system(.largeTitle, weight: .semibold))
                     .foregroundStyle(success == nil ? Color.secondary : Color.accentColor)
                     .symbolEffect(.bounce, value: success != nil)
                     .padding(.top, 2)
@@ -576,7 +576,7 @@ struct PINPad: View {
 
                 Button(action: onDelete) {
                     Image(systemName: "delete.left")
-                        .font(.system(size: 22, weight: .regular))
+                        .font(.system(.title2, weight: .regular))
                         .frame(width: 76, height: 76)
                         .contentShape(Rectangle())
                 }
@@ -595,10 +595,10 @@ struct PINPad: View {
         } label: {
             VStack(spacing: 0) {
                 Text("\(number)")
-                    .font(.system(size: 33, weight: .regular, design: .rounded))
+                    .font(.system(.largeTitle, weight: .regular))
                 if let letters = letters[number] {
                     Text(letters)
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.system(.caption2, weight: .semibold))
                         .tracking(1.4)
                         .foregroundStyle(.secondary)
                 }

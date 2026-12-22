@@ -15,10 +15,10 @@ struct TopBar: View {
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
                     .fill(tint.opacity(0.16))
                 Image(systemName: symbol)
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(.system(.title3, weight: .semibold))
                     .foregroundStyle(tint)
                     .symbolEffect(.bounce, value: title)
             }
@@ -27,14 +27,14 @@ struct TopBar: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.system(.title, weight: .bold))
                     .foregroundStyle(Theme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .contentTransition(.opacity)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(.footnote, weight: .semibold))
                         .foregroundStyle(Theme.body)
                         .lineLimit(1)
                         .contentTransition(.opacity)
@@ -100,7 +100,7 @@ struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: 14) {
             content
         }
-        .padding(16)
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .sectionCard()
     }
@@ -115,7 +115,7 @@ struct CardGroup<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.system(size: 18, weight: .bold))
+                .font(.system(.title3, weight: .bold))
                 .foregroundStyle(Theme.ink)
                 .padding(.horizontal, 4)
 
@@ -125,7 +125,7 @@ struct CardGroup<Content: View>: View {
 
             if let footer {
                 Text(footer)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                     .foregroundStyle(Theme.body)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
@@ -150,19 +150,19 @@ struct CardRow: View {
         HStack(spacing: 12) {
             SymbolTile(symbol: symbol, tint: tint)
             Text(title)
-                .font(.system(size: 16, weight: .bold))
+                .font(.system(.callout, weight: .bold))
                 .foregroundStyle(Theme.ink)
             Spacer(minLength: 8)
             if let value {
                 Text(value)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(.subheadline, weight: .bold))
                     .foregroundStyle(valueTint)
                     .monospacedDigit()
                     .contentTransition(.numericText())
             }
             if showsChevron {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(.footnote, weight: .bold))
                     .foregroundStyle(Theme.body.opacity(0.6))
                     .accessibilityHidden(true)
             }
@@ -187,11 +187,11 @@ struct CardToggle: View {
                 SymbolTile(symbol: symbol, tint: tint)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(.callout, weight: .bold))
                         .foregroundStyle(Theme.ink)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(.caption, weight: .semibold))
                             .foregroundStyle(Theme.body)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -215,12 +215,12 @@ struct SectionTitle: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
-                .font(.system(size: 20, weight: .bold))
+                .font(.system(.title3, weight: .bold))
                 .foregroundStyle(Theme.ink)
             Spacer(minLength: 8)
             if let detail {
                 Text(detail)
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(.footnote, weight: .bold))
                     .foregroundStyle(Theme.body)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
@@ -238,7 +238,7 @@ struct StatusBadge: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(.caption, weight: .semibold))
             .tracking(0.6)
             .foregroundStyle(tint)
             .padding(.horizontal, 10)
@@ -262,7 +262,7 @@ struct CircleIconButton: View {
                         .tint(Theme.accent)
                 } else {
                     Image(systemName: symbol)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(.callout, weight: .bold))
                         .foregroundStyle(Theme.accent)
                 }
             }
@@ -289,10 +289,10 @@ struct LayerTile: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 8) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
                         .fill(tint.opacity(0.16))
                     Image(systemName: symbol)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(.body, weight: .semibold))
                         .foregroundStyle(tint)
                 }
                 .frame(width: 40, height: 40)
@@ -301,20 +301,20 @@ struct LayerTile: View {
                 Spacer(minLength: 0)
 
                 Image(systemName: isOn ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                    .font(.system(size: 19, weight: .bold))
+                    .font(.system(.title3, weight: .bold))
                     .foregroundStyle(tint)
                     .accessibilityHidden(true)
             }
 
             Text(title)
-                .font(.system(size: 16, weight: .bold))
+                .font(.system(.callout, weight: .bold))
                 .foregroundStyle(Theme.ink)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
 
             if let detail {
                 Text(detail)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(.caption, weight: .semibold))
                     .foregroundStyle(Theme.body)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -322,7 +322,7 @@ struct LayerTile: View {
             Spacer(minLength: 0)
 
             Text(status)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(.caption, weight: .semibold))
                 .foregroundStyle(tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -330,7 +330,7 @@ struct LayerTile: View {
                 .padding(.vertical, 6)
                 .background(tint.opacity(0.14), in: Capsule())
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
         .sectionCard(cornerRadius: Theme.corner)
         .contentShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))

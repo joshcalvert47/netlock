@@ -176,7 +176,7 @@ struct ChildDetailView: View {
             if let message = model.message {
                 ParentCard {
                     Text(message)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(.footnote, weight: .semibold))
                         .foregroundStyle(ParentTheme.red)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -311,7 +311,7 @@ struct ChildDetailView: View {
                 ParentStatusBadge(text: status.stateText, tint: tint)
                 Spacer(minLength: 0)
                 Text(status.lastSeenText)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(.caption, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
             }
 
@@ -403,7 +403,7 @@ struct ChildDetailView: View {
         ) {
             if requests.isEmpty {
                 Text("No site requests from this child phone yet.")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -417,17 +417,17 @@ struct ChildDetailView: View {
                                 ParentSymbolTile(symbol: "questionmark.bubble.fill", tint: request.isOpen ? ParentTheme.orange : (request.state == "allowed" ? ParentTheme.accent : ParentTheme.red))
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(request.domain)
-                                        .font(.system(size: 15, weight: .bold))
+                                        .font(.system(.subheadline, weight: .bold))
                                         .foregroundStyle(ParentTheme.ink)
                                         .lineLimit(1)
                                     if let note = request.note, !note.isEmpty {
                                         Text(note)
-                                            .font(.system(size: 13, weight: .semibold))
+                                            .font(.system(.footnote, weight: .semibold))
                                             .foregroundStyle(ParentTheme.body)
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
                                     Text(request.isOpen ? request.timeText : request.stateText)
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .font(.system(.caption, weight: .semibold))
                                         .foregroundStyle(ParentTheme.body)
                                 }
                                 Spacer(minLength: 8)
@@ -438,7 +438,7 @@ struct ChildDetailView: View {
                                     )
                                 } else {
                                     Image(systemName: "chevron.right")
-                                        .font(.system(size: 13, weight: .bold))
+                                        .font(.system(.footnote, weight: .bold))
                                         .foregroundStyle(ParentTheme.body.opacity(0.6))
                                 }
                             }
@@ -456,11 +456,11 @@ struct ChildDetailView: View {
                                     Button("Always") { answer(request, allow: true, minutes: nil) }
                                 } label: {
                                     Text(answeringId == request.id ? "Saving…" : "Allow…")
-                                        .font(.system(size: 14, weight: .bold))
+                                        .font(.system(.subheadline, weight: .bold))
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 9)
-                                        .background(ParentTheme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .background(ParentTheme.accent, in: Capsule())
                                 }
                                 .disabled(answeringId != nil)
 
@@ -468,11 +468,11 @@ struct ChildDetailView: View {
                                     answer(request, allow: false, minutes: nil)
                                 } label: {
                                     Text("Deny")
-                                        .font(.system(size: 14, weight: .bold))
+                                        .font(.system(.subheadline, weight: .bold))
                                         .foregroundStyle(ParentTheme.red)
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 9)
-                                        .background(ParentTheme.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .background(ParentTheme.red.opacity(0.12), in: Capsule())
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(answeringId != nil)
@@ -573,7 +573,7 @@ struct ChildDetailView: View {
 
     private func subHeader(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 15, weight: .bold))
+            .font(.system(.subheadline, weight: .bold))
             .foregroundStyle(ParentTheme.ink)
     }
 
@@ -644,7 +644,7 @@ struct ChildDetailView: View {
         Group {
             if draft.keywords.isEmpty {
                 Text("No blocked words yet. Add a word below to block it in site names and searches.")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -653,7 +653,7 @@ struct ChildDetailView: View {
                         HStack(spacing: 12) {
                             ParentSymbolTile(symbol: "textformat.abc", tint: .secondary)
                             Text(word)
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(.subheadline, weight: .semibold))
                                 .foregroundStyle(ParentTheme.ink)
                                 .lineLimit(1)
                             Spacer(minLength: 8)
@@ -677,7 +677,7 @@ struct ChildDetailView: View {
             HStack(spacing: 12) {
                 ParentSymbolTile(symbol: "plus", tint: .secondary)
                 TextField("Add a word", text: $newKeyword)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(.subheadline, weight: .semibold))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.done)
@@ -698,7 +698,7 @@ struct ChildDetailView: View {
         Group {
             if draft.appLimits.isEmpty {
                 Text("No app limits yet. Add one below to give an app or website a daily limit.")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -708,11 +708,11 @@ struct ChildDetailView: View {
                             AppIconView(id: limit.id, tint: .secondary)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(appName(limit.id, in: child))
-                                    .font(.system(size: 15, weight: .semibold))
+                                    .font(.system(.subheadline, weight: .semibold))
                                     .foregroundStyle(ParentTheme.ink)
                                     .lineLimit(1)
                                 Text("\(limit.minutes) min a day")
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.system(.caption, weight: .semibold))
                                     .foregroundStyle(ParentTheme.body)
                             }
                             Spacer(minLength: 8)
@@ -753,7 +753,7 @@ struct ChildDetailView: View {
 
             if available.isEmpty {
                 Text(apps.isEmpty ? "The child phone has not shared its app list yet." : "All shared apps already have a limit.")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
             } else {
                 Button {
@@ -795,7 +795,7 @@ struct ChildDetailView: View {
 
             if matches.isEmpty {
                 Text("No apps match “\(limitQuery)”.")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
             } else {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -803,7 +803,7 @@ struct ChildDetailView: View {
                         HStack(spacing: 12) {
                             AppIconView(id: app.id, tint: .secondary)
                             Text(appMeta.displayName(id: app.id, reported: app.name))
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(.subheadline, weight: .semibold))
                                 .foregroundStyle(ParentTheme.ink)
                                 .lineLimit(1)
                             Spacer(minLength: 8)
@@ -823,7 +823,7 @@ struct ChildDetailView: View {
                 }
                 if matches.count > 40 {
                     Text("\(matches.count - 40) more. Type to narrow the list.")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(.caption, weight: .semibold))
                         .foregroundStyle(ParentTheme.body)
                 }
             }
@@ -848,18 +848,18 @@ struct ChildDetailView: View {
                 Divider()
 
                 DatePicker("Starts", selection: minuteBinding(\.scheduleStart), displayedComponents: .hourAndMinute)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(.subheadline, weight: .semibold))
 
                 Divider()
 
                 DatePicker("Ends", selection: minuteBinding(\.scheduleEnd), displayedComponents: .hourAndMinute)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(.subheadline, weight: .semibold))
 
                 Divider()
 
                 if apps.isEmpty {
                     Text("The child phone has not shared its app list yet.")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(.footnote, weight: .semibold))
                         .foregroundStyle(ParentTheme.body)
                 } else {
                     Menu {
@@ -949,7 +949,7 @@ struct ChildDetailView: View {
                     selection: minuteBinding(\.quietStart),
                     displayedComponents: .hourAndMinute
                 )
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
 
                 Divider()
 
@@ -958,7 +958,7 @@ struct ChildDetailView: View {
                     selection: minuteBinding(\.quietEnd),
                     displayedComponents: .hourAndMinute
                 )
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
             }
         }
     }
@@ -983,7 +983,7 @@ struct ChildDetailView: View {
                 HStack(spacing: 12) {
                     ParentSymbolTile(symbol: "hourglass", tint: .secondary)
                     Text("Minutes a day")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(.subheadline, weight: .semibold))
                         .foregroundStyle(ParentTheme.ink)
                     Spacer(minLength: 8)
                     Button {
@@ -997,7 +997,7 @@ struct ChildDetailView: View {
                     .accessibilityLabel("Fewer minutes")
 
                     Text("\(draft.dailyLimit)")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(.subheadline, weight: .bold))
                         .foregroundStyle(ParentTheme.ink)
                         .monospacedDigit()
                         .frame(minWidth: 36)
@@ -1139,7 +1139,7 @@ struct ChildDetailView: View {
         Group {
             if draft.sites.isEmpty {
                 Text("No blocked sites yet. Add a site below.")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
             } else {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -1147,7 +1147,7 @@ struct ChildDetailView: View {
                         HStack(spacing: 12) {
                             ParentSymbolTile(symbol: "globe", tint: .secondary)
                             Text(site)
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(.subheadline, weight: .semibold))
                                 .foregroundStyle(ParentTheme.ink)
                                 .lineLimit(1)
                             Spacer(minLength: 8)
@@ -1171,7 +1171,7 @@ struct ChildDetailView: View {
             HStack(spacing: 12) {
                 ParentSymbolTile(symbol: "plus", tint: .secondary)
                 TextField("Add a site, like example.com", text: $newSite)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(.subheadline, weight: .semibold))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
@@ -1190,7 +1190,7 @@ struct ChildDetailView: View {
         Group {
             if draft.allow.isEmpty {
                 Text("No allowed sites yet. An allowed site always opens, even when it is blocked or holds a blocked word.")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -1200,11 +1200,11 @@ struct ChildDetailView: View {
                             ParentSymbolTile(symbol: "checkmark.shield", tint: ParentTheme.accent)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(site.domain)
-                                    .font(.system(size: 15, weight: .semibold))
+                                    .font(.system(.subheadline, weight: .semibold))
                                     .foregroundStyle(ParentTheme.ink)
                                     .lineLimit(1)
                                 Text(site.expiryText)
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.system(.caption, weight: .semibold))
                                     .foregroundStyle(ParentTheme.body)
                             }
                             Spacer(minLength: 8)
@@ -1228,7 +1228,7 @@ struct ChildDetailView: View {
             HStack(spacing: 12) {
                 ParentSymbolTile(symbol: "plus", tint: .secondary)
                 TextField("Add a site, like example.com", text: $newAllow)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(.subheadline, weight: .semibold))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
@@ -1243,7 +1243,7 @@ struct ChildDetailView: View {
                     Text(duration.label).tag(duration)
                 }
             }
-            .font(.system(size: 15, weight: .semibold))
+            .font(.system(.subheadline, weight: .semibold))
 
             Button {
                 addAllow()
@@ -1267,7 +1267,7 @@ struct ChildDetailView: View {
         ) {
             if all.isEmpty {
                 Text("No activity reported by this child phone yet.")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                     .foregroundStyle(ParentTheme.body)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -1277,7 +1277,7 @@ struct ChildDetailView: View {
 
                 if events.isEmpty {
                     Text("No activity matches “\(activityQuery)”.")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(.footnote, weight: .semibold))
                         .foregroundStyle(ParentTheme.body)
                 } else {
                     LazyVStack(alignment: .leading, spacing: 14) {
@@ -1286,11 +1286,11 @@ struct ChildDetailView: View {
                                 ParentSymbolTile(symbol: event.symbol, tint: eventTint(event))
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(event.detail)
-                                        .font(.system(size: 14, weight: .semibold))
+                                        .font(.system(.subheadline, weight: .semibold))
                                         .foregroundStyle(ParentTheme.ink)
                                         .fixedSize(horizontal: false, vertical: true)
                                     Text(event.timeText)
-                                        .font(.system(size: 11, weight: .semibold))
+                                        .font(.system(.caption2, weight: .semibold))
                                         .foregroundStyle(ParentTheme.body)
                                 }
                                 Spacer(minLength: 8)
@@ -1299,7 +1299,7 @@ struct ChildDetailView: View {
                                         showUnlink = true
                                     }
                                     .buttonStyle(.borderless)
-                                    .font(.system(size: 13, weight: .bold))
+                                    .font(.system(.footnote, weight: .bold))
                                     .tint(ParentTheme.red)
                                 } else if event.kind == "request", model.isAccepted(event.id) {
                                     ParentStatusBadge(text: "Reviewed", tint: ParentTheme.accent)
@@ -1526,27 +1526,27 @@ struct ChangeRequestReviewView: View {
                             ParentSymbolTile(symbol: event.symbol, tint: ParentTheme.orange)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Change request")
-                                    .font(.system(size: 18, weight: .bold))
+                                    .font(.system(.title3, weight: .bold))
                                     .foregroundStyle(ParentTheme.ink)
                                 Text(event.timeText)
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.system(.caption, weight: .semibold))
                                     .foregroundStyle(ParentTheme.body)
                             }
                         }
                         if let changeLine {
                             Text(changeLine)
-                                .font(.system(size: 16, weight: .bold))
+                                .font(.system(.callout, weight: .bold))
                                 .foregroundStyle(ParentTheme.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(.top, 4)
                         }
                         Text(event.detail)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(.subheadline, weight: .semibold))
                             .foregroundStyle(ParentTheme.body)
                             .fixedSize(horizontal: false, vertical: true)
                         if changeLine == nil {
                             Text("The child asked to change: \(event.detail)")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(.footnote, weight: .semibold))
                                 .foregroundStyle(ParentTheme.body)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -1560,7 +1560,7 @@ struct ChangeRequestReviewView: View {
                             )
                             if decisionText == "Accepted" || decisionText == "Request accepted" {
                                 Text("Waiting for the child phone to sync the change.")
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.system(.footnote, weight: .semibold))
                                     .foregroundStyle(ParentTheme.body)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -1670,7 +1670,7 @@ struct ChangeRequestReviewView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Close") { dismiss() }
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(.callout, weight: .semibold))
                 }
             }
         }
@@ -1749,16 +1749,16 @@ struct RequestReviewView: View {
                             ParentSymbolTile(symbol: "globe", tint: result == nil ? ParentTheme.orange : ParentTheme.accent)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(request.domain)
-                                    .font(.system(size: 20, weight: .bold))
+                                    .font(.system(.title3, weight: .bold))
                                     .foregroundStyle(ParentTheme.ink)
                                 Text(request.timeText)
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.system(.caption, weight: .semibold))
                                     .foregroundStyle(ParentTheme.body)
                             }
                         }
                         if let note = request.note, !note.isEmpty {
                             Text("\"\(note)\"")
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(.subheadline, weight: .semibold))
                                 .foregroundStyle(ParentTheme.body)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -1856,7 +1856,7 @@ struct RequestReviewView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Close") { dismiss() }
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(.callout, weight: .semibold))
                 }
             }
         }

@@ -128,7 +128,7 @@ struct RootView: View {
         HomeView(openTab: { _ in }, parentLocked: true)
             .safeAreaInset(edge: .bottom) {
                 Text("Only your parent phone can change these settings.")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(.caption, weight: .semibold))
                     .foregroundStyle(Theme.body)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
@@ -204,10 +204,10 @@ struct RootView: View {
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: isSelected ? filled : outline)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(.body, weight: .semibold))
                     .frame(height: 20)
                 Text(title)
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(.caption2, weight: .bold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }

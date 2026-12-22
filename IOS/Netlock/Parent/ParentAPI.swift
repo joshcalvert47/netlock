@@ -610,12 +610,12 @@ struct ParentAPI {
         rawBody: Data? = nil
     ) async throws -> Data {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
-            throw ParentAPIError(status: 0, message: "The family server URL is not valid.")
+            throw ParentAPIError(status: 0, message: "The server URL is not valid.")
         }
         let basePath = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
         components.path = basePath + path
         guard let url = components.url else {
-            throw ParentAPIError(status: 0, message: "The family server URL is not valid.")
+            throw ParentAPIError(status: 0, message: "The server URL is not valid.")
         }
 
         var request = URLRequest(url: url)
@@ -642,12 +642,12 @@ struct ParentAPI {
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         } catch {
-            throw ParentAPIError(status: 0, message: "Could not reach the family server. Check the connection.")
+            throw ParentAPIError(status: 0, message: "Could not reach the server. Check the connection.")
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
-                ?? "The family server answered with an error (\(status))."
+                ?? "The server answered with an error (\(status))."
             throw ParentAPIError(status: status, message: message, body: data)
         }
         return data

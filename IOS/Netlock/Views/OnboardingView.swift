@@ -427,7 +427,7 @@ struct OnboardingView: View {
     /// the icon morphs in place as the wizard moves on.
     private var stepBadge: some View {
         Image(systemName: step.icon)
-            .font(.system(size: 11, weight: .bold))
+            .font(.system(.caption2, weight: .bold))
             .foregroundStyle(heroTint)
             .frame(width: 24, height: 24)
                                 .background(Theme.surface, in: Circle())

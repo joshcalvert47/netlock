@@ -45,15 +45,18 @@ enum Theme {
             : UIColor(red: 0.84, green: 0.88, blue: 0.96, alpha: 1)
     })
 
-    /// The strip under a card. Nothing else uses this colour.
-    static let cardEdge = Color(uiColor: UIColor { traits in
+    /// The corner radius for cards and large panels.
+    static let corner: CGFloat = 22
+    /// The corner radius for medium controls.
+    static let cornerMedium: CGFloat = 18
+    /// The corner radius for small tiles and fields.
+    static let cornerSmall: CGFloat = 14
+    /// One soft shadow colour under every card. Stronger in dark mode.
+    static let shadow = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.05, green: 0.08, blue: 0.18, alpha: 1)
-            : UIColor(red: 0.80, green: 0.85, blue: 0.94, alpha: 1)
+            ? UIColor(white: 0, alpha: 0.38)
+            : UIColor(white: 0, alpha: 0.07)
     })
-
-    /// One corner radius for sections and buttons, so the two read as a set.
-    static let corner: CGFloat = 16
 
     /// The page behind every screen: pale blue in light mode, navy in dark mode,
     /// so the glass panels have something to pick up.
@@ -106,13 +109,11 @@ private struct SectionCardModifier: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
         content
-            .background(shape.fill(Theme.card))
-            .background {
-                shape
-                    .fill(Theme.cardEdge)
-                    .offset(y: 3)
-            }
-            .overlay(shape.strokeBorder(Theme.cardLine, lineWidth: 2))
+            .background(
+                shape.fill(Theme.card)
+                    .shadow(color: Theme.shadow, radius: 18, x: 0, y: 8)
+            )
+            .overlay(shape.strokeBorder(Theme.cardLine.opacity(0.6), lineWidth: 1))
     }
 }
 
@@ -123,7 +124,7 @@ extension View {
     }
 
     /// Liquid Glass for small controls such as round icon buttons.
-    func glassControl(cornerRadius: CGFloat = 14) -> some View {
+    func glassControl(cornerRadius: CGFloat = Theme.cornerSmall) -> some View {
         glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))
     }
 }
@@ -137,27 +138,27 @@ struct GlassButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 17, weight: .semibold))
+            .font(.system(.headline, design: .rounded, weight: .semibold))
             .foregroundStyle(prominent ? Color.white : Theme.ink)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .padding(.horizontal, 18)
-            .contentShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+            .padding(.horizontal, 20)
+            .contentShape(Capsule())
             .background {
                 if prominent {
                     Color.clear.glassEffect(
                         .regular.tint(Theme.accent).interactive(),
-                        in: .rect(cornerRadius: Theme.corner)
+                        in: Capsule()
                     )
                 } else {
                     Color.clear.glassEffect(
                         .regular.interactive(),
-                        in: .rect(cornerRadius: Theme.corner)
+                        in: Capsule()
                     )
                 }
             }
             .overlay {
-                RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
+                Capsule()
                     .fill(Color.white.opacity(configuration.isPressed ? (prominent ? 0.14 : 0.08) : 0))
                     .allowsHitTesting(false)
             }

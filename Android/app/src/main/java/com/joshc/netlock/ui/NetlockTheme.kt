@@ -9,6 +9,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+
+/** Corner radius for cards and large panels. */
+val RadiusCard = 22.dp
+
+/** Corner radius for medium controls. */
+val RadiusMedium = 18.dp
+
+/** Corner radius for small tiles and fields. */
+val RadiusSmall = 14.dp
 
 /**
  * The iOS palette, carried over one colour at a time: a deep navy field with a
@@ -30,7 +40,6 @@ data class Palette(
     val surface: Color,
     val card: Color,
     val cardLine: Color,
-    val cardEdge: Color,
     val background: Color,
     val backgroundTop: Color
 )
@@ -49,7 +58,6 @@ private val LightPalette = Palette(
     surface = Color(0xFFF1F2F6),
     card = Color(0xFFFFFFFF),
     cardLine = Color(0xFFD6E0F5),
-    cardEdge = Color(0xFFCCD9F0),
     background = Color(0xFFE6F0FF),
     backgroundTop = Color(0xFFEDF5FF)
 )
@@ -68,7 +76,6 @@ private val DarkPalette = Palette(
     surface = Color(0xFF1E2433),
     card = Color(0xFF171F45),
     cardLine = Color(0x1FFFFFFF),
-    cardEdge = Color(0xFF0D142E),
     background = Color(0xFF080F2B),
     backgroundTop = Color(0xFF121F4D)
 )
