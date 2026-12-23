@@ -30,6 +30,8 @@ final class ParentModel {
         static let tokenExpiresAt = "parentTokenExpiresAt"
         static let acceptedRequests = "acceptedRequests"
         static let cachedChildren = "cachedChildren"
+        static let cachedExtraChildren = "cachedExtraChildren"
+        static let cachedMaxChildren = "cachedMaxChildren"
         static func seen(_ childId: String) -> String { "seenEvents.\(childId)" }
         static func viewed(_ childId: String) -> String { "viewedEvents.\(childId)" }
     }
@@ -53,12 +55,12 @@ final class ParentModel {
     /// True when the last refresh failed and the shown data comes from the
     /// local cache.
     private(set) var isOffline = false
-    /// True when the admin login is on for this family. The child cap is off,
-    /// or follows adminChildLimit when a custom limit is set.
-    private(set) var adminUnlocked = false
-    private(set) var adminChildLimit: Int?
-    private(set) var adminMaxChildren: Int?
-    private(set) var adminLog: [ParentAdminLogEntry] = []
+    /// Child capacity for this family. Extra places come from redeemed
+    /// extra-child codes and belong to the family.
+    static let baseChildLimit = 10
+    private(set) var extraChildren = 0
+    private(set) var maxChildren = ParentModel.baseChildLimit
+    private(set) var childCount = 0
     /// Alert types this parent phone wants to receive. Saved on the server too.
     private(set) var alertFilters = AlertFilters.defaults
     var message: String?
@@ -80,6 +82,12 @@ final class ParentModel {
            let data = defaults.data(forKey: Key.cachedChildren),
            let cached = try? JSONDecoder().decode([ChildRecord].self, from: data) {
             children = cached
+            childCount = cached.count
+        }
+        if token != nil {
+            extraChildren = max(0, defaults.integer(forKey: Key.cachedExtraChildren))
+            let cachedMax = defaults.integer(forKey: Key.cachedMaxChildren)
+            maxChildren = cachedMax >= Self.baseChildLimit ? cachedMax : Self.baseChildLimit
         }
         ParentNotifier.onForegroundPush = { [weak self] childId, eventId in
             self?.markPushedSeen(childId: childId, eventId: eventId)
@@ -116,15 +124,16 @@ final class ParentModel {
         children = []
         pushRegistered = false
         isOffline = false
-        adminUnlocked = false
-        adminChildLimit = nil
-        adminMaxChildren = nil
-        adminLog = []
+        extraChildren = 0
+        maxChildren = Self.baseChildLimit
+        childCount = 0
         alertFilters = .defaults
         ParentKeychain.set(nil, for: Key.tokenAccount)
         defaults.removeObject(forKey: Key.token)
         defaults.removeObject(forKey: Key.tokenExpiresAt)
         defaults.removeObject(forKey: Key.cachedChildren)
+        defaults.removeObject(forKey: Key.cachedExtraChildren)
+        defaults.removeObject(forKey: Key.cachedMaxChildren)
     }
 
     /// Ends this phone's server link and removes its push device, then forgets
@@ -207,6 +216,7 @@ final class ParentModel {
             if let child = response.child, !children.contains(where: { $0.childId == child.childId }) {
                 children.append(child)
             }
+            childCount = children.count
             for child in children {
                 seedSeenIfNeeded(child)
             }
@@ -241,6 +251,7 @@ final class ParentModel {
             if let list = response.children {
                 children = list
             }
+            childCount = children.count
             for child in children {
                 seedSeenIfNeeded(child)
             }
@@ -275,65 +286,30 @@ final class ParentModel {
         }
     }
 
-    private func applyAdmin(_ response: AdminFamilyResponse) {
-        adminUnlocked = response.admin
-        adminChildLimit = response.childLimit
-        adminMaxChildren = response.maxChildren
-        adminLog = response.adminLog ?? []
-    }
-
-    /// Turns on admin access for this family after the server checks the
-    /// password. A nil limit means unlimited children; a number sets a custom
-    /// limit between 1 and 100. The password is never stored on the phone.
-    @discardableResult
-    func unlockAdmin(password: String, childLimit: Int? = nil) async -> Bool {
+    /// Redeems a one-time extra-child code for this family. Returns the amount
+    /// added, or the server's plain error text. A 401 ends the parent link.
+    func redeemCode(_ rawCode: String) async -> (ok: Bool, added: Int, error: String?) {
         guard let api, let token else {
-            message = "Link this parent phone first."
-            return false
+            return (false, 0, "Link this parent phone first.")
         }
-        guard !password.isEmpty else {
-            message = "Enter the admin password."
-            return false
+        let code = rawCode.uppercased().filter { $0.isLetter || $0.isNumber }
+        guard code.count == 16 else {
+            return (false, 0, "Enter the 16-character extra-child code.")
         }
-        if let childLimit, !(1...100).contains(childLimit) {
-            message = "Enter a child limit from 1 to 100, or leave it blank for unlimited."
-            return false
-        }
-        isWorking = true
-        defer { isWorking = false }
         do {
-            let response = try await api.unlockAdmin(token: token, password: password, childLimit: childLimit)
-            applyAdmin(response)
-            if let limit = response.childLimit {
-                message = "Admin access on. This family can add up to \(limit) children."
-            } else {
-                message = "Admin access on. This family can add unlimited children."
-            }
-            return true
+            let response = try await api.redeemCode(token: token, code: code)
+            extraChildren = response.totalExtraChildren
+            maxChildren = response.maxChildren
+            childCount = response.childCount
+            saveCapacity()
+            return (true, response.extraChildren, nil)
         } catch is CancellationError {
-            return false
+            return (false, 0, nil)
+        } catch let error as ParentAPIError where error.status == 401 {
+            disconnect()
+            return (false, 0, "The parent link expired. Add a child again to get a new link.")
         } catch {
-            handle(error)
-            return false
-        }
-    }
-
-    /// Turns admin access off again. Existing children stay linked.
-    @discardableResult
-    func lockAdmin() async -> Bool {
-        guard let api, let token else { return false }
-        isWorking = true
-        defer { isWorking = false }
-        do {
-            let response = try await api.lockAdmin(token: token)
-            applyAdmin(response)
-            message = "Admin access is off. The family limit is 10 children again."
-            return true
-        } catch is CancellationError {
-            return false
-        } catch {
-            handle(error)
-            return false
+            return (false, 0, error.localizedDescription)
         }
     }
 
@@ -455,10 +431,10 @@ final class ParentModel {
             }
             handleChildEvents(response.children)
             children = response.children
-            adminUnlocked = response.admin == true
-            adminChildLimit = response.childLimit
-            adminMaxChildren = response.maxChildren
-            adminLog = response.adminLog ?? []
+            extraChildren = max(0, response.extraChildren ?? 0)
+            maxChildren = response.maxChildren ?? (Self.baseChildLimit + extraChildren)
+            childCount = response.childCount ?? response.children.count
+            saveCapacity()
             if let filters = response.alertFilters {
                 alertFilters = filters
             }
@@ -494,6 +470,12 @@ final class ParentModel {
         if let data = try? JSONEncoder().encode(children) {
             defaults.set(data, forKey: Key.cachedChildren)
         }
+    }
+
+    /// Keeps the last known child capacity for offline launch.
+    private func saveCapacity() {
+        defaults.set(extraChildren, forKey: Key.cachedExtraChildren)
+        defaults.set(maxChildren, forKey: Key.cachedMaxChildren)
     }
 
     /// Renews the parent token before it expires and registers push again with
@@ -952,6 +934,7 @@ final class ParentModel {
         do {
             try await api.unlink(token: token, childId: childId)
             children.removeAll { $0.childId == childId }
+            childCount = max(0, min(childCount, children.count))
             message = nil
             return true
         } catch is CancellationError {

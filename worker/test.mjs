@@ -1,6 +1,69 @@
-// Runs the Worker against an in-memory KV store. No network or Cloudflare
-// account needed: node worker/test.mjs
+// Runs the Worker against an in-memory KV store and an in-memory SQLite D1
+// stand-in. No network or Cloudflare account needed: node worker/test.mjs
+import { pbkdf2Sync, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import worker from "./src/index.js";
+
+const SCHEMA = readFileSync(new URL("./schema.sql", import.meta.url), "utf8");
+
+class MemoryD1Statement {
+  constructor(db, sql, params = []) {
+    this.db = db;
+    this.sql = sql;
+    this.params = params;
+  }
+  bind(...params) {
+    return new MemoryD1Statement(this.db, this.sql, params);
+  }
+  async run() {
+    const info = this.db.prepare(this.sql).run(...this.params);
+    return {
+      success: true,
+      meta: { changes: Number(info.changes || 0), last_row_id: Number(info.lastInsertRowid || 0) },
+    };
+  }
+  async first() {
+    const row = this.db.prepare(this.sql).get(...this.params);
+    return row ? { ...row } : null;
+  }
+  async all() {
+    const rows = this.db.prepare(this.sql).all(...this.params);
+    return { success: true, results: rows.map((row) => ({ ...row })), meta: {} };
+  }
+}
+
+class MemoryD1 {
+  constructor() {
+    this.db = new DatabaseSync(":memory:");
+    this.db.exec(SCHEMA);
+  }
+  prepare(sql) {
+    return new MemoryD1Statement(this.db, sql);
+  }
+  async batch(statements) {
+    this.db.exec("BEGIN");
+    try {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      this.db.exec("COMMIT");
+      return results;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+}
+
+function makeOwnerHash(password, iterations = 10000) {
+  const salt = randomBytes(16);
+  const hash = pbkdf2Sync(password, salt, iterations, 32, "sha256");
+  return `pbkdf2_sha256$${iterations}$${salt.toString("hex")}$${hash.toString("hex")}`;
+}
+
+const OWNER_PASSWORD = "test-owner-password-long-enough";
+const OWNER_HASH = makeOwnerHash(OWNER_PASSWORD);
+const OWNER_HASH_2 = makeOwnerHash("a-different-owner-password-long");
 
 class MemoryKV {
   constructor() {
@@ -40,7 +103,7 @@ class MemoryKV {
   }
 }
 
-const env = { NETLOCK: new MemoryKV() };
+const env = { NETLOCK: new MemoryKV(), ADMIN_DB: new MemoryD1(), OWNER_PASSWORD_HASH: OWNER_HASH };
 let failures = 0;
 const pending = [];
 const ctx = { waitUntil(promise) { pending.push(promise); } };
@@ -54,7 +117,7 @@ function check(name, condition, detail = "") {
   }
 }
 
-async function call(method, path, { body, token, headers = {}, ip = "1.1.1.1" } = {}) {
+async function call(method, path, { body, token, headers = {}, ip = "1.1.1.1", useEnv = env } = {}) {
   const all = { "cf-connecting-ip": ip, ...headers };
   if (body !== undefined) all["content-type"] = "application/json";
   if (token) all.authorization = `Bearer ${token}`;
@@ -63,7 +126,7 @@ async function call(method, path, { body, token, headers = {}, ip = "1.1.1.1" } 
     headers: all,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const response = await worker.fetch(request, env, ctx);
+  const response = await worker.fetch(request, useEnv, ctx);
   const data = await response.json().catch(() => ({}));
   await Promise.all(pending.splice(0));
   return { status: response.status, data, headers: response.headers };
@@ -402,7 +465,7 @@ check("child push needs the child secret", childPushBad.status == 401);
 const childPushRemove = await childCall("DELETE", "/push", childA);
 check("child push device can be removed", childPushRemove.status === 200);
 
-// 13. Family cap: 10 children, lifted by the admin login.
+// 13. Family cap: 10 children by default. Extra places come from owner codes.
 for (let i = 0; i < 9; i += 1) {
   const extra = await startChild(`Extra ${i}`);
   const res = await call("POST", "/pair/claim", { body: { code: extra.code }, token, ip: "4.4.4.4" });
@@ -411,34 +474,326 @@ for (let i = 0; i < 9; i += 1) {
 const eleventh = await startChild("Eleventh");
 const full = await call("POST", "/pair/claim", { body: { code: eleventh.code }, token, ip: "4.4.4.4" });
 check("11th child is refused", full.status === 409);
-const lockedList = await call("GET", "/children", { token });
-check("admin starts off for a family", lockedList.data.admin === false);
-const wrongAdmin = await call("POST", "/admin/unlock", {
+check("limit message points to extra-child codes", /extra-child code/i.test(full.data.error || ""));
+const cappedList = await call("GET", "/children", { token });
+check(
+  "family starts at 10 with no extra places",
+  cappedList.data.extraChildren === 0 && cappedList.data.maxChildren === 10 && cappedList.data.childCount === 10
+);
+check(
+  "children list has no old admin fields",
+  !("admin" in cappedList.data) && !("childLimit" in cappedList.data) && !("adminLog" in cappedList.data)
+);
+
+// The old family admin routes are gone.
+const oldUnlock = await call("POST", "/admin/unlock", {
   token,
-  body: { password: "not-the-password" },
-  ip: "15.15.15.15",
+  body: { password: "old-admin-password" },
+  ip: "15.0.0.1",
 });
-check("wrong admin password is refused", wrongAdmin.status === 403);
-const unlock = await call("POST", "/admin/unlock", {
+check("old admin unlock route is gone", oldUnlock.status === 410);
+const oldLock = await call("POST", "/admin/lock", { token, ip: "15.0.0.1" });
+check("old admin lock route is gone", oldLock.status === 410);
+
+// Owner login needs both the hash secret and the D1 binding.
+const noOwnerEnv = { ...env, OWNER_PASSWORD_HASH: undefined };
+const ownerNotSet = await call("POST", "/owner/login", {
+  body: { password: OWNER_PASSWORD },
+  useEnv: noOwnerEnv,
+  ip: "15.0.0.2",
+});
+check("owner login refuses when not set up", ownerNotSet.status === 503);
+const noDbEnv = { ...env, ADMIN_DB: undefined };
+const ownerNoDb = await call("POST", "/owner/login", {
+  body: { password: OWNER_PASSWORD },
+  useEnv: noDbEnv,
+  ip: "15.0.0.3",
+});
+check("owner login needs the database", ownerNoDb.status === 503);
+
+// Wrong owner password and the per-IP limit.
+let wrongOwner = null;
+for (let i = 0; i < 5; i += 1) {
+  wrongOwner = await call("POST", "/owner/login", {
+    body: { password: "wrong-owner-password" },
+    ip: "15.0.0.4",
+  });
+}
+check("wrong owner password is refused", wrongOwner.status === 401);
+const ownerLimited = await call("POST", "/owner/login", {
+  body: { password: OWNER_PASSWORD },
+  ip: "15.0.0.4",
+});
+check("owner login is rate limited", ownerLimited.status === 429);
+
+const ownerLogin = await call("POST", "/owner/login", {
+  body: { password: OWNER_PASSWORD },
+  ip: "15.0.0.5",
+});
+check(
+  "owner login returns a short-lived token",
+  ownerLogin.status === 200 && !!ownerLogin.data.token && ownerLogin.data.expiresAt > Date.now()
+);
+const ownerToken = ownerLogin.data.token;
+const parentOnOwner = await call("GET", "/owner/codes", { token, ip: "15.0.0.5" });
+check("parent token cannot call owner routes", parentOnOwner.status === 401);
+const ownerOnFamily = await call("GET", "/children", { token: ownerToken, ip: "15.0.0.5" });
+check("owner token cannot read family data", ownerOnFamily.status === 401);
+
+const badAmount = await call("POST", "/owner/codes", {
+  token: ownerToken,
+  body: { extraChildren: 0, expiresInDays: 30, note: "bad" },
+  ip: "15.0.0.5",
+});
+check("owner code needs 1 to 100 places", badAmount.status === 400);
+const badDays = await call("POST", "/owner/codes", {
+  token: ownerToken,
+  body: { extraChildren: 2, expiresInDays: 181, note: "bad" },
+  ip: "15.0.0.5",
+});
+check("owner code expiry is capped at 180 days", badDays.status === 400);
+
+const madeCode1 = await call("POST", "/owner/codes", {
+  token: ownerToken,
+  body: { extraChildren: 2, expiresInDays: 30, note: "Test family" },
+  ip: "15.0.0.5",
+});
+check(
+  "owner makes a formatted one-time code",
+  madeCode1.status === 201 &&
+    /^[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){3}$/.test(madeCode1.data.code || "") &&
+    madeCode1.data.record.status === "active"
+);
+const code1 = madeCode1.data.code;
+const code1Id = madeCode1.data.record.id;
+const ownerList1 = await call("GET", "/owner/codes", { token: ownerToken, ip: "15.0.0.5" });
+check(
+  "owner code list hides the full code",
+  ownerList1.status === 200 &&
+    ownerList1.data.codes.some((c) => c.id === code1Id) &&
+    !JSON.stringify(ownerList1.data).includes(code1.replace(/-/g, ""))
+);
+const storedCodes = JSON.stringify(env.ADMIN_DB.db.prepare("SELECT * FROM extra_child_codes").all());
+check(
+  "the plaintext code is not stored",
+  !storedCodes.includes(code1.replace(/-/g, "")) && !storedCodes.includes(code1)
+);
+
+const redeem1 = await call("POST", "/family/redeem", {
   token,
-  body: { password: "Starwars6969." },
-  ip: "15.15.15.15",
+  body: { code: code1 },
+  ip: "15.0.0.6",
 });
-check("admin password unlocks the family", unlock.status === 200 && unlock.data.admin === true);
-const adminList = await call("GET", "/children", { token });
-check("children list reports admin access", adminList.data.admin === true);
+check(
+  "family redeems a code for its exact amount",
+  redeem1.status === 200 &&
+    redeem1.data.extraChildren === 2 &&
+    redeem1.data.totalExtraChildren === 2 &&
+    redeem1.data.maxChildren === 12 &&
+    redeem1.data.childCount === 10,
+  JSON.stringify(redeem1.data)
+);
+const redeemAgain = await call("POST", "/family/redeem", {
+  token,
+  body: { code: code1 },
+  ip: "15.0.0.6",
+});
+check("a used code cannot be redeemed again", redeemAgain.status === 404);
+const extraList = await call("GET", "/children", { token });
+check(
+  "children list shows extra places",
+  extraList.data.extraChildren === 2 && extraList.data.maxChildren === 12 && extraList.data.childCount === 10
+);
 const eleventhAgain = await call("POST", "/pair/claim", { body: { code: eleventh.code }, token, ip: "4.4.4.4" });
 check(
-  "11th child is accepted after admin login",
+  "11th child is accepted after a redeemed code",
   eleventhAgain.status === 200 && eleventhAgain.data.children.length === 11,
   JSON.stringify(eleventhAgain.data)
 );
 const twelfth = await startChild("Twelfth");
 const twelfthClaim = await call("POST", "/pair/claim", { body: { code: twelfth.code }, token, ip: "4.4.4.4" });
-check("12th child is accepted after admin login", twelfthClaim.status === 200);
+check("12th child is accepted after a redeemed code", twelfthClaim.status === 200);
+const thirteenth = await startChild("Thirteenth");
+const thirteenthClaim = await call("POST", "/pair/claim", { body: { code: thirteenth.code }, token, ip: "4.4.4.4" });
+check("13th child is refused at the new cap", thirteenthClaim.status === 409);
 
-// 13b. New family features: custom child limit, admin lock/log, alert
-// filters, reset other parents, backups, report, extra schedules.
+// A second parent phone shares the cap and can redeem, but cannot make codes.
+const inviteSecond = await call("POST", "/family/invite", { token });
+const secondJoin = await call("POST", "/family/join", {
+  body: { code: inviteSecond.data.code, parentName: "Second parent" },
+  ip: "15.0.0.7",
+});
+const secondToken = secondJoin.data.token;
+const secondList = await call("GET", "/children", { token: secondToken });
+check("second parent sees the same cap", secondList.status === 200 && secondList.data.maxChildren === 12);
+const codeSecond = await call("POST", "/owner/codes", {
+  token: ownerToken,
+  body: { extraChildren: 1, expiresInDays: 7, note: "Second parent redeem" },
+  ip: "15.0.0.5",
+});
+const secondRedeem = await call("POST", "/family/redeem", {
+  token: secondToken,
+  body: { code: codeSecond.data.code },
+  ip: "15.0.0.8",
+});
+check(
+  "second parent can redeem a code",
+  secondRedeem.status === 200 &&
+    secondRedeem.data.totalExtraChildren === 3 &&
+    secondRedeem.data.maxChildren === 13 &&
+    secondRedeem.data.childCount === 12
+);
+const secondCreate = await call("POST", "/owner/codes", {
+  token: secondToken,
+  body: { extraChildren: 5, expiresInDays: 30, note: "No" },
+  ip: "15.0.0.8",
+});
+check("second parent cannot make owner codes", secondCreate.status === 401);
+
+// Expired and revoked codes add nothing.
+const codeExpired = await call("POST", "/owner/codes", {
+  token: ownerToken,
+  body: { extraChildren: 3, expiresInDays: 1, note: "Will expire" },
+  ip: "15.0.0.5",
+});
+env.ADMIN_DB.db.prepare("UPDATE extra_child_codes SET expires_at = ? WHERE id = ?").run(
+  Date.now() - 1000,
+  codeExpired.data.record.id
+);
+const redeemExpired = await call("POST", "/family/redeem", {
+  token,
+  body: { code: codeExpired.data.code },
+  ip: "15.0.0.9",
+});
+check("an expired code is refused", redeemExpired.status === 404);
+const codeRevoked = await call("POST", "/owner/codes", {
+  token: ownerToken,
+  body: { extraChildren: 3, expiresInDays: 30, note: "Will revoke" },
+  ip: "15.0.0.5",
+});
+const revokedCode = await call("POST", `/owner/codes/${codeRevoked.data.record.id}/revoke`, {
+  token: ownerToken,
+  ip: "15.0.0.5",
+});
+check("owner can revoke an unused code", revokedCode.status === 200 && revokedCode.data.record.status === "revoked");
+const redeemRevoked = await call("POST", "/family/redeem", {
+  token,
+  body: { code: codeRevoked.data.code },
+  ip: "15.0.0.9",
+});
+check("a revoked code is refused", redeemRevoked.status === 404);
+const revokeAgain = await call("POST", `/owner/codes/${codeRevoked.data.record.id}/revoke`, {
+  token: ownerToken,
+  ip: "15.0.0.5",
+});
+check("a revoked code cannot be revoked again", revokeAgain.status === 409);
+const revokeUsed = await call("POST", `/owner/codes/${code1Id}/revoke`, {
+  token: ownerToken,
+  ip: "15.0.0.5",
+});
+check("a used code cannot be revoked", revokeUsed.status === 409);
+const expiredList = await call("GET", "/owner/codes", { token: ownerToken, ip: "15.0.0.5" });
+check(
+  "owner list reports expired and revoked codes",
+  expiredList.data.codes.find((c) => c.id === codeExpired.data.record.id)?.status === "expired" &&
+    expiredList.data.codes.find((c) => c.id === codeRevoked.data.record.id)?.status === "revoked"
+);
+
+// Two simultaneous redeems: exactly one wins and credits once.
+const codeRace = await call("POST", "/owner/codes", {
+  token: ownerToken,
+  body: { extraChildren: 4, expiresInDays: 30, note: "Race" },
+  ip: "15.0.0.5",
+});
+const [raceRedeemA, raceRedeemB] = await Promise.all([
+  call("POST", "/family/redeem", { token, body: { code: codeRace.data.code }, ip: "15.0.0.10" }),
+  call("POST", "/family/redeem", { token, body: { code: codeRace.data.code }, ip: "15.0.0.11" }),
+]);
+const raceStatuses = [raceRedeemA.status, raceRedeemB.status].sort();
+check("one of two simultaneous redeems wins", raceStatuses[0] === 200 && raceStatuses[1] === 404, JSON.stringify(raceStatuses));
+const afterRace = await call("GET", "/children", { token });
+check(
+  "a race adds only one credit",
+  afterRace.data.extraChildren === 7 && afterRace.data.maxChildren === 17,
+  JSON.stringify({ extra: afterRace.data.extraChildren, max: afterRace.data.maxChildren })
+);
+
+const auditRows = env.ADMIN_DB.db.prepare("SELECT action FROM owner_audit").all();
+const auditActions = new Set(auditRows.map((row) => row.action));
+check(
+  "owner audit records login, create, revoke and redeem",
+  ["login", "code_created", "code_revoked", "code_redeemed"].every((action) => auditActions.has(action))
+);
+
+// A family can hold at most 500 extra places, and deleting it removes credits.
+const capStart = await startChild("Cap start");
+const capClaim = await call("POST", "/pair/claim", {
+  body: { code: capStart.code, parentName: "Cap family" },
+  ip: "15.0.1.1",
+});
+const capToken = capClaim.data.token;
+const capFamily = capClaim.data.familyId;
+for (let i = 0; i < 5; i += 1) {
+  const made = await call("POST", "/owner/codes", {
+    token: ownerToken,
+    body: { extraChildren: 100, expiresInDays: 30, note: `Cap ${i}` },
+    ip: "15.0.0.5",
+  });
+  const used = await call("POST", "/family/redeem", {
+    token: capToken,
+    body: { code: made.data.code },
+    ip: "15.0.1.2",
+  });
+  check(`large code ${i + 1} adds its places`, used.status === 200 && used.data.totalExtraChildren === (i + 1) * 100);
+}
+const codeOverCap = await call("POST", "/owner/codes", {
+  token: ownerToken,
+  body: { extraChildren: 100, expiresInDays: 30, note: "Over cap" },
+  ip: "15.0.0.5",
+});
+const overCap = await call("POST", "/family/redeem", {
+  token: capToken,
+  body: { code: codeOverCap.data.code },
+  ip: "15.0.1.2",
+});
+check("a family cannot hold more than 500 extra places", overCap.status === 409);
+const capList = await call("GET", "/children", { token: capToken });
+check("cap stays at 500 after the refused code", capList.data.extraChildren === 500 && capList.data.maxChildren === 510);
+const capDelete = await call("POST", "/family/delete", { token: capToken });
+check("family delete works for a family with credits", capDelete.status === 200);
+const orphanCredit = env.ADMIN_DB.db.prepare("SELECT extra_children FROM family_credits WHERE family_id = ?").get(capFamily);
+check("family delete removes its credits", !orphanCredit);
+
+// Wrong redemption codes are rate limited per family and IP.
+const rateStart = await startChild("Rate start");
+const rateClaim = await call("POST", "/pair/claim", {
+  body: { code: rateStart.code, parentName: "Rate family" },
+  ip: "15.0.2.1",
+});
+const rateToken = rateClaim.data.token;
+const rateCode = await call("POST", "/owner/codes", {
+  token: ownerToken,
+  body: { extraChildren: 1, expiresInDays: 30, note: "Rate" },
+  ip: "15.0.0.5",
+});
+let wrongRedeem = null;
+for (let i = 0; i < 5; i += 1) {
+  wrongRedeem = await call("POST", "/family/redeem", {
+    token: rateToken,
+    body: { code: "NOT-A-CODE" },
+    ip: "15.0.2.2",
+  });
+}
+check("a wrong extra-child code is refused", wrongRedeem.status === 404);
+const blockedRedeem = await call("POST", "/family/redeem", {
+  token: rateToken,
+  body: { code: rateCode.data.code },
+  ip: "15.0.2.2",
+});
+check("code redemption is rate limited", blockedRedeem.status === 429);
+
+// 13b. New family features: extra places, alert filters, reset other parents,
+// backups, report, extra schedules.
 const featureFirst = await startChild("Feature first");
 const featureClaim = await call("POST", "/pair/claim", { body: { code: featureFirst.code }, ip: "16.16.16.16" });
 const featureToken = featureClaim.data.token;
@@ -451,34 +806,43 @@ for (let i = 0; i < 9; i += 1) {
 const featureEleventh = await startChild("Feature eleventh");
 const featureTwelfth = await startChild("Feature twelfth");
 const featureThirteenth = await startChild("Feature thirteenth");
-const limitEleven = await call("POST", "/admin/unlock", {
+const featureCode = await call("POST", "/owner/codes", {
+  token: ownerToken,
+  body: { extraChildren: 2, expiresInDays: 14, note: "Feature family" },
+  ip: "15.0.0.5",
+});
+const featureRedeem = await call("POST", "/family/redeem", {
   token: featureToken,
-  body: { password: "Starwars6969.", childLimit: 11 },
-  ip: "17.17.17.17",
+  body: { code: featureCode.data.code },
+  ip: "16.16.16.17",
 });
 check(
-  "admin can set a custom child limit",
-  limitEleven.status === 200 && limitEleven.data.admin === true && limitEleven.data.maxChildren === 11
+  "feature family redeems two extra places",
+  featureRedeem.status === 200 && featureRedeem.data.maxChildren === 12 && featureRedeem.data.childCount === 10
 );
 const claimEleven = await call("POST", "/pair/claim", { body: { code: featureEleventh.code }, token: featureToken, ip: "16.16.16.16" });
-check("11th child fits a limit of 11", claimEleven.status === 200);
-const overEleven = await call("POST", "/pair/claim", { body: { code: featureTwelfth.code }, token: featureToken, ip: "16.16.16.16" });
-check("12th child is refused under a limit of 11", overEleven.status === 409);
-const limitTwelve = await call("POST", "/admin/unlock", {
-  token: featureToken,
-  body: { password: "Starwars6969.", childLimit: 12 },
-  ip: "17.17.17.17",
-});
-check("admin can change the child limit", limitTwelve.status === 200 && limitTwelve.data.maxChildren === 12);
-check("admin log records unlock and limit changes", limitTwelve.data.adminLog?.length >= 2 && limitTwelve.data.adminLog[0].action === "limit");
+check("11th child fits the new cap of 12", claimEleven.status === 200);
 const claimTwelve = await call("POST", "/pair/claim", { body: { code: featureTwelfth.code }, token: featureToken, ip: "16.16.16.16" });
-check("12th child fits a limit of 12", claimTwelve.status === 200);
+check("12th child fits the new cap of 12", claimTwelve.status === 200);
 const overTwelve = await call("POST", "/pair/claim", { body: { code: featureThirteenth.code }, token: featureToken, ip: "16.16.16.16" });
-check("13th child is refused under a limit of 12", overTwelve.status === 409);
-const lockAdmin = await call("POST", "/admin/lock", { token: featureToken });
-check("admin lock turns admin off", lockAdmin.status === 200 && lockAdmin.data.admin === false && lockAdmin.data.maxChildren === 10);
-const lockedChildren = await call("GET", "/children", { token: featureToken });
-check("admin log keeps the lock action", lockedChildren.data.adminLog?.[0]?.action === "lock");
+check("13th child is refused at the new cap", overTwelve.status === 409);
+
+// Changing the owner password hash ends existing owner sessions. Signing out
+// ends only the current session.
+const versionLogin = await call("POST", "/owner/login", {
+  body: { password: OWNER_PASSWORD },
+  ip: "15.0.3.1",
+});
+const versionCheck = await call("GET", "/owner/codes", {
+  token: versionLogin.data.token,
+  useEnv: { ...env, OWNER_PASSWORD_HASH: OWNER_HASH_2 },
+  ip: "15.0.3.1",
+});
+check("a changed owner password ends old sessions", versionCheck.status === 401);
+const logout = await call("POST", "/owner/logout", { token: ownerToken, ip: "15.0.0.5" });
+check("owner can sign out", logout.status === 200 && logout.data.ok === true);
+const afterLogout = await call("GET", "/owner/codes", { token: ownerToken, ip: "15.0.0.5" });
+check("a signed-out owner token no longer works", afterLogout.status === 401);
 
 // Alert filters are stored per parent phone.
 const defaultFilters = await call("GET", "/parent/alerts", { token: featureToken });

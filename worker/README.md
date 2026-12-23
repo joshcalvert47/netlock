@@ -1,29 +1,54 @@
 # Netlock parent API (Cloudflare Worker)
 
-Small API for linking one parent phone to up to 10 child phones (unlimited after
-an admin login) and syncing
-settings and status. It stores link data, settings and a small status record.
-It never stores browsing history.
+Small API for linking parent phones to child phones and syncing settings and
+status. A family has a base limit of 10 children. The owner can make one-time
+extra-child codes, and a parent phone redeems a code to add places to its
+family. It stores link data, settings, child status, owner codes and family
+credits. It never stores browsing history.
 
 ## Setup with the Cloudflare dashboard (no tools)
+
+If the Worker and the `NETLOCK` KV namespace already exist, **do not create or
+replace the KV namespace**. Keep its data. Do only steps 3, 6 (D1 binding),
+8 and 9, then paste the new `worker/src/index.js` and deploy.
 
 1. Sign in at <https://dash.cloudflare.com>.
 2. Open **Storage & Databases → KV** and click **Create a namespace**. Name it
    `NETLOCK` and save.
-3. Open **Workers & Pages → Create → Create Worker**. Give it a name, for
+3. Open **Storage & Databases → D1** and click **Create database**. Name it
+   `netlock-admin`. Open the database → **Console**. Paste the full contents of
+   `worker/schema.sql` and run it. This makes the owner and credit tables.
+4. Open **Workers & Pages → Create → Create Worker**. Give it a name, for
    example `netlock-parent-api`, and deploy the starter code.
-4. Click **Edit code**. Delete all starter code. Paste the full contents of
+5. Click **Edit code**. Delete all starter code. Paste the full contents of
    `worker/src/index.js`. Click **Deploy**.
-5. Open the Worker → **Settings → Bindings → Add → KV namespace**. Set the
-   variable name to `NETLOCK` and pick the `NETLOCK` namespace. Save and
-   deploy again.
-6. Open the Worker → **Settings → Runtime** and set the compatibility date to
+6. Open the Worker → **Settings → Bindings → Add**.
+   - Add a **KV namespace** binding. Variable name: `NETLOCK`. Pick the
+     `NETLOCK` namespace.
+   - Add a **D1 database** binding. Variable name: `ADMIN_DB`. Pick the
+     `netlock-admin` database.
+   Save and deploy again.
+7. Open the Worker → **Settings → Runtime** and set the compatibility date to
    `2026-12-01` (or a later date).
+8. Make the owner password hash on your computer. From the repository root run
+   `node worker/owner-password.mjs`. Type a new password of at least 20 random
+   characters twice. Copy the one line it prints. It starts with
+   `pbkdf2_sha256$`.
+9. Open the Worker → **Settings → Variables and Secrets → Add**.
+   - Type: **Secret**.
+   - Name: `OWNER_PASSWORD_HASH`.
+   - Value: paste the line from step 8.
+   Save and deploy again. If an old `ADMIN_PASSWORD` secret exists, delete it.
+
 Both apps use the fixed address `https://netlock.jcalv.workers.dev`. You do
 not need to paste it anywhere. You do not need `wrangler.toml` for this
 method.
 
 ## Setup with Wrangler
+
+Run these commands from the repository root. If the Worker already uses the
+KV id in `worker/wrangler.toml`, **do not run steps 2 and 3**. Keep the
+existing KV namespace and its data; do only steps 4 to 7.
 
 1. Install Wrangler and log in:
 
@@ -32,25 +57,45 @@ method.
    wrangler login
    ```
 
-2. Create the KV store:
+2. Only for a new Worker: create the KV store.
 
    ```sh
-   cd worker
-   wrangler kv namespace create NETLOCK
+   (cd worker && wrangler kv namespace create NETLOCK)
    ```
 
-3. Copy the printed `id` into `wrangler.toml`:
+3. Copy the printed `id` into `worker/wrangler.toml` under `[[kv_namespaces]]`.
 
-   ```toml
-   [[kv_namespaces]]
-   binding = "NETLOCK"
-   id = "paste-the-id-here"
-   ```
-
-4. Deploy:
+4. Create the D1 database for owner codes and credits:
 
    ```sh
-   wrangler deploy
+   (cd worker && wrangler d1 create netlock-admin)
+   ```
+
+   Copy the printed `database_id` into `worker/wrangler.toml` in place of
+   `REPLACE_WITH_YOUR_D1_DATABASE_ID`.
+
+5. Apply the schema to the remote database:
+
+   ```sh
+   (cd worker && wrangler d1 execute netlock-admin --remote --file=schema.sql)
+   ```
+
+6. Make the owner password hash and set it as a Worker secret. The password
+   prompt does not echo what you type:
+
+   ```sh
+   node worker/owner-password.mjs
+   (cd worker && wrangler secret put OWNER_PASSWORD_HASH)
+   ```
+
+   Paste the single `pbkdf2_sha256$...` line when Wrangler asks. The owner
+   password itself is never stored in Cloudflare or in this repository. Delete
+   the old secret if it exists: `wrangler secret delete ADMIN_PASSWORD`.
+
+7. Deploy:
+
+   ```sh
+   (cd worker && wrangler deploy)
    ```
 
    Wrangler prints the public address. Both apps default to
@@ -58,10 +103,10 @@ method.
    Info.plist or the Android `family_server_url` string to use your own
    deployment.
 
-5. Check the API without a phone (uses an in-memory KV store):
+8. Check the API without a phone (uses an in-memory KV and SQLite D1):
 
    ```sh
-   node test.mjs
+   node worker/test.mjs
    ```
 
 ## Pairing a child
@@ -76,6 +121,21 @@ method.
    on the phone.
 5. The child phone shows **Linked to <parent name>** and applies the settings
    the parent phone sends.
+
+## Owner console and extra-child codes
+
+1. On the parent app, open **Settings → Owner**. This works even when the phone
+   is not linked to a family.
+2. Sign in with the owner password. The owner token is kept separate from the
+   parent token. The password itself is not saved.
+3. Enter 1 to 100 extra places, days until expiry, and an optional note. The
+   full code is shown once. Copy it then.
+4. On the family's parent phone, open **Settings → Extra children**. Enter the
+   code and tap **Redeem**. The family limit goes up by the code amount at once.
+5. A code can be revoked until it is used. A used code cannot be taken back.
+   A family can hold at most 500 extra places.
+6. Sign out of the Owner screen when done. Changing `OWNER_PASSWORD_HASH` ends
+   every owner session.
 
 ## Push (APNs and FCM)
 
@@ -115,9 +175,10 @@ Push arrives for:
 ## Endpoints
 
 Parent routes need `Authorization: Bearer <token>`. Child routes need
-`Authorization: Bearer <secret>` and `X-Child-Id: <childId>`. The Worker reads
-the child secret only from headers; `?childId=&secret=` in the URL is refused
-with 401. Request bodies over 64 KB get 413.
+`Authorization: Bearer <secret>` and `X-Child-Id: <childId>`. Owner routes
+need `Authorization: Bearer <ownerToken>` from `POST /owner/login`. The Worker
+reads the child secret only from headers; `?childId=&secret=` in the URL is
+refused with 401. Request bodies over 64 KB get 413.
 
 - `GET /health` - no auth. Returns `{ ok: true }`.
 - `POST /pair/start` - child starts linking. Body `{ name, platform, model, settings? }`.
@@ -127,7 +188,12 @@ with 401. Request bodies over 64 KB get 413.
   to an existing family). Returns `{ token, expiresAt, familyId, childId, child, children }`.
   5 guesses per code, 20 wrong codes per IP per hour, 409 if another claim holds the code.
 - `GET /children` - parent lists every linked child, also returns `expiresAt`,
-  `renewSoon`, admin state/limit/log and this phone's alert filters.
+  `renewSoon`, `extraChildren`, `maxChildren`, `childCount` and this phone's
+  alert filters. `maxChildren` is `10 + extraChildren`.
+- `POST /family/redeem` - parent redeems an extra-child code. Body `{ code }`.
+  Returns `{ extraChildren, totalExtraChildren, maxChildren, childCount }`.
+  404 for a wrong, used, revoked, or expired code. 409 when the family would
+  hold more than 500 extra places. 429 after too many wrong codes.
 - `GET /child/{childId}` - parent reads one child.
 - `POST /child/{childId}/settings` - parent writes settings. The server bumps
   `version`. If the body carries a `version` older than the stored one it answers
@@ -152,8 +218,18 @@ with 401. Request bodies over 64 KB get 413.
 - `POST /parent/revoke` - ends this parent phone's link on the server.
 - `GET /parent/alerts` and `POST /parent/alerts` - read/save this parent phone's
   alert filters. Push skips kinds this phone turned off.
-- `POST /admin/unlock` - checks the admin password and turns on unlimited children
-  or a custom limit. `POST /admin/lock` turns admin access off again.
+- `POST /admin/unlock` and `POST /admin/lock` are removed and answer `410`.
+- `POST /owner/login` - owner sends `{ password }` and gets `{ token, expiresAt }`.
+  The token lasts 12 hours. Wrong password: 401. Five wrong tries per IP per 15
+  minutes: 429. If `OWNER_PASSWORD_HASH` or `ADMIN_DB` is missing: 503.
+- `POST /owner/logout` - ends the current owner session.
+- `GET /owner/codes` - lists code records, totals and statuses. It never returns
+  a full code or its hash.
+- `POST /owner/codes` - body `{ extraChildren, expiresInDays, note }`. Makes a
+  one-time code for 1 to 100 extra places, valid for 1 to 180 days. Returns
+  `{ code, record }` once. Only the hash is stored.
+- `POST /owner/codes/{id}/revoke` - revokes an unused code. A used code cannot
+  be revoked.
 - `POST /family/invite` - makes an 8-character code for a second parent phone.
 - `POST /family/join` - body `{ code, parentName }`. Joins that parent phone to
   the family. Returns `{ token, expiresAt, familyId, children }`.
@@ -222,7 +298,11 @@ with 401. Request bodies over 64 KB get 413.
   parent tokens. A parent can only list, read and change the children in its
   own family. A child phone can only read and write its own record with its
   own `childId` and `secret`. Parent tokens and child secrets are stored hashed.
-- One family has up to 5 parent phones and up to 10 children. `POST /admin/unlock` with the admin password lifts the child cap for that family. Set the `ADMIN_PASSWORD` Worker secret to change the password; the code has a default fallback.
+- One family has up to 5 parent phones and a base cap of 10 children. Extra places come only from one-time codes made by the owner. Each code adds 1 to 100 places, and a family can hold at most 500 extra places. Codes belong to the family and can only be redeemed once.
+- Only the owner knows the owner password. The Worker stores its salted PBKDF2 hash in the `OWNER_PASSWORD_HASH` secret. There is no default or fallback. If that secret is missing, owner login is off.
+- An owner session cannot read family children or settings. A parent token cannot call owner routes.
+- A code that is redeemed is final. Only an unused code can be revoked. Codes are shown once when made; only their SHA-256 hash is stored.
+- D1 has a trigger that marks a code used, adds the family's credit and writes the audit row in one transaction. If the family would exceed 500 extra places, the whole step fails.
 - A pair code works once and expires after 10 minutes. A code gets 5 guesses,
   then it is dead. 20 wrong codes per IP address per hour, then a wait.
 - `POST /pair/start` is limited to 10 per IP per hour.
@@ -240,7 +320,7 @@ with 401. Request bodies over 64 KB get 413.
 ## Data stored
 
 - `parent:{sha256(token)}` - family id and expiry.
-- `family:{familyId}` - parent name, creation time, `childIds` index, and admin state, custom child limit and admin log.
+- `family:{familyId}` - parent name, creation time and the `childIds` index. Old admin fields, when present, are ignored.
 - `family:{familyId}:child:{childId}` - membership marker.
 - `family:{familyId}:parent:{deviceId}` - parent phone marker.
 - `family:{familyId}:push:{deviceId}` - parent push token.
@@ -257,3 +337,11 @@ with 401. Request bodies over 64 KB get 413.
 - `child:{childId}:push` - child push token.
 - `pair:{code}` - one-time code, 10-minute expiry.
 - `claimfail:{ip}`, `startfail:{ip}`, `pairtries:{code}` - short-lived limits.
+- `ownerfail:{ip}`, `redeemfail:family:{familyId}`, `redeemfail:ip:{ip}` - short-lived limits for owner login and code redemption.
+
+## D1 data
+
+- `owner_sessions` - hashed owner token, the owner password version, creation and expiry. Changing `OWNER_PASSWORD_HASH` changes the version, so old sessions stop.
+- `extra_child_codes` - code id, code hash, amount, private note, times and the family that redeemed it.
+- `family_credits` - total extra places for each family.
+- `owner_audit` - login, logout, code created, code revoked and code redeemed events. It holds no owner password or full code.

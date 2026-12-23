@@ -6,3 +6,11 @@ compatibility_date = "2026-12-01"
 [[kv_namespaces]]
 binding = "NETLOCK"
 id = "901ea36948aa4dbba25006dae8d20237"
+
+# Owner login, extra-child codes, family credits and audit.
+# Create the database (wrangler d1 create netlock-admin), then replace this
+# placeholder with the database_id that Cloudflare prints.
+[[d1_databases]]
+binding = "ADMIN_DB"
+database_name = "netlock-admin"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"

@@ -21,12 +21,12 @@ struct ParentSettingsView: View {
     @State private var showResetConfirm = false
     @State private var resetPINRequest: PINRequest?
     @State private var resetWorking = false
-    @State private var showAdminLogin = false
-    @State private var adminAlertTitle = "Admin login"
-    @State private var adminPassword = ""
-    @State private var adminLimitText = ""
-    @State private var showAdminLock = false
     @State private var showResetParents = false
+    @State private var redeemCode = ""
+    @State private var redeemWorking = false
+    @State private var redeemError: String?
+    @State private var redeemSuccess: String?
+    @State private var showOwner = false
 
     private var authText: String {
         switch authStatus {
@@ -247,92 +247,103 @@ struct ParentSettingsView: View {
                     }
                 }
 
-                // MARK: Admin access
+                // MARK: Extra children
                 if model.isPaired {
                     ParentCardGroup(
-                        title: "Admin access",
-                        footer: adminFooter
+                        title: "Extra children",
+                        footer: "An extra-child code adds places to this family for new children. It works once. It is not an owner password."
                     ) {
                         ParentStatusRow(
-                            symbol: "key.fill",
-                            title: "Admin access",
-                            value: model.adminUnlocked ? "On" : "Off",
-                            isOn: model.adminUnlocked
+                            symbol: "person.3.fill",
+                            title: "Children",
+                            value: "\(model.childCount) of \(model.maxChildren) children"
                         )
-                        if model.adminUnlocked {
-                            Divider()
-                            ParentStatusRow(
-                                symbol: "person.3.fill",
-                                title: "Child limit",
-                                value: adminLimitDescription
+                        Divider()
+                        ParentStatusRow(
+                            symbol: "plus.circle.fill",
+                            title: "Extra places",
+                            value: "\(model.extraChildren)"
+                        )
+                        Divider()
+                        TextField("XXXX-XXXX-XXXX-XXXX", text: $redeemCode)
+                            .font(.system(.callout, design: .monospaced, weight: .bold))
+                            .foregroundStyle(ParentTheme.ink)
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(
+                                ParentTheme.track.opacity(0.6),
+                                in: RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
                             )
-                            Divider()
-                            Button {
-                                adminPassword = ""
-                                adminLimitText = model.adminChildLimit.map(String.init) ?? ""
-                                adminAlertTitle = "Change child limit"
-                                showAdminLogin = true
-                            } label: {
-                                ParentCardRow(
-                                    symbol: "slider.horizontal.3",
-                                    title: "Change Limit",
-                                    showsChevron: false
-                                )
+                            .onChange(of: redeemCode) { _, value in
+                                let cleaned = value.uppercased().filter { $0.isLetter || $0.isNumber }
+                                let trimmed = String(cleaned.prefix(16))
+                                if trimmed != value { redeemCode = trimmed }
                             }
-                            .buttonStyle(ParentPressableStyle())
-                            .tint(.primary)
-                            Divider()
-                            Button(role: .destructive) {
-                                showAdminLock = true
-                            } label: {
-                                ParentCardRow(
-                                    symbol: "lock.fill",
-                                    tint: ParentTheme.red,
-                                    title: "Turn Off Admin Access",
-                                    valueTint: ParentTheme.red,
-                                    showsChevron: false
-                                )
-                            }
-                            .buttonStyle(ParentPressableStyle())
-                            .tint(ParentTheme.red)
-                            if !model.adminLog.isEmpty {
-                                Divider()
-                                Text("Recent admin activity")
-                                    .font(.system(.caption, weight: .bold))
-                                    .foregroundStyle(ParentTheme.body)
-                                ForEach(Array(model.adminLog.prefix(3))) { entry in
-                                    HStack(alignment: .top, spacing: 10) {
-                                        ParentSymbolTile(symbol: "clock.arrow.circlepath", tint: .secondary)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(entry.text)
-                                                .font(.system(.footnote, weight: .semibold))
-                                                .foregroundStyle(ParentTheme.ink)
-                                            Text(entry.dateText)
-                                                .font(.system(.caption2, weight: .semibold))
-                                                .foregroundStyle(ParentTheme.body)
-                                        }
-                                        Spacer(minLength: 0)
-                                    }
+                        Button {
+                            guard !redeemWorking else { return }
+                            redeemWorking = true
+                            redeemError = nil
+                            redeemSuccess = nil
+                            Task {
+                                let result = await model.redeemCode(redeemCode)
+                                redeemWorking = false
+                                if result.ok {
+                                    redeemCode = ""
+                                    let places = result.added == 1
+                                        ? "1 extra child place"
+                                        : "\(result.added) extra child places"
+                                    redeemSuccess = "Added \(places). This family can now link up to \(model.maxChildren) children."
+                                    await model.refresh(silent: true)
+                                } else if let error = result.error {
+                                    redeemError = error
                                 }
                             }
-                        } else {
-                            Divider()
-                            Button {
-                                adminPassword = ""
-                                adminLimitText = ""
-                                adminAlertTitle = "Admin login"
-                                showAdminLogin = true
-                            } label: {
-                                ParentCardRow(
-                                    symbol: "lock.open.fill",
-                                    title: "Admin Login",
-                                    showsChevron: false
-                                )
+                        } label: {
+                            HStack(spacing: 8) {
+                                if redeemWorking {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Image(systemName: "ticket.fill")
+                                }
+                                Text(redeemWorking ? "Redeeming…" : "Redeem")
                             }
-                            .buttonStyle(ParentPressableStyle())
-                            .tint(.primary)
+                        }
+                        .buttonStyle(ParentGlassButtonStyle(prominent: false))
+                        .disabled(redeemWorking || redeemCode.count != 16)
+                        if let redeemError {
+                            Text(redeemError)
+                                .font(.system(.footnote, weight: .semibold))
+                                .foregroundStyle(ParentTheme.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let redeemSuccess {
+                            Text(redeemSuccess)
+                                .font(.system(.footnote, weight: .semibold))
+                                .foregroundStyle(ParentTheme.accent)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
+                }
+
+                // MARK: Owner
+                ParentCardGroup(
+                    title: "Owner",
+                    footer: "Owner tools are only for the person who knows the owner password. Extra-child codes are not owner passwords."
+                ) {
+                    Button {
+                        showOwner = true
+                    } label: {
+                        ParentCardRow(
+                            symbol: "key.fill",
+                            title: "Owner",
+                            value: "Make extra-child codes"
+                        )
+                    }
+                    .buttonStyle(ParentPressableStyle())
+                    .tint(.primary)
                 }
 
                 // MARK: App mode
@@ -435,29 +446,8 @@ struct ParentSettingsView: View {
                 }
             }
             .pinGate($resetPINRequest)
-            .alert(adminAlertTitle, isPresented: $showAdminLogin) {
-                SecureField("Admin password", text: $adminPassword)
-                TextField("Child limit (blank = unlimited)", text: $adminLimitText)
-                    .keyboardType(.numberPad)
-                Button("Unlock", action: submitAdminLogin)
-                Button("Cancel", role: .cancel) {
-                    adminPassword = ""
-                    adminLimitText = ""
-                }
-            } message: {
-                Text("Enter the admin password. Add a child limit from 1 to 100, or leave it blank for unlimited children.")
-            }
-            .confirmationDialog(
-                "Turn off admin access?",
-                isPresented: $showAdminLock,
-                titleVisibility: .visible
-            ) {
-                Button("Turn Off Admin Access", role: .destructive) {
-                    Task { _ = await model.lockAdmin() }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("The family limit goes back to 10 children. Children already linked stay linked.")
+            .sheet(isPresented: $showOwner) {
+                ParentOwnerView(workerURL: model.workerURL)
             }
             .confirmationDialog(
                 "Reset other parent links?",
@@ -539,23 +529,6 @@ struct ParentSettingsView: View {
         code.map(String.init).joined(separator: " ")
     }
 
-    private var adminLimitDescription: String {
-        if let limit = model.adminChildLimit {
-            return "\(limit) children"
-        }
-        return "Unlimited"
-    }
-
-    private var adminFooter: String {
-        if model.adminUnlocked {
-            if let limit = model.adminChildLimit {
-                return "This family can add up to \(limit) children."
-            }
-            return "Unlimited children are on for this family."
-        }
-        return "Enter the admin password to allow unlimited children or set a custom child limit."
-    }
-
     private func alertBinding(_ kinds: [String]) -> Binding<Bool> {
         Binding(
             get: { kinds.allSatisfy { model.alertFilters.allows($0) } },
@@ -567,24 +540,6 @@ struct ParentSettingsView: View {
                 Task { await model.saveAlertFilters(next) }
             }
         )
-    }
-
-    private func submitAdminLogin() {
-        let raw = adminLimitText.trimmingCharacters(in: .whitespacesAndNewlines)
-        var limit: Int?
-        if !raw.isEmpty {
-            guard let value = Int(raw), (1...100).contains(value) else {
-                adminPassword = ""
-                adminLimitText = ""
-                model.message = "Enter a child limit from 1 to 100, or leave it blank for unlimited."
-                return
-            }
-            limit = value
-        }
-        let password = adminPassword
-        adminPassword = ""
-        adminLimitText = ""
-        Task { _ = await model.unlockAdmin(password: password, childLimit: limit) }
     }
 
     private func refreshAuthStatus() async {

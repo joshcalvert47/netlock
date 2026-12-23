@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
@@ -84,8 +85,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -243,8 +246,15 @@ fun ParentApp(
                                     onInvite = model::createInvite,
                                     onClearInvite = model::clearInvite,
                                     onDeleteFamily = model::deleteFamily,
-                                    onAdminLogin = model::unlockAdmin,
-                                    onAdminLock = model::lockAdmin,
+                                    onRedeemCode = model::redeemExtraChildCode,
+                                    onOwnerLogin = model::ownerLogin,
+                                    onOwnerLogout = model::ownerLogout,
+                                    onOwnerRefresh = model::refreshOwnerCodes,
+                                    onOwnerCreate = model::createOwnerCode,
+                                    onOwnerRevoke = model::revokeOwnerCode,
+                                    onOwnerExpire = model::expireOwnerSessionIfNeeded,
+                                    onOwnerDismissCode = model::dismissCreatedOwnerCode,
+                                    onOwnerClose = model::closeOwnerConsole,
                                     onResetParents = model::resetOtherParents,
                                     onSetAlertFilters = model::setAlertFilters,
                                     onRegisterPush = model::registerPush,
@@ -802,8 +812,15 @@ private fun SettingsPage(
     onInvite: () -> Unit,
     onClearInvite: () -> Unit,
     onDeleteFamily: () -> Unit,
-    onAdminLogin: (String, Int?, (Boolean, String?) -> Unit) -> Unit,
-    onAdminLock: ((Boolean, String?) -> Unit) -> Unit,
+    onRedeemCode: (String, (Boolean, String?) -> Unit) -> Unit,
+    onOwnerLogin: (String) -> Unit,
+    onOwnerLogout: () -> Unit,
+    onOwnerRefresh: () -> Unit,
+    onOwnerCreate: (Int, Int, String) -> Unit,
+    onOwnerRevoke: (String) -> Unit,
+    onOwnerExpire: () -> Unit,
+    onOwnerDismissCode: () -> Unit,
+    onOwnerClose: () -> Unit,
     onResetParents: ((Boolean, String?) -> Unit) -> Unit,
     onSetAlertFilters: (ParentAlertFilters) -> Unit,
     onRegisterPush: () -> Unit,
@@ -821,12 +838,11 @@ private fun SettingsPage(
     var resetPin by remember { mutableStateOf("") }
     var resetError by remember { mutableStateOf<String?>(null) }
     var resetPinLocked by remember { mutableStateOf(false) }
-    var showAdminLogin by remember { mutableStateOf(false) }
-    var adminPassword by remember { mutableStateOf("") }
-    var adminLimitText by remember { mutableStateOf("") }
-    var adminError by remember { mutableStateOf<String?>(null) }
-    var adminActionError by remember { mutableStateOf<String?>(null) }
-    var adminBusy by remember { mutableStateOf(false) }
+    var redeemCode by remember { mutableStateOf("") }
+    var redeemBusy by remember { mutableStateOf(false) }
+    var redeemError by remember { mutableStateOf<String?>(null) }
+    var redeemMessage by remember { mutableStateOf<String?>(null) }
+    var showOwner by remember { mutableStateOf(false) }
     var confirmResetParents by remember { mutableStateOf(false) }
     var resetParentsBusy by remember { mutableStateOf(false) }
     var resetParentsError by remember { mutableStateOf<String?>(null) }
@@ -842,6 +858,9 @@ private fun SettingsPage(
             now = System.currentTimeMillis()
             delay(1000)
         }
+    }
+    LaunchedEffect(showOwner, state.ownerToken) {
+        if (showOwner && state.ownerToken != null) onOwnerRefresh()
     }
     ParentScreen(
         symbol = Icons.Rounded.Settings,
@@ -1057,92 +1076,82 @@ private fun SettingsPage(
         }
 
         if (state.token != null) {
-            val limitLabel = when {
-                !state.adminUnlocked -> "10 children"
-                state.adminChildLimit == null -> "Unlimited"
-                else -> "${state.adminChildLimit} children"
-            }
             CardGroup(
-                title = "Admin access",
-                footer = if (state.adminUnlocked) {
-                    "Admin access is on for this family."
-                } else {
-                    "Enter the admin password to change the child limit for this family."
-                }
+                title = "Extra children",
+                footer = "A code adds child places to this family. Each code works once."
             ) {
-                StatusRow(
-                    symbol = Icons.Rounded.VerifiedUser,
-                    title = "Admin access",
-                    value = if (state.adminUnlocked) "On" else "Off",
-                    isOn = state.adminUnlocked
+                Text(
+                    "${state.childCount} of ${state.maxChildren} children",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.ink
+                )
+                Text(
+                    "Extra places: ${state.extraChildren}",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.body
                 )
                 ParentDivider()
-                StatusRow(
-                    symbol = Icons.Rounded.People,
-                    title = "Child limit",
-                    value = limitLabel,
-                    isOn = null
+                OutlinedTextField(
+                    value = redeemCode,
+                    onValueChange = {
+                        redeemCode = it.uppercase(Locale.US)
+                            .filter { c -> c in 'A'..'Z' || c in '0'..'9' }
+                            .take(16)
+                        redeemError = null
+                        redeemMessage = null
+                    },
+                    label = { Text("Extra-child code") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                    enabled = !redeemBusy,
+                    isError = redeemError != null,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                if (!state.adminUnlocked) {
-                    ParentDivider()
-                    CardRow(
-                        symbol = Icons.Rounded.VpnKey,
-                        title = "Admin Login",
-                        showsChevron = false,
-                        onClick = {
-                            adminPassword = ""
-                            adminLimitText = ""
-                            adminError = null
-                            adminActionError = null
-                            showAdminLogin = true
-                        }
-                    )
-                } else {
-                    ParentDivider()
-                    CardRow(
-                        symbol = Icons.Rounded.VpnKey,
-                        title = "Change Limit",
-                        showsChevron = false,
-                        onClick = {
-                            adminPassword = ""
-                            adminLimitText = state.adminChildLimit?.toString() ?: ""
-                            adminError = null
-                            adminActionError = null
-                            showAdminLogin = true
-                        }
-                    )
-                    ParentDivider()
-                    CardRow(
-                        symbol = Icons.Rounded.Key,
-                        tint = palette.red,
-                        title = "Turn Off Admin",
-                        valueTint = palette.red,
-                        showsChevron = false,
-                        onClick = {
-                            adminActionError = null
-                            onAdminLock { ok, error ->
-                                if (!ok) adminActionError = error ?: "Could not turn admin access off."
+                GlassButton(
+                    text = if (redeemBusy) "Redeeming…" else "Redeem Code",
+                    onClick = {
+                        if (!redeemBusy) {
+                            redeemBusy = true
+                            redeemError = null
+                            redeemMessage = null
+                            onRedeemCode(redeemCode) { ok, message ->
+                                redeemBusy = false
+                                if (ok) {
+                                    redeemCode = ""
+                                    redeemMessage = message
+                                } else {
+                                    redeemError = message ?: "Could not redeem the extra-child code."
+                                }
                             }
                         }
-                    )
-                    if (state.adminLog.isNotEmpty()) {
-                        ParentDivider()
-                        state.adminLog.take(3).forEach { entry ->
-                            Text(
-                                adminLogLabel(entry),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.body,
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-                adminActionError?.let { message ->
-                    ParentDivider()
+                    },
+                    enabled = redeemCode.isNotBlank() && !redeemBusy,
+                    busy = redeemBusy,
+                    icon = Icons.Rounded.VpnKey
+                )
+                redeemError?.let { message ->
                     Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.red)
                 }
+                redeemMessage?.let { message ->
+                    Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
+                }
             }
+        }
+
+        CardGroup(
+            title = "Owner",
+            footer = "Owner tools are separate from this family link."
+        ) {
+            CardRow(
+                symbol = Icons.Rounded.Key,
+                title = "Owner Console",
+                onClick = {
+                    onOwnerClose()
+                    showOwner = true
+                }
+            )
         }
 
         if (onSwitchToChild != null) {
@@ -1220,76 +1229,21 @@ private fun SettingsPage(
 
     }
 
-    if (showAdminLogin) {
-        AlertDialog(
-            onDismissRequest = { if (!adminBusy) showAdminLogin = false },
-            title = { Text(if (state.adminUnlocked) "Change child limit" else "Admin login") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Enter the admin password. Leave the child limit empty for unlimited children, or enter 1 to 100.")
-                    OutlinedTextField(
-                        value = adminPassword,
-                        onValueChange = {
-                            adminPassword = it
-                            adminError = null
-                        },
-                        label = { Text("Admin password") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        isError = adminError != null,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = adminLimitText,
-                        onValueChange = {
-                            adminLimitText = it.filter { c -> c.isDigit() }.take(3)
-                            adminError = null
-                        },
-                        label = { Text("Child limit (blank = unlimited)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    adminError?.let { Text(it, color = palette.red, fontSize = 13.sp) }
+    if (showOwner) {
+        OwnerConsoleDialog(
+            state = state,
+            onClose = {
+                if (!state.ownerBusy) {
+                    showOwner = false
+                    onOwnerClose()
                 }
             },
-            confirmButton = {
-                TextButton(
-                    enabled = !adminBusy && adminPassword.isNotEmpty(),
-                    onClick = {
-                        val rawLimit = adminLimitText.trim()
-                        val limit = rawLimit.toIntOrNull()
-                        if (rawLimit.isNotEmpty() && (limit == null || limit !in 1..100)) {
-                            adminError = "Enter a child limit from 1 to 100, or leave it empty for unlimited."
-                            return@TextButton
-                        }
-                        adminBusy = true
-                        adminError = null
-                        onAdminLogin(adminPassword, limit) { unlocked, error ->
-                            adminBusy = false
-                            if (unlocked) {
-                                adminPassword = ""
-                                adminLimitText = ""
-                                showAdminLogin = false
-                            } else {
-                                adminError = error ?: "Could not change admin access."
-                            }
-                        }
-                    }
-                ) { Text(if (adminBusy) "Checking…" else "Save") }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !adminBusy,
-                    onClick = {
-                        adminPassword = ""
-                        adminLimitText = ""
-                        adminError = null
-                        showAdminLogin = false
-                    }
-                ) { Text("Cancel") }
-            }
+            onLogin = onOwnerLogin,
+            onLogout = onOwnerLogout,
+            onCreate = onOwnerCreate,
+            onRevoke = onOwnerRevoke,
+            onExpire = onOwnerExpire,
+            onDismissCode = onOwnerDismissCode
         )
     }
 
@@ -3195,15 +3149,302 @@ private fun expiryText(until: Long?): String {
     return "Until " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(until))
 }
 
-private fun adminLogLabel(entry: AdminLogEntry): String {
-    val action = when (entry.action) {
-        "unlock" -> "Admin access turned on"
-        "limit" -> if (entry.limit == null) "Child limit set to unlimited" else "Child limit set to ${entry.limit}"
-        "lock" -> "Admin access turned off"
-        else -> entry.action
+@Composable
+private fun OwnerConsoleDialog(
+    state: ParentModel.State,
+    onClose: () -> Unit,
+    onLogin: (String) -> Unit,
+    onLogout: () -> Unit,
+    onCreate: (Int, Int, String) -> Unit,
+    onRevoke: (String) -> Unit,
+    onExpire: () -> Unit,
+    onDismissCode: () -> Unit
+) {
+    val p = palette
+    val clipboard = LocalClipboardManager.current
+    var ownerPassword by remember { mutableStateOf("") }
+    var extraText by remember { mutableStateOf("5") }
+    var daysText by remember { mutableStateOf("30") }
+    var note by remember { mutableStateOf("") }
+    var formError by remember { mutableStateOf<String?>(null) }
+    var copied by remember { mutableStateOf(false) }
+    val signedIn = state.ownerToken != null
+    val expiresDate = remember(state.ownerExpiresAt) {
+        if (state.ownerExpiresAt > 0) dateTimeText(state.ownerExpiresAt) else ""
     }
-    return "$action · ${dateText(entry.at)}"
+
+    // Never keep the owner password when the app goes to the background.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { ownerPassword = "" }
+    LaunchedEffect(state.ownerToken, state.ownerExpiresAt) {
+        if (state.ownerToken == null) return@LaunchedEffect
+        val remaining = state.ownerExpiresAt - System.currentTimeMillis()
+        if (remaining > 0) delay(remaining + 50)
+        onExpire()
+    }
+    LaunchedEffect(state.lastCreatedOwnerCode) { copied = false }
+
+    Dialog(
+        onDismissRequest = { if (!state.ownerBusy) onClose() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        ParentDetailScreen(
+            symbol = Icons.Rounded.VerifiedUser,
+            title = "Owner",
+            subtitle = "Owner-only console",
+            isBusy = state.ownerBusy,
+            onBack = { if (!state.ownerBusy) onClose() }
+        ) {
+            if (!signedIn) {
+                CardGroup(
+                    title = "Owner sign in",
+                    footer = "The owner password is not an extra-child code. Only the owner can make codes. If the owner password is lost, set a new OWNER_PASSWORD_HASH in Cloudflare."
+                ) {
+                    Text(
+                        "Sign in with the owner password to make extra-child codes. This works even when this phone is not linked to a family.",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.body
+                    )
+                    OutlinedTextField(
+                        value = ownerPassword,
+                        onValueChange = { ownerPassword = it },
+                        label = { Text("Owner password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        enabled = !state.ownerBusy,
+                        isError = state.ownerError != null,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    state.ownerError?.let { message ->
+                        Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.red)
+                    }
+                    GlassButton(
+                        text = if (state.ownerBusy) "Signing in…" else "Sign In",
+                        onClick = {
+                            val password = ownerPassword
+                            ownerPassword = ""
+                            onLogin(password)
+                        },
+                        enabled = ownerPassword.isNotEmpty() && !state.ownerBusy,
+                        busy = state.ownerBusy,
+                        icon = Icons.Rounded.Key
+                    )
+                }
+            } else {
+                CardGroup(
+                    title = "Owner session",
+                    footer = "The owner password is never saved on this phone."
+                ) {
+                    Text("Signed in as owner", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = p.ink)
+                    Text("Session ends: $expiresDate", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+                    GlassButton(
+                        text = "Sign Out",
+                        onClick = onLogout,
+                        prominent = false,
+                        enabled = !state.ownerBusy,
+                        icon = Icons.Rounded.Lock
+                    )
+                }
+
+                state.lastCreatedOwnerCode?.let { code ->
+                    CardGroup(
+                        title = "New extra-child code",
+                        footer = "Copy this code now. It cannot be shown again after you close this screen. Treat it like cash until it is redeemed."
+                    ) {
+                        Text(
+                            code,
+                            color = p.accent,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(p.accent.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                                .padding(vertical = 14.dp)
+                        )
+                        GlassButton(
+                            text = if (copied) "Copied" else "Copy Code",
+                            onClick = {
+                                clipboard.setText(AnnotatedString(code))
+                                copied = true
+                            },
+                            icon = Icons.Rounded.ContentCopy
+                        )
+                        GlassButton(
+                            text = "I Have Saved It",
+                            onClick = onDismissCode,
+                            prominent = false
+                        )
+                    }
+                }
+
+                state.ownerMessage?.let { message ->
+                    NoticeCard(
+                        symbol = Icons.Rounded.CheckCircle,
+                        title = "Owner console",
+                        message = message,
+                        tint = p.accent
+                    )
+                }
+                state.ownerError?.let { message ->
+                    NoticeCard(
+                        symbol = Icons.Rounded.Warning,
+                        title = "Owner console error",
+                        message = message,
+                        tint = p.red
+                    )
+                }
+
+                CardGroup(
+                    title = "Make an extra-child code",
+                    footer = "A code gives 1 to 100 extra places. It works once and can be revoked until it is used."
+                ) {
+                    OutlinedTextField(
+                        value = extraText,
+                        onValueChange = {
+                            extraText = it.filter { c -> c.isDigit() }.take(3)
+                            formError = null
+                        },
+                        label = { Text("Extra places (1 to 100)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        enabled = !state.ownerBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = daysText,
+                        onValueChange = {
+                            daysText = it.filter { c -> c.isDigit() }.take(3)
+                            formError = null
+                        },
+                        label = { Text("Days until expiry (1 to 180)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        enabled = !state.ownerBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it.take(80) },
+                        label = { Text("Private note") },
+                        singleLine = true,
+                        enabled = !state.ownerBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    formError?.let { message ->
+                        Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.red)
+                    }
+                    GlassButton(
+                        text = if (state.ownerBusy) "Working…" else "Create Code",
+                        onClick = {
+                            val places = extraText.trim().toIntOrNull()
+                            val days = daysText.trim().toIntOrNull()
+                            when {
+                                places == null || places !in 1..100 -> {
+                                    formError = "Enter 1 to 100 extra places."
+                                }
+                                days == null || days !in 1..180 -> {
+                                    formError = "Enter 1 to 180 days."
+                                }
+                                else -> {
+                                    formError = null
+                                    onCreate(places, days, note.trim().take(80))
+                                    note = ""
+                                }
+                            }
+                        },
+                        enabled = !state.ownerBusy,
+                        busy = state.ownerBusy,
+                        icon = Icons.Rounded.Add
+                    )
+                }
+
+                CardGroup(
+                    title = "Extra-child codes",
+                    footer = "The full code is shown only once, when it is created."
+                ) {
+                    if (state.ownerCodes.isEmpty() && !state.ownerBusy) {
+                        Text("No codes yet.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+                    } else {
+                        state.ownerCodes.forEachIndexed { index, code ->
+                            if (index > 0) ParentDivider()
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    code.note.ifBlank { "No note" },
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.ink
+                                )
+                                Text(
+                                    "${code.extraChildren} extra places · ${ownerCodeStatusLabel(code.status)}",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (code.status == "active") p.accent else p.body
+                                )
+                                Text(
+                                    "Expires ${dateTimeText(code.expiresAt)}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.body
+                                )
+                                val usedAt = code.redeemedAt
+                                if (code.status == "used" && usedAt != null) {
+                                    Text(
+                                        "Redeemed ${dateTimeText(usedAt)}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.body
+                                    )
+                                }
+                                val revokedAt = code.revokedAt
+                                if (code.status == "revoked" && revokedAt != null) {
+                                    Text(
+                                        "Revoked ${dateTimeText(revokedAt)}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.body
+                                    )
+                                }
+                                code.redeemedByFamilyId?.let { familyId ->
+                                    Text(
+                                        "Redeemed by family: $familyId",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.body
+                                    )
+                                }
+                                if (code.status == "active") {
+                                    TextButton(
+                                        onClick = { onRevoke(code.id) },
+                                        enabled = !state.ownerBusy
+                                    ) {
+                                        Text("Revoke", color = p.red, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
+
+private fun ownerCodeStatusLabel(status: String): String = when (status) {
+    "active" -> "Active"
+    "used" -> "Used"
+    "revoked" -> "Revoked"
+    "expired" -> "Expired"
+    else -> status
+}
+
+private fun dateTimeText(ms: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
 
 private fun dateText(ms: Long): String =
     DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms))

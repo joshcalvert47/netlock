@@ -1,10 +1,12 @@
 // Netlock family link API. Stores only link data and settings, never browsing history.
 // Bind a KV namespace named NETLOCK in wrangler.toml.
 //
-// One family has up to 5 parent phones and up to 10 children. An admin login
-// on a parent phone lifts the child cap for that family. Data is split across
-// small keys so that a child phone writing status never overwrites settings a
-// parent phone is writing (KV has no transactions).
+// One family has up to 5 parent phones and a base cap of 10 children. The owner
+// can make one-time extra-child codes. A parent phone redeems a code to add
+// places to its family. Owner data and credits live in D1 (ADMIN_DB) so a code
+// cannot be redeemed twice at the same moment. Family data stays in KV, split
+// across small keys so that a child phone writing status never overwrites
+// settings a parent phone is writing.
 //
 // Push (optional): set these Worker secrets to turn on remote push.
 //   APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID, APNS_TOPIC_PARENT, APNS_TOPIC_CHILD,
@@ -18,13 +20,19 @@ const TOKEN_LIFE_MS = 400 * 24 * 60 * 60 * 1000;
 const TOKEN_RENEW_BEFORE_MS = 30 * 24 * 60 * 60 * 1000;
 const UNCLAIMED_LIFE_SECONDS = 24 * 60 * 60;
 const MAX_CHILDREN = 10;
-const MAX_CUSTOM_CHILDREN = 100;
+const MAX_EXTRA_PER_CODE = 100;
+const MAX_EXTRA_TOTAL = 500;
 const MAX_PARENTS = 5;
-// Fallback for the admin login password. Set the ADMIN_PASSWORD Worker secret
-// to use a different password without changing the code.
-const DEFAULT_ADMIN_PASSWORD = "Starwars6969.";
-const ADMIN_TRIES = 5;
-const ADMIN_WINDOW_SECONDS = 15 * 60;
+const EXTRA_CODE_LENGTH = 16;
+const EXTRA_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const EXTRA_CODE_DAYS_DEFAULT = 30;
+const EXTRA_CODE_DAYS_MAX = 180;
+const OWNER_SESSION_LIFE_MS = 12 * 60 * 60 * 1000;
+const OWNER_TRIES = 5;
+const OWNER_WINDOW_SECONDS = 15 * 60;
+const REDEEM_FAMILY_TRIES = 5;
+const REDEEM_IP_TRIES = 10;
+const REDEEM_WINDOW_SECONDS = 15 * 60;
 const CLAIM_LIMIT = 20;
 const CLAIM_WINDOW_SECONDS = 3600;
 const CODE_TRIES = 5;
@@ -77,11 +85,11 @@ function json(data, status = 200, env = {}, request = null) {
   });
 }
 
-function randomText(length) {
+function randomText(length, alphabet = CODE_ALPHABET) {
   const bytes = new Uint8Array(length);
   crypto.getRandomValues(bytes);
   let out = "";
-  for (const b of bytes) out += CODE_ALPHABET[b % CODE_ALPHABET.length];
+  for (const b of bytes) out += alphabet[b % alphabet.length];
   return out;
 }
 
@@ -130,6 +138,127 @@ function cleanName(raw, fallback) {
 
 function normaliseCode(raw) {
   return String(raw ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+// MARK: - Owner password and extra-child codes
+
+function bytesToHex(bytes) {
+  return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex) {
+  const clean = String(hex || "");
+  if (clean.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(clean)) return null;
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i += 1) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+/// Parses the OWNER_PASSWORD_HASH secret: pbkdf2_sha256$iterations$saltHex$hashHex.
+function parseOwnerHash(value) {
+  const parts = String(value || "").split("$");
+  if (parts.length !== 4 || parts[0] !== "pbkdf2_sha256") return null;
+  const iterations = Number(parts[1]);
+  const salt = hexToBytes(parts[2]);
+  const hash = hexToBytes(parts[3]);
+  if (!Number.isInteger(iterations) || iterations < 10000 || iterations > 1000000) return null;
+  if (!salt || salt.length < 8 || salt.length > 64) return null;
+  if (!hash || hash.length !== 32) return null;
+  return { iterations, salt, hashHex: String(parts[3]).toLowerCase() };
+}
+
+async function verifyOwnerPassword(password, stored) {
+  const parsed = parseOwnerHash(stored);
+  if (!parsed || typeof password !== "string" || !password) return false;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: parsed.salt, iterations: parsed.iterations, hash: "SHA-256" },
+    key,
+    256
+  );
+  return timingSafeEqual(bytesToHex(bits), parsed.hashHex);
+}
+
+/// Changing OWNER_PASSWORD_HASH changes this value, so old owner sessions stop.
+async function ownerPasswordVersion(env) {
+  return sha256(String(env.OWNER_PASSWORD_HASH || ""));
+}
+
+function ownerIsConfigured(env) {
+  return !!env.ADMIN_DB && !!parseOwnerHash(env.OWNER_PASSWORD_HASH);
+}
+
+function normaliseExtraChildCode(raw) {
+  return String(raw ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function isExtraChildCode(code) {
+  return new RegExp(`^[${EXTRA_CODE_ALPHABET}]{${EXTRA_CODE_LENGTH}}$`).test(code);
+}
+
+function formatExtraChildCode(code) {
+  return code.match(/.{1,4}/g)?.join("-") || code;
+}
+
+function publicCodeRecord(row, now = Date.now()) {
+  const revokedAt = row.revoked_at == null ? null : Number(row.revoked_at);
+  const redeemedAt = row.redeemed_at == null ? null : Number(row.redeemed_at);
+  let status = "active";
+  if (revokedAt) status = "revoked";
+  else if (redeemedAt) status = "used";
+  else if (Number(row.expires_at) <= now) status = "expired";
+  return {
+    id: row.id,
+    extraChildren: Number(row.extra_children),
+    note: row.note || "",
+    createdAt: Number(row.created_at),
+    expiresAt: Number(row.expires_at),
+    revokedAt,
+    redeemedAt,
+    redeemedByFamilyId: row.redeemed_by_family_id || null,
+    status,
+  };
+}
+
+async function getExtraChildren(env, familyId) {
+  if (!env.ADMIN_DB || !familyId) return 0;
+  try {
+    const row = await env.ADMIN_DB.prepare(
+      "SELECT extra_children FROM family_credits WHERE family_id = ?"
+    ).bind(familyId).first();
+    const n = Number(row?.extra_children) || 0;
+    return Math.min(MAX_EXTRA_TOTAL, Math.max(0, Math.floor(n)));
+  } catch (error) {
+    // Credits live in D1. If it is down, the family keeps the base cap.
+    console.warn("Could not read family credits.");
+    return 0;
+  }
+}
+
+async function writeOwnerAudit(env, action, targetId = null, familyId = null, detail = "") {
+  await env.ADMIN_DB.prepare(
+    "INSERT INTO owner_audit (id, at, action, target_id, family_id, detail) VALUES (?, ?, ?, ?, ?, ?)"
+  ).bind(randomToken().slice(0, 24), Date.now(), action, targetId, familyId, detail).run();
+}
+
+async function ownerSession(env, request) {
+  if (!ownerIsConfigured(env)) return null;
+  const header = request.headers.get("authorization") || "";
+  const token = header.replace(/^Bearer\s+/i, "").trim();
+  if (!token) return null;
+  const tokenHash = await sha256(token);
+  const row = await env.ADMIN_DB.prepare(
+    "SELECT password_version, expires_at FROM owner_sessions WHERE token_hash = ?"
+  ).bind(tokenHash).first();
+  if (!row || Number(row.expires_at) <= Date.now()) return null;
+  if (!timingSafeEqual(String(row.password_version), await ownerPasswordVersion(env))) return null;
+  return { token, tokenHash, expiresAt: Number(row.expires_at) };
 }
 
 function normaliseDomain(raw) {
@@ -436,7 +565,9 @@ const keyPairLock = (code) => `pairlock:${code}`;
 const keyPairTries = (code) => `pairtries:${code}`;
 const keyClaimFail = (ip) => `claimfail:${ip}`;
 const keyStartFail = (ip) => `startfail:${ip}`;
-const keyAdminFail = (ip) => `adminfail:${ip}`;
+const keyOwnerFail = (ip) => `ownerfail:${ip}`;
+const keyRedeemFailFamily = (familyId) => `redeemfail:family:${familyId}`;
+const keyRedeemFailIp = (ip) => `redeemfail:ip:${ip}`;
 const pushDeviceId = (token) => sha256(token).then((hash) => hash.slice(0, 16));
 
 // MARK: - Auth
@@ -698,25 +829,6 @@ async function listKeys(env, prefix) {
 async function parentCount(env, familyId) {
   const keys = await listKeys(env, `family:${familyId}:parent:`);
   return keys.length;
-}
-
-function childCap(family) {
-  if (!family || family.admin !== true) return MAX_CHILDREN;
-  const limit = family.childLimit;
-  if (limit === null || limit === undefined) return Infinity;
-  const n = Number(limit);
-  return Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), MAX_CUSTOM_CHILDREN) : Infinity;
-}
-
-function publicFamily(family) {
-  const admin = !!(family && family.admin === true);
-  const cap = childCap(family);
-  return {
-    admin,
-    childLimit: admin && Number.isFinite(cap) ? cap : null,
-    maxChildren: Number.isFinite(cap) ? cap : null,
-    adminLog: Array.isArray(family?.adminLog) ? family.adminLog.slice(0, 20) : [],
-  };
 }
 
 /// Creates a parent token for a family, hashed at rest.
@@ -1045,6 +1157,140 @@ async function route(request, env, ctx) {
       return ok({ ok: true });
     }
 
+    // MARK: Owner console (owner password only; never a parent token)
+
+    if (path === "/owner/login" && method === "POST") {
+      if (!ownerIsConfigured(env)) return fail("Owner login is not set up.", 503);
+      const ip = request.headers.get("cf-connecting-ip") || "unknown";
+      const failKey = keyOwnerFail(ip);
+      if (await counterOver(env, failKey, OWNER_TRIES)) {
+        return fail("Too many wrong owner passwords. Try again later.", 429);
+      }
+      const body = await readJson(request);
+      const password = typeof body.password === "string" ? body.password : "";
+      if (!(await verifyOwnerPassword(password, env.OWNER_PASSWORD_HASH))) {
+        await bumpCounter(env, failKey, OWNER_TRIES, OWNER_WINDOW_SECONDS * 1000);
+        return fail("Wrong owner password.", 401);
+      }
+      const now = Date.now();
+      const token = randomToken();
+      const tokenHash = await sha256(token);
+      const expiresAt = now + OWNER_SESSION_LIFE_MS;
+      const passwordVersion = await ownerPasswordVersion(env);
+      await env.ADMIN_DB.batch([
+        env.ADMIN_DB.prepare("DELETE FROM owner_sessions WHERE expires_at <= ?").bind(now),
+        env.ADMIN_DB.prepare(
+          "INSERT INTO owner_sessions (token_hash, password_version, created_at, expires_at) VALUES (?, ?, ?, ?)"
+        ).bind(tokenHash, passwordVersion, now, expiresAt),
+        env.ADMIN_DB.prepare(
+          "INSERT INTO owner_audit (id, at, action, target_id, family_id, detail) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(randomToken().slice(0, 24), now, "login", null, null, "Owner signed in."),
+      ]);
+      await env.NETLOCK.delete(failKey);
+      return ok({ token, expiresAt });
+    }
+
+    if (path === "/owner/logout" && method === "POST") {
+      const owner = await ownerSession(env, request);
+      if (!owner) return fail("Owner sign-in is invalid or has expired.", 401);
+      await env.ADMIN_DB.prepare("DELETE FROM owner_sessions WHERE token_hash = ?").bind(owner.tokenHash).run();
+      await writeOwnerAudit(env, "logout", owner.tokenHash.slice(0, 12), null, "Owner signed out.");
+      return ok({ ok: true });
+    }
+
+    if (path === "/owner/codes" && method === "GET") {
+      const owner = await ownerSession(env, request);
+      if (!owner) return fail("Owner sign-in is invalid or has expired.", 401);
+      const now = Date.now();
+      const result = await env.ADMIN_DB.prepare(
+        "SELECT id, extra_children, note, created_at, expires_at, revoked_at, redeemed_at, redeemed_by_family_id FROM extra_child_codes ORDER BY created_at DESC LIMIT 200"
+      ).all();
+      const codes = (result.results || []).map((row) => publicCodeRecord(row, now));
+      const totals = {
+        issued: codes.length,
+        active: 0,
+        used: 0,
+        revoked: 0,
+        expired: 0,
+        extraChildrenIssued: 0,
+        extraChildrenRedeemed: 0,
+      };
+      for (const entry of codes) {
+        totals[entry.status] += 1;
+        totals.extraChildrenIssued += entry.extraChildren;
+        if (entry.status === "used") totals.extraChildrenRedeemed += entry.extraChildren;
+      }
+      return ok({ codes, totals });
+    }
+
+    if (path === "/owner/codes" && method === "POST") {
+      const owner = await ownerSession(env, request);
+      if (!owner) return fail("Owner sign-in is invalid or has expired.", 401);
+      const body = await readJson(request);
+      const extraChildren = Number(body.extraChildren);
+      if (!Number.isInteger(extraChildren) || extraChildren < 1 || extraChildren > MAX_EXTRA_PER_CODE) {
+        return fail(`Enter extra places from 1 to ${MAX_EXTRA_PER_CODE}.`, 400);
+      }
+      const rawDays = body.expiresInDays === undefined || body.expiresInDays === null || body.expiresInDays === ""
+        ? EXTRA_CODE_DAYS_DEFAULT
+        : Number(body.expiresInDays);
+      if (!Number.isInteger(rawDays) || rawDays < 1 || rawDays > EXTRA_CODE_DAYS_MAX) {
+        return fail(`Enter days until expiry from 1 to ${EXTRA_CODE_DAYS_MAX}.`, 400);
+      }
+      const note = String(body.note ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80);
+      const now = Date.now();
+      const expiresAt = now + rawDays * 24 * 60 * 60 * 1000;
+      const id = randomToken().slice(0, 16);
+      const code = randomText(EXTRA_CODE_LENGTH, EXTRA_CODE_ALPHABET);
+      const codeHash = await sha256(code);
+      const row = {
+        id,
+        extra_children: extraChildren,
+        note,
+        created_at: now,
+        expires_at: expiresAt,
+        revoked_at: null,
+        redeemed_at: null,
+        redeemed_by_family_id: null,
+      };
+      await env.ADMIN_DB.batch([
+        env.ADMIN_DB.prepare(
+          "INSERT INTO extra_child_codes (id, code_hash, extra_children, note, created_at, expires_at, revoked_at, redeemed_at, redeemed_by_family_id) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL)"
+        ).bind(id, codeHash, extraChildren, note, now, expiresAt),
+        env.ADMIN_DB.prepare(
+          "INSERT INTO owner_audit (id, at, action, target_id, family_id, detail) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(
+          randomToken().slice(0, 24),
+          now,
+          "code_created",
+          id,
+          null,
+          `Extra-child code made for ${extraChildren} places.`
+        ),
+      ]);
+      return ok({ code: formatExtraChildCode(code), record: publicCodeRecord(row, now) }, 201);
+    }
+
+    const revokeCodeMatch = path.match(/^\/owner\/codes\/([A-Za-z0-9]+)\/revoke$/);
+    if (revokeCodeMatch && method === "POST") {
+      const owner = await ownerSession(env, request);
+      if (!owner) return fail("Owner sign-in is invalid or has expired.", 401);
+      const id = revokeCodeMatch[1];
+      const now = Date.now();
+      const result = await env.ADMIN_DB.prepare(
+        "UPDATE extra_child_codes SET revoked_at = ? WHERE id = ? AND redeemed_at IS NULL AND revoked_at IS NULL"
+      ).bind(now, id).run();
+      const row = await env.ADMIN_DB.prepare(
+        "SELECT id, extra_children, note, created_at, expires_at, revoked_at, redeemed_at, redeemed_by_family_id FROM extra_child_codes WHERE id = ?"
+      ).bind(id).first();
+      if (!row) return fail("That code was not found.", 404);
+      if (Number(result?.meta?.changes || 0) !== 1) {
+        return fail(row.redeemed_at ? "This code was already used." : "This code is already revoked.", 409);
+      }
+      await writeOwnerAudit(env, "code_revoked", id, null, "Unused extra-child code revoked.");
+      return ok({ record: publicCodeRecord(row, now) });
+    }
+
     // Child starts a link. The child phone keeps childId and secret; the
     // parent only ever sees the 8-character code.
     if (path === "/pair/start" && method === "POST") {
@@ -1174,15 +1420,16 @@ async function route(request, env, ctx) {
       const already = await env.NETLOCK.get(keyMember(familyId, childId), "json");
       if (!already) {
         // Count the index only; loading every child here would cost more reads.
+        // Extra places come from D1 in the same way as GET /children.
         const ids = await familyChildIds(env, familyId);
-        const family = await env.NETLOCK.get(keyFamily(familyId), "json");
-        const cap = childCap(family);
+        const extraChildren = await getExtraChildren(env, familyId);
+        const cap = MAX_CHILDREN + extraChildren;
         if (ids.length >= cap) {
           await env.NETLOCK.delete(keyPairLock(code));
-          const message = family?.admin
-            ? `This family already has ${cap} children.`
-            : `This parent phone already has ${MAX_CHILDREN} children.`;
-          return fail(message, 409);
+          return fail(
+            "This family has reached its child limit. Redeem an extra-child code in Settings to add more places.",
+            409
+          );
         }
       }
 
@@ -1223,23 +1470,85 @@ async function route(request, env, ctx) {
       return ok({ token, expiresAt, familyId, childId, child, children: merged });
     }
 
-    // Parent: list every linked child.
+    // Parent: list every linked child and the family's extra places.
     if (path === "/children" && method === "GET") {
       const session = await parentSession(env, request);
       if (!session) return fail("This parent link has expired. Pair a child again.", 401);
-      const [children, family, alerts] = await Promise.all([
+      const [children, alerts, extraChildren] = await Promise.all([
         listChildren(env, session.familyId),
-        env.NETLOCK.get(keyFamily(session.familyId), "json"),
         env.NETLOCK.get(keyParentAlerts(session.familyId, session.deviceId), "json"),
+        getExtraChildren(env, session.familyId),
       ]);
       return ok({
         familyId: session.familyId,
         expiresAt: session.expiresAt,
         renewSoon: session.expiresAt - Date.now() < TOKEN_RENEW_BEFORE_MS,
         alertFilters: cleanAlertFilters(alerts),
-        ...publicFamily(family),
+        extraChildren,
+        maxChildren: MAX_CHILDREN + extraChildren,
+        childCount: children.length,
         children,
       });
+    }
+
+    // Parent: redeem a one-time extra-child code for this family.
+    if (path === "/family/redeem" && method === "POST") {
+      const session = await parentSession(env, request);
+      if (!session) return fail("This parent link has expired. Pair a child again.", 401);
+      if (!ownerIsConfigured(env)) return fail("Extra-child codes are not available. Try again.", 503);
+      const ip = request.headers.get("cf-connecting-ip") || "unknown";
+      const familyFailKey = keyRedeemFailFamily(session.familyId);
+      const ipFailKey = keyRedeemFailIp(ip);
+      if (await counterOver(env, familyFailKey, REDEEM_FAMILY_TRIES) || await counterOver(env, ipFailKey, REDEEM_IP_TRIES)) {
+        return fail("Too many wrong extra-child codes. Try again later.", 429);
+      }
+      const body = await readJson(request);
+      const code = normaliseExtraChildCode(body.code);
+      const badAnswer = async () => {
+        await Promise.all([
+          bumpCounter(env, familyFailKey, REDEEM_FAMILY_TRIES, REDEEM_WINDOW_SECONDS * 1000),
+          bumpCounter(env, ipFailKey, REDEEM_IP_TRIES, REDEEM_WINDOW_SECONDS * 1000),
+        ]);
+        return fail("That code is wrong, used, revoked, or expired.", 404);
+      };
+      if (!isExtraChildCode(code)) return badAnswer();
+      const codeHash = await sha256(code);
+      const now = Date.now();
+      let changes = 0;
+      try {
+        const result = await env.ADMIN_DB.prepare(
+          "UPDATE extra_child_codes SET redeemed_at = ?, redeemed_by_family_id = ? WHERE code_hash = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > ?"
+        ).bind(now, session.familyId, codeHash, now).run();
+        changes = Number(result?.meta?.changes || 0);
+      } catch (error) {
+        const message = String(error && error.message ? error.message : error);
+        if (/FAMILY_LIMIT/.test(message)) {
+          return fail("This family cannot hold more extra places.", 409);
+        }
+        console.warn("Extra-child code redemption failed.");
+        return fail("Extra-child codes are not available. Try again.", 503);
+      }
+      if (changes !== 1) return badAnswer();
+      try {
+        const [row, credit, childIds] = await Promise.all([
+          env.ADMIN_DB.prepare("SELECT extra_children FROM extra_child_codes WHERE code_hash = ?").bind(codeHash).first(),
+          env.ADMIN_DB.prepare("SELECT extra_children FROM family_credits WHERE family_id = ?").bind(session.familyId).first(),
+          familyChildIds(env, session.familyId),
+        ]);
+        if (!row || !credit) throw new Error("Missing credit after redeem");
+        const extraChildren = Number(row.extra_children);
+        const totalExtraChildren = Number(credit.extra_children);
+        await Promise.all([env.NETLOCK.delete(familyFailKey), env.NETLOCK.delete(ipFailKey)]);
+        return ok({
+          extraChildren,
+          totalExtraChildren,
+          maxChildren: MAX_CHILDREN + totalExtraChildren,
+          childCount: childIds.length,
+        });
+      } catch (error) {
+        console.warn("Extra-child code redeemed, but the new credit could not be read.");
+        return fail("Code redeemed. Refresh to see the new limit.", 503);
+      }
     }
 
     // Parent: choose which child alerts notify this parent phone.
@@ -1337,67 +1646,10 @@ async function route(request, env, ctx) {
       return ok({ ok: true });
     }
 
-    // Parent: unlock unlimited children for this family with the admin
-    // password. The password is checked only here, never stored in the apps.
-    if (path === "/admin/unlock" && method === "POST") {
-      const session = await parentSession(env, request);
-      if (!session) return fail("This parent link has expired. Pair a child again.", 401);
-      const ip = request.headers.get("cf-connecting-ip") || "unknown";
-      const failKey = keyAdminFail(ip);
-      if (await counterOver(env, failKey, ADMIN_TRIES)) {
-        return fail("Too many wrong admin passwords. Try again later.", 429);
-      }
-      const body = await readJson(request);
-      const password = typeof body.password === "string" ? body.password : "";
-      const expected = String(env.ADMIN_PASSWORD || DEFAULT_ADMIN_PASSWORD);
-      if (!timingSafeEqual(password, expected)) {
-        await bumpCounter(env, failKey, ADMIN_TRIES, ADMIN_WINDOW_SECONDS * 1000);
-        return fail("Wrong admin password.", 403);
-      }
-      const family = (await env.NETLOCK.get(keyFamily(session.familyId), "json")) || {
-        name: "Parent phone",
-        createdAt: Date.now(),
-      };
-      let childLimit = null;
-      const rawLimit = body.childLimit;
-      if (rawLimit !== undefined && rawLimit !== null && rawLimit !== "") {
-        const n = Number(rawLimit);
-        if (!Number.isInteger(n) || n < 1 || n > MAX_CUSTOM_CHILDREN) {
-          return fail(`Enter a child limit from 1 to ${MAX_CUSTOM_CHILDREN}, or leave it empty for unlimited.`, 400);
-        }
-        childLimit = n;
-      }
-      const log = [
-        { action: family.admin === true ? "limit" : "unlock", at: Date.now(), limit: childLimit },
-        ...(Array.isArray(family.adminLog) ? family.adminLog : []),
-      ].slice(0, 20);
-      const updated = {
-        ...family,
-        admin: true,
-        adminAt: family.adminAt || Date.now(),
-        childLimit,
-        adminLog: log,
-      };
-      await env.NETLOCK.put(keyFamily(session.familyId), JSON.stringify(updated));
-      await env.NETLOCK.delete(failKey);
-      return ok(publicFamily(updated));
-    }
-
-    // Parent: turn admin access off again. Existing children stay linked.
-    if (path === "/admin/lock" && method === "POST") {
-      const session = await parentSession(env, request);
-      if (!session) return fail("This parent link has expired. Pair a child again.", 401);
-      const family = (await env.NETLOCK.get(keyFamily(session.familyId), "json")) || {
-        name: "Parent phone",
-        createdAt: Date.now(),
-      };
-      const log = [
-        { action: "lock", at: Date.now(), limit: null },
-        ...(Array.isArray(family.adminLog) ? family.adminLog : []),
-      ].slice(0, 20);
-      const updated = { ...family, admin: false, childLimit: null, adminLog: log };
-      await env.NETLOCK.put(keyFamily(session.familyId), JSON.stringify(updated));
-      return ok(publicFamily(updated));
+    // The old family admin routes are gone. The owner password now lives only
+    // in the owner console, and extra places come from redeemed codes.
+    if (path === "/admin/unlock" || path === "/admin/lock") {
+      return fail("Admin access moved to Extra-child codes. Update the app.", 410);
     }
 
     // Parent: remove every other parent phone from this family. This phone
@@ -1477,6 +1729,13 @@ async function route(request, env, ctx) {
     if (path === "/family/delete" && method === "POST") {
       const session = await parentSession(env, request);
       if (!session) return fail("This parent link has expired. Pair a child again.", 401);
+      if (env.ADMIN_DB) {
+        try {
+          await env.ADMIN_DB.prepare("DELETE FROM family_credits WHERE family_id = ?").bind(session.familyId).run();
+        } catch (error) {
+          return fail("Extra-child data is not available. Try again.", 503);
+        }
+      }
       const childIds = await familyChildIds(env, session.familyId);
       for (const childId of childIds) {
         await Promise.all([deleteChild(env, childId), env.NETLOCK.delete(keyMember(session.familyId, childId))]);

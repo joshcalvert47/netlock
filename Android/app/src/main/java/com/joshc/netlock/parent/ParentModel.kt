@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.Locale
 import kotlin.coroutines.resume
 
 data class AlertItem(val child: ChildRecord, val event: ChildEvent)
@@ -46,10 +47,17 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         val pendingRefreshed: Boolean = false,
         val pushOn: Boolean = false,
         val isOffline: Boolean = false,
-        val adminUnlocked: Boolean = false,
-        val adminChildLimit: Int? = null,
-        val adminMaxChildren: Int? = null,
-        val adminLog: List<AdminLogEntry> = emptyList(),
+        val extraChildren: Int = 0,
+        val maxChildren: Int = 10,
+        val childCount: Int = 0,
+        val ownerToken: String? = null,
+        val ownerExpiresAt: Long = 0L,
+        val ownerCodes: List<OwnerCode> = emptyList(),
+        val ownerTotals: OwnerTotals = OwnerTotals(),
+        val ownerBusy: Boolean = false,
+        val ownerError: String? = null,
+        val ownerMessage: String? = null,
+        val lastCreatedOwnerCode: String? = null,
         val alertFilters: ParentAlertFilters = ParentAlertFilters()
     ) {
         val alerts: List<AlertItem>
@@ -78,8 +86,17 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
     private val pendingSettings = mutableMapOf<String, ChildSettings>()
     private val savingChildren = mutableSetOf<String>()
     private var claiming = false
+    private var redeeming = false
 
     private val cachedChildren: List<ChildRecord> = ParentAPI.parseCachedChildren(prefs.getString("cachedChildren", null))
+    private val storedOwnerExpiry = prefs.getLong("ownerExpiresAt", 0L)
+    private val storedOwnerToken: String? = SecretStore.get(appContext, "netlock_parent", "ownerToken")
+        ?.takeIf { storedOwnerExpiry > System.currentTimeMillis() }
+        ?: run {
+            SecretStore.remove(appContext, "netlock_parent", "ownerToken")
+            prefs.edit().remove("ownerExpiresAt").apply()
+            null
+        }
 
     /** The name of this phone, like "Sacha's phone". Falls back to the model. */
     private val defaultParentName: String
@@ -101,6 +118,8 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
             viewed = loadViewed(cachedChildren),
             pushOn = prefs.getBoolean("pushRegistered", false),
             isOffline = cachedChildren.isNotEmpty(),
+            ownerToken = storedOwnerToken,
+            ownerExpiresAt = if (storedOwnerToken != null) storedOwnerExpiry else 0L,
             alertFilters = ParentAlertFiltersStore.load(appContext)
         )
     )
@@ -112,6 +131,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
             refresh()
             registerPush()
         }
+        if (_state.value.ownerToken != null) refreshOwnerCodes()
     }
 
     private fun seenKey(childId: String) = "seen_$childId"
@@ -144,10 +164,9 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                     it.copy(
                         children = page.children,
                         viewed = loadViewed(page.children),
-                        adminUnlocked = page.admin,
-                        adminChildLimit = page.childLimit,
-                        adminMaxChildren = page.maxChildren,
-                        adminLog = page.adminLog,
+                        extraChildren = page.extraChildren,
+                        maxChildren = page.maxChildren,
+                        childCount = page.childCount,
                         alertFilters = page.alertFilters,
                         isLoading = false,
                         error = null,
@@ -318,60 +337,260 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(message = null, error = null) }
     }
 
-    /** Turns on admin access and sets the child limit after the server checks the password. */
-    fun unlockAdmin(password: String, childLimit: Int?, onResult: (Boolean, String?) -> Unit) {
+    /** Redeems a one-time code that adds child places to this family. */
+    fun redeemExtraChildCode(rawCode: String, onResult: (Boolean, String?) -> Unit) {
         val token = _state.value.token
         if (token == null) {
             onResult(false, "Link this parent phone first.")
             return
         }
-        if (password.isEmpty()) {
-            onResult(false, "Enter the admin password.")
+        val code = rawCode.uppercase(Locale.US).filter { it in 'A'..'Z' || it in '0'..'9' }
+        if (code.length != 16) {
+            onResult(false, "Enter the 16-character extra-child code.")
             return
         }
+        if (redeeming) return
+        redeeming = true
         viewModelScope.launch {
             try {
-                val result = ParentAPI.unlockAdmin(token, password, childLimit)
+                val result = ParentAPI.redeemExtraChildCode(token, code)
                 _state.update {
                     it.copy(
-                        adminUnlocked = result.admin,
-                        adminChildLimit = result.childLimit,
-                        adminMaxChildren = result.maxChildren,
-                        adminLog = result.adminLog
+                        extraChildren = result.totalExtraChildren,
+                        maxChildren = result.maxChildren,
+                        childCount = result.childCount
                     )
                 }
-                onResult(result.admin, if (result.admin) null else "Admin access was not turned on.")
+                val message = if (result.extraChildren == 1) {
+                    "Added 1 extra place. This family can now add up to ${result.maxChildren} children."
+                } else {
+                    "Added ${result.extraChildren} extra places. This family can now add up to ${result.maxChildren} children."
+                }
+                onResult(true, message)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 val apiError = error as? ParentApiError
-                if (apiError?.status == 401) disconnect()
-                onResult(false, error.message ?: "Could not turn on admin access.")
+                if (apiError?.status == 401) {
+                    disconnect()
+                    onResult(false, "The parent link expired. Add a child again to get a new link.")
+                } else {
+                    onResult(false, error.message ?: "Could not redeem the extra-child code.")
+                }
+            } finally {
+                redeeming = false
             }
         }
     }
 
-    /** Turns admin access off. Children already linked stay linked. */
-    fun lockAdmin(onResult: (Boolean, String?) -> Unit) {
-        val token = _state.value.token ?: return
+    // MARK: - Owner console
+
+    private fun validOwnerToken(): String? {
+        val current = _state.value
+        val token = current.ownerToken ?: return null
+        if (current.ownerExpiresAt <= System.currentTimeMillis()) {
+            expireOwnerSessionIfNeeded()
+            return null
+        }
+        return token
+    }
+
+    /** Ends the owner session locally when its expiry time has passed. */
+    fun expireOwnerSessionIfNeeded() {
+        val current = _state.value
+        if (current.ownerToken == null) return
+        if (current.ownerExpiresAt > System.currentTimeMillis()) return
+        clearOwnerSession("Owner sign-in expired. Sign in again.")
+    }
+
+    private fun clearOwnerSession(error: String? = null) {
+        SecretStore.remove(appContext, "netlock_parent", "ownerToken")
+        prefs.edit().remove("ownerExpiresAt").apply()
+        _state.update {
+            it.copy(
+                ownerToken = null,
+                ownerExpiresAt = 0L,
+                ownerCodes = emptyList(),
+                ownerTotals = OwnerTotals(),
+                ownerBusy = false,
+                ownerError = error,
+                ownerMessage = null,
+                lastCreatedOwnerCode = null
+            )
+        }
+    }
+
+    /** Signs in to the owner console. The password is sent once and never saved. */
+    fun ownerLogin(password: String) {
+        if (password.isEmpty()) {
+            _state.update { it.copy(ownerError = "Enter the owner password.") }
+            return
+        }
+        if (_state.value.ownerBusy) return
+        _state.update { it.copy(ownerBusy = true, ownerError = null, ownerMessage = null) }
         viewModelScope.launch {
             try {
-                val result = ParentAPI.lockAdmin(token)
+                val session = ParentAPI.ownerLogin(password)
+                if (session.token.isBlank() || session.expiresAt <= System.currentTimeMillis()) {
+                    _state.update { it.copy(ownerBusy = false, ownerError = "Could not sign in to the owner console.") }
+                    return@launch
+                }
+                SecretStore.put(appContext, "netlock_parent", "ownerToken", session.token)
+                prefs.edit().putLong("ownerExpiresAt", session.expiresAt).apply()
                 _state.update {
                     it.copy(
-                        adminUnlocked = result.admin,
-                        adminChildLimit = result.childLimit,
-                        adminMaxChildren = result.maxChildren,
-                        adminLog = result.adminLog
+                        ownerToken = session.token,
+                        ownerExpiresAt = session.expiresAt,
+                        ownerCodes = emptyList(),
+                        ownerTotals = OwnerTotals(),
+                        ownerError = null,
+                        ownerMessage = null,
+                        lastCreatedOwnerCode = null
                     )
                 }
-                onResult(true, null)
+                loadOwnerCodes(session.token)
             } catch (error: CancellationException) {
+                _state.update { it.copy(ownerBusy = false) }
                 throw error
             } catch (error: Exception) {
-                onResult(false, error.message ?: "Could not turn admin access off.")
+                _state.update {
+                    it.copy(ownerBusy = false, ownerError = error.message ?: "Could not sign in to the owner console.")
+                }
             }
         }
+    }
+
+    fun ownerLogout() {
+        val token = validOwnerToken()
+        clearOwnerSession()
+        if (token == null) return
+        viewModelScope.launch {
+            try {
+                ParentAPI.ownerLogout(token)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // The token is already forgotten here; the server copy expires on its own.
+            }
+        }
+    }
+
+    fun refreshOwnerCodes() {
+        val token = validOwnerToken() ?: return
+        if (_state.value.ownerBusy) return
+        viewModelScope.launch { loadOwnerCodes(token) }
+    }
+
+    private suspend fun loadOwnerCodes(token: String) {
+        _state.update { it.copy(ownerBusy = true, ownerError = null) }
+        try {
+            val page = ParentAPI.ownerCodes(token)
+            _state.update { current ->
+                if (current.ownerToken != token) current
+                else current.copy(ownerCodes = page.codes, ownerTotals = page.totals, ownerBusy = false)
+            }
+        } catch (error: CancellationException) {
+            _state.update { if (it.ownerToken == token) it.copy(ownerBusy = false) else it }
+            throw error
+        } catch (error: Exception) {
+            val apiError = error as? ParentApiError
+            if (apiError?.status == 401) {
+                clearOwnerSession("Owner sign-in expired. Sign in again.")
+            } else {
+                _state.update { current ->
+                    if (current.ownerToken != token) current
+                    else current.copy(ownerBusy = false, ownerError = error.message ?: "Could not load owner codes.")
+                }
+            }
+        }
+    }
+
+    fun createOwnerCode(extraChildren: Int, expiresInDays: Int, note: String) {
+        val token = validOwnerToken() ?: return
+        if (_state.value.ownerBusy) return
+        if (extraChildren !in 1..100) {
+            _state.update { it.copy(ownerError = "Enter 1 to 100 extra places.") }
+            return
+        }
+        if (expiresInDays !in 1..180) {
+            _state.update { it.copy(ownerError = "Enter 1 to 180 days.") }
+            return
+        }
+        _state.update { it.copy(ownerBusy = true, ownerError = null, ownerMessage = null) }
+        viewModelScope.launch {
+            try {
+                val created = ParentAPI.ownerCreateCode(token, extraChildren, expiresInDays, note.trim().take(80))
+                if (created.code.isBlank() || created.record.id.isBlank()) {
+                    _state.update { it.copy(ownerBusy = false, ownerError = "Could not create the extra-child code.") }
+                    return@launch
+                }
+                _state.update { current ->
+                    if (current.ownerToken != token) current
+                    else current.copy(
+                        lastCreatedOwnerCode = created.code,
+                        ownerCodes = listOf(created.record) + current.ownerCodes.filterNot { it.id == created.record.id },
+                        ownerMessage = "Extra-child code created. Copy it now.",
+                        ownerError = null,
+                        ownerBusy = false
+                    )
+                }
+            } catch (error: CancellationException) {
+                _state.update { if (it.ownerToken == token) it.copy(ownerBusy = false) else it }
+                throw error
+            } catch (error: Exception) {
+                val apiError = error as? ParentApiError
+                if (apiError?.status == 401) {
+                    clearOwnerSession("Owner sign-in expired. Sign in again.")
+                } else {
+                    _state.update { current ->
+                        if (current.ownerToken != token) current
+                        else current.copy(ownerBusy = false, ownerError = error.message ?: "Could not create the extra-child code.")
+                    }
+                }
+            }
+        }
+    }
+
+    fun revokeOwnerCode(id: String) {
+        val token = validOwnerToken() ?: return
+        if (_state.value.ownerBusy) return
+        _state.update { it.copy(ownerBusy = true, ownerError = null, ownerMessage = null) }
+        viewModelScope.launch {
+            try {
+                val record = ParentAPI.ownerRevokeCode(token, id)
+                _state.update { current ->
+                    if (current.ownerToken != token) current
+                    else current.copy(
+                        ownerCodes = current.ownerCodes.map { if (it.id == record.id) record else it },
+                        ownerMessage = "Code revoked.",
+                        ownerError = null,
+                        ownerBusy = false
+                    )
+                }
+            } catch (error: CancellationException) {
+                _state.update { if (it.ownerToken == token) it.copy(ownerBusy = false) else it }
+                throw error
+            } catch (error: Exception) {
+                val apiError = error as? ParentApiError
+                if (apiError?.status == 401) {
+                    clearOwnerSession("Owner sign-in expired. Sign in again.")
+                } else {
+                    _state.update { current ->
+                        if (current.ownerToken != token) current
+                        else current.copy(ownerBusy = false, ownerError = error.message ?: "Could not revoke the extra-child code.")
+                    }
+                }
+            }
+        }
+    }
+
+    /** Clears the one-time code and notices when the Owner screen closes. */
+    fun closeOwnerConsole() {
+        _state.update { it.copy(lastCreatedOwnerCode = null, ownerError = null, ownerMessage = null) }
+    }
+
+    fun dismissCreatedOwnerCode() {
+        _state.update { it.copy(lastCreatedOwnerCode = null, ownerMessage = null) }
     }
 
     /** Removes every other parent phone from this family. This phone stays linked. */
@@ -886,13 +1105,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
             .putBoolean("pushRegistered", false)
             .putString("registeredPush", null)
             .apply()
-        _state.update {
-            State(
-                parentName = it.parentName,
-                message = "This parent phone is disconnected.",
-                pendingChildId = null
-            )
-        }
+        _state.update { clearedParentState(it, "This parent phone is disconnected.") }
     }
 
     private fun clearLocal(message: String) {
@@ -902,20 +1115,29 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
             .putBoolean("pushRegistered", false)
             .putString("registeredPush", null)
             .apply()
-        _state.update {
-            State(
-                parentName = it.parentName,
-                message = message,
-                pendingChildId = null
-            )
-        }
+        _state.update { clearedParentState(it, message) }
     }
+
+    /** Drops the parent link but keeps a separate owner console session. */
+    private fun clearedParentState(current: State, message: String): State = State(
+        parentName = current.parentName,
+        message = message,
+        ownerToken = current.ownerToken,
+        ownerExpiresAt = current.ownerExpiresAt,
+        ownerCodes = current.ownerCodes,
+        ownerTotals = current.ownerTotals,
+        ownerError = current.ownerError,
+        ownerMessage = current.ownerMessage,
+        lastCreatedOwnerCode = current.lastCreatedOwnerCode
+    )
 
     /** Clears all local parent data after a factory reset on this phone. */
     fun resetLocalState() {
         pendingSettings.clear()
         savingChildren.clear()
         claiming = false
+        redeeming = false
+        SecretStore.remove(appContext, "netlock_parent", "ownerToken")
         prefs.edit().clear().apply()
         _state.value = State(parentName = defaultParentName)
     }

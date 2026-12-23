@@ -261,18 +261,43 @@ data class ChildBackup(
     val settings: ChildSettings
 )
 
-data class AdminLogEntry(
-    val action: String,
-    val at: Long,
-    val limit: Int? = null
+data class RedeemResult(
+    val extraChildren: Int,
+    val totalExtraChildren: Int,
+    val maxChildren: Int,
+    val childCount: Int
 )
 
-data class AdminState(
-    val admin: Boolean = false,
-    val childLimit: Int? = null,
-    val maxChildren: Int? = null,
-    val adminLog: List<AdminLogEntry> = emptyList()
+data class OwnerSession(val token: String, val expiresAt: Long)
+
+data class OwnerCode(
+    val id: String,
+    val extraChildren: Int,
+    val note: String,
+    val createdAt: Long,
+    val expiresAt: Long,
+    val revokedAt: Long? = null,
+    val redeemedAt: Long? = null,
+    val redeemedByFamilyId: String? = null,
+    val status: String = "active"
 )
+
+data class OwnerTotals(
+    val issued: Int = 0,
+    val active: Int = 0,
+    val used: Int = 0,
+    val revoked: Int = 0,
+    val expired: Int = 0,
+    val extraChildrenIssued: Int = 0,
+    val extraChildrenRedeemed: Int = 0
+)
+
+data class OwnerCodesPage(
+    val codes: List<OwnerCode> = emptyList(),
+    val totals: OwnerTotals = OwnerTotals()
+)
+
+data class OwnerCodeCreated(val code: String, val record: OwnerCode)
 
 data class BackupResult(val backups: List<ChildBackup>)
 
@@ -298,10 +323,9 @@ data class ChildrenPage(
     val children: List<ChildRecord>,
     val expiresAt: Long = 0,
     val renewSoon: Boolean = false,
-    val admin: Boolean = false,
-    val childLimit: Int? = null,
-    val maxChildren: Int? = null,
-    val adminLog: List<AdminLogEntry> = emptyList(),
+    val extraChildren: Int = 0,
+    val maxChildren: Int = 10,
+    val childCount: Int = children.size,
     val alertFilters: ParentAlertFilters = ParentAlertFilters()
 )
 
@@ -353,16 +377,86 @@ object ParentAPI {
     suspend fun children(token: String): ChildrenPage {
         val data = send("GET", "/children", token, null)
         val array = data.optJSONArray("children") ?: JSONArray()
+        val children = parseChildren(array)
         return ChildrenPage(
-            children = parseChildren(array),
+            children = children,
             expiresAt = data.optLong("expiresAt", 0),
             renewSoon = data.optBoolean("renewSoon", false),
-            admin = data.optBoolean("admin", false),
-            childLimit = if (data.has("childLimit") && !data.isNull("childLimit")) data.optInt("childLimit") else null,
-            maxChildren = if (data.has("maxChildren") && !data.isNull("maxChildren")) data.optInt("maxChildren") else null,
-            adminLog = parseAdminLog(data.optJSONArray("adminLog")),
+            extraChildren = data.optInt("extraChildren", 0),
+            maxChildren = data.optInt("maxChildren", 10),
+            childCount = data.optInt("childCount", children.size),
             alertFilters = ParentAlertFilters.fromJson(data.optJSONObject("alertFilters"))
         )
+    }
+
+    /** Redeems a one-time extra-child code for this family. */
+    suspend fun redeemExtraChildCode(token: String, code: String): RedeemResult {
+        val data = send("POST", "/family/redeem", token, JSONObject().put("code", code))
+        return RedeemResult(
+            extraChildren = data.optInt("extraChildren", 0),
+            totalExtraChildren = data.optInt("totalExtraChildren", 0),
+            maxChildren = data.optInt("maxChildren", 10),
+            childCount = data.optInt("childCount", 0)
+        )
+    }
+
+    // MARK: - Owner console
+
+    suspend fun ownerLogin(password: String): OwnerSession {
+        val data = send("POST", "/owner/login", null, JSONObject().put("password", password))
+        return OwnerSession(
+            token = data.optString("token"),
+            expiresAt = data.optLong("expiresAt", 0)
+        )
+    }
+
+    suspend fun ownerLogout(ownerToken: String) {
+        send("POST", "/owner/logout", ownerToken, JSONObject())
+    }
+
+    suspend fun ownerCodes(ownerToken: String): OwnerCodesPage {
+        val data = send("GET", "/owner/codes", ownerToken, null)
+        val codes = ArrayList<OwnerCode>()
+        data.optJSONArray("codes")?.let { array ->
+            for (index in 0 until array.length()) {
+                array.optJSONObject(index)?.let { codes.add(parseOwnerCode(it)) }
+            }
+        }
+        val totalsJson = data.optJSONObject("totals") ?: JSONObject()
+        return OwnerCodesPage(
+            codes = codes,
+            totals = OwnerTotals(
+                issued = totalsJson.optInt("issued", 0),
+                active = totalsJson.optInt("active", 0),
+                used = totalsJson.optInt("used", 0),
+                revoked = totalsJson.optInt("revoked", 0),
+                expired = totalsJson.optInt("expired", 0),
+                extraChildrenIssued = totalsJson.optInt("extraChildrenIssued", 0),
+                extraChildrenRedeemed = totalsJson.optInt("extraChildrenRedeemed", 0)
+            )
+        )
+    }
+
+    suspend fun ownerCreateCode(
+        ownerToken: String,
+        extraChildren: Int,
+        expiresInDays: Int,
+        note: String
+    ): OwnerCodeCreated {
+        val body = JSONObject()
+            .put("extraChildren", extraChildren)
+            .put("expiresInDays", expiresInDays)
+            .put("note", note)
+        val data = send("POST", "/owner/codes", ownerToken, body)
+        return OwnerCodeCreated(
+            code = data.optString("code"),
+            record = parseOwnerCode(data.optJSONObject("record") ?: JSONObject())
+        )
+    }
+
+    suspend fun ownerRevokeCode(ownerToken: String, id: String): OwnerCode {
+        val data = send("POST", "/owner/codes/${android.net.Uri.encode(id)}/revoke", ownerToken, JSONObject())
+        return parseOwnerCode(data.optJSONObject("record") ?: JSONObject())
     }
 
     suspend fun updateSettings(
@@ -437,15 +531,6 @@ object ParentAPI {
         send("POST", "/parent/revoke", token, JSONObject())
     }
 
-    suspend fun unlockAdmin(token: String, password: String, childLimit: Int?): AdminState {
-        val body = JSONObject().put("password", password)
-        if (childLimit != null) body.put("childLimit", childLimit) else body.put("childLimit", JSONObject.NULL)
-        return parseAdminState(send("POST", "/admin/unlock", token, body))
-    }
-
-    suspend fun lockAdmin(token: String): AdminState =
-        parseAdminState(send("POST", "/admin/lock", token, JSONObject()))
-
     suspend fun resetOtherParents(token: String): Int {
         val data = send("POST", "/family/reset-parents", token, JSONObject())
         return data.optInt("removed", 0)
@@ -499,27 +584,21 @@ object ParentAPI {
         }
     }
 
-    private fun parseAdminLog(array: JSONArray?): List<AdminLogEntry> {
-        if (array == null) return emptyList()
-        val out = ArrayList<AdminLogEntry>()
-        for (index in 0 until array.length()) {
-            val item = array.optJSONObject(index) ?: continue
-            out.add(
-                AdminLogEntry(
-                    action = item.optString("action"),
-                    at = item.optLong("at"),
-                    limit = if (item.has("limit") && !item.isNull("limit")) item.optInt("limit") else null
-                )
-            )
-        }
-        return out
-    }
+    private fun optionalLong(item: JSONObject, name: String): Long? =
+        if (item.has(name) && !item.isNull(name)) item.optLong(name) else null
 
-    private fun parseAdminState(data: JSONObject): AdminState = AdminState(
-        admin = data.optBoolean("admin", false),
-        childLimit = if (data.has("childLimit") && !data.isNull("childLimit")) data.optInt("childLimit") else null,
-        maxChildren = if (data.has("maxChildren") && !data.isNull("maxChildren")) data.optInt("maxChildren") else null,
-        adminLog = parseAdminLog(data.optJSONArray("adminLog"))
+    private fun parseOwnerCode(item: JSONObject): OwnerCode = OwnerCode(
+        id = item.optString("id"),
+        extraChildren = item.optInt("extraChildren", 0),
+        note = item.optString("note"),
+        createdAt = item.optLong("createdAt", 0),
+        expiresAt = item.optLong("expiresAt", 0),
+        revokedAt = optionalLong(item, "revokedAt"),
+        redeemedAt = optionalLong(item, "redeemedAt"),
+        redeemedByFamilyId = if (item.has("redeemedByFamilyId") && !item.isNull("redeemedByFamilyId")) {
+            item.optString("redeemedByFamilyId").takeIf { it.isNotBlank() }
+        } else null,
+        status = item.optString("status").ifBlank { "active" }
     )
 
     private fun parseReport(array: JSONArray?): List<ReportDay> {

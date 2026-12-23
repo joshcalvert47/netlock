@@ -471,28 +471,6 @@ struct ClaimResponse: Codable {
     let children: [ChildRecord]?
 }
 
-/// One entry in the family admin log.
-struct ParentAdminLogEntry: Codable, Equatable, Identifiable {
-    let action: String
-    let at: Double
-    let limit: Int?
-
-    var id: String { "\(action)-\(Int(at))-\(limit.map(String.init) ?? "unlimited")" }
-
-    var text: String {
-        switch action {
-        case "unlock": return limit == nil ? "Admin on · Unlimited children" : "Admin on · Limit \(limit ?? 0)"
-        case "limit": return limit == nil ? "Limit changed · Unlimited children" : "Limit changed · \(limit ?? 0) children"
-        case "lock": return "Admin turned off"
-        default: return action
-        }
-    }
-
-    var dateText: String {
-        Date(timeIntervalSince1970: at / 1000).formatted(date: .abbreviated, time: .shortened)
-    }
-}
-
 /// Alert types this parent phone wants to receive. Missing values mean on.
 struct AlertFilters: Codable, Equatable {
     var request: Bool = true
@@ -549,19 +527,98 @@ struct ChildrenResponse: Codable {
     let familyId: String?
     let expiresAt: Double?
     let renewSoon: Bool?
-    let admin: Bool?
-    let childLimit: Int?
+    let extraChildren: Int?
     let maxChildren: Int?
-    let adminLog: [ParentAdminLogEntry]?
+    let childCount: Int?
     let alertFilters: AlertFilters?
     let children: [ChildRecord]
 }
 
-struct AdminFamilyResponse: Codable {
-    let admin: Bool
-    let childLimit: Int?
-    let maxChildren: Int?
-    let adminLog: [ParentAdminLogEntry]?
+struct RedeemCodeResponse: Codable {
+    let extraChildren: Int
+    let totalExtraChildren: Int
+    let maxChildren: Int
+    let childCount: Int
+}
+
+struct OwnerLoginResponse: Codable {
+    let token: String
+    let expiresAt: Double
+}
+
+struct OwnerCodeRecord: Codable, Equatable, Identifiable {
+    let id: String
+    let extraChildren: Int
+    let note: String
+    let createdAt: Double
+    let expiresAt: Double
+    let revokedAt: Double?
+    let redeemedAt: Double?
+    let redeemedByFamilyId: String?
+    let status: String
+
+    var statusLabel: String {
+        switch status {
+        case "active": return "Active"
+        case "used": return "Used"
+        case "revoked": return "Revoked"
+        case "expired": return "Expired"
+        default: return status.capitalized
+        }
+    }
+
+    var expiryText: String {
+        "Expires \(Self.dateText(expiresAt))"
+    }
+
+    var detailText: String {
+        switch status {
+        case "used":
+            let when = redeemedAt.map { Self.dateText($0) } ?? "earlier"
+            if let family = redeemedByFamilyId, !family.isEmpty {
+                return "Redeemed \(when) by family \(family)"
+            }
+            return "Redeemed \(when)"
+        case "revoked":
+            if let revokedAt {
+                return "Revoked \(Self.dateText(revokedAt)) · \(expiryText)"
+            }
+            return expiryText
+        case "expired":
+            return expiryText
+        default:
+            return expiryText
+        }
+    }
+
+    private static func dateText(_ milliseconds: Double) -> String {
+        Date(timeIntervalSince1970: milliseconds / 1000)
+            .formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+struct OwnerCodeTotals: Codable, Equatable {
+    let issued: Int
+    let active: Int
+    let used: Int
+    let revoked: Int
+    let expired: Int
+    let extraChildrenIssued: Int
+    let extraChildrenRedeemed: Int
+}
+
+struct OwnerCodesResponse: Codable {
+    let codes: [OwnerCodeRecord]
+    let totals: OwnerCodeTotals
+}
+
+struct OwnerCodeCreatedResponse: Codable {
+    let code: String
+    let record: OwnerCodeRecord
+}
+
+struct OwnerCodeRevokeResponse: Codable {
+    let record: OwnerCodeRecord
 }
 
 struct ResetParentsResponse: Codable {
@@ -680,16 +737,40 @@ struct ParentAPI {
         _ = try await send("POST", "/parent/revoke", token: token)
     }
 
-    func unlockAdmin(token: String, password: String, childLimit: Int?) async throws -> AdminFamilyResponse {
-        var body: [String: Any] = ["password": password]
-        body["childLimit"] = childLimit.map { $0 as Any } ?? NSNull()
-        let data = try await send("POST", "/admin/unlock", token: token, body: body)
-        return try JSONDecoder().decode(AdminFamilyResponse.self, from: data)
+    func redeemCode(token: String, code: String) async throws -> RedeemCodeResponse {
+        let data = try await send("POST", "/family/redeem", token: token, body: ["code": code])
+        return try JSONDecoder().decode(RedeemCodeResponse.self, from: data)
     }
 
-    func lockAdmin(token: String) async throws -> AdminFamilyResponse {
-        let data = try await send("POST", "/admin/lock", token: token)
-        return try JSONDecoder().decode(AdminFamilyResponse.self, from: data)
+    /// Owner-only login. This token is separate from the parent token and
+    /// never gives access to a family's children.
+    func ownerLogin(password: String) async throws -> OwnerLoginResponse {
+        let data = try await send("POST", "/owner/login", body: ["password": password])
+        return try JSONDecoder().decode(OwnerLoginResponse.self, from: data)
+    }
+
+    func ownerLogout(token: String) async throws {
+        _ = try await send("POST", "/owner/logout", token: token)
+    }
+
+    func ownerCodes(token: String) async throws -> OwnerCodesResponse {
+        let data = try await send("GET", "/owner/codes", token: token)
+        return try JSONDecoder().decode(OwnerCodesResponse.self, from: data)
+    }
+
+    func ownerCreateCode(token: String, extraChildren: Int, expiresInDays: Int, note: String) async throws -> OwnerCodeCreatedResponse {
+        let body: [String: Any] = [
+            "extraChildren": extraChildren,
+            "expiresInDays": expiresInDays,
+            "note": note,
+        ]
+        let data = try await send("POST", "/owner/codes", token: token, body: body)
+        return try JSONDecoder().decode(OwnerCodeCreatedResponse.self, from: data)
+    }
+
+    func ownerRevokeCode(token: String, id: String) async throws -> OwnerCodeRecord {
+        let data = try await send("POST", "/owner/codes/\(id)/revoke", token: token)
+        return try JSONDecoder().decode(OwnerCodeRevokeResponse.self, from: data).record
     }
 
     func resetOtherParents(token: String) async throws -> Int {

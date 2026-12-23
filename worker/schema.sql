@@ -1,0 +1,79 @@
+-- D1 schema for owner-only admin and extra-child codes.
+-- Apply with:
+--   wrangler d1 execute netlock-admin --remote --file=worker/schema.sql
+
+CREATE TABLE IF NOT EXISTS owner_sessions (
+  token_hash TEXT PRIMARY KEY,
+  password_version TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_owner_sessions_expires
+  ON owner_sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS extra_child_codes (
+  id TEXT PRIMARY KEY,
+  code_hash TEXT NOT NULL UNIQUE,
+  extra_children INTEGER NOT NULL CHECK (extra_children BETWEEN 1 AND 100),
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  revoked_at INTEGER,
+  redeemed_at INTEGER,
+  redeemed_by_family_id TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_extra_child_codes_created
+  ON extra_child_codes(created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_extra_child_codes_family
+  ON extra_child_codes(redeemed_by_family_id);
+
+CREATE TABLE IF NOT EXISTS family_credits (
+  family_id TEXT PRIMARY KEY,
+  extra_children INTEGER NOT NULL CHECK (extra_children BETWEEN 0 AND 500),
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS owner_audit (
+  id TEXT PRIMARY KEY,
+  at INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  target_id TEXT,
+  family_id TEXT,
+  detail TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_owner_audit_at
+  ON owner_audit(at DESC);
+
+-- A code can be used only once. This trigger makes the state change and the
+-- credit change one atomic step. If the family would exceed 500 extra places,
+-- RAISE(ABORT) rolls the whole statement back.
+CREATE TRIGGER IF NOT EXISTS credit_redeemed_code
+AFTER UPDATE OF redeemed_at ON extra_child_codes
+WHEN OLD.redeemed_at IS NULL AND NEW.redeemed_at IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'FAMILY_LIMIT')
+  WHERE COALESCE(
+    (SELECT extra_children FROM family_credits WHERE family_id = NEW.redeemed_by_family_id),
+    0
+  ) + NEW.extra_children > 500;
+
+  INSERT INTO family_credits (family_id, extra_children, updated_at)
+  VALUES (NEW.redeemed_by_family_id, NEW.extra_children, NEW.redeemed_at)
+  ON CONFLICT(family_id) DO UPDATE SET
+    extra_children = family_credits.extra_children + excluded.extra_children,
+    updated_at = excluded.updated_at;
+
+  INSERT INTO owner_audit (id, at, action, target_id, family_id, detail)
+  VALUES (
+    lower(hex(randomblob(16))),
+    NEW.redeemed_at,
+    'code_redeemed',
+    NEW.id,
+    NEW.redeemed_by_family_id,
+    'Extra-child code redeemed.'
+  );
+END;

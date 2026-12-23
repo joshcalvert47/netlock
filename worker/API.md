@@ -9,8 +9,33 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
 - Child routes: `Authorization: Bearer <childSecret>` and `X-Child-Id: <childId>`.
   The secret is read from headers only. `?childId=&secret=` in the URL is
   refused with 401.
+- Owner routes: `Authorization: Bearer <ownerToken>`. A parent token is not
+  accepted. The owner password is sent only to `POST /owner/login`.
 - Request bodies are limited to 64 KB; larger bodies get 413.
-- Child secret and parent token are stored hashed on the server.
+- Child secret, parent token and owner token are stored hashed on the server.
+  Owner data, codes and credits live in D1 (`ADMIN_DB`).
+
+## Owner endpoints
+
+The owner password is checked against the `OWNER_PASSWORD_HASH` Worker secret.
+There is no default password. If the secret or `ADMIN_DB` is missing, owner
+login returns 503.
+
+- `POST /owner/login` body `{ password }` -> `{ token, expiresAt }`.
+  Wrong password: 401. 5 wrong tries per IP per 15 minutes: 429. The token lasts
+  12 hours. Changing `OWNER_PASSWORD_HASH` ends every old session.
+- `POST /owner/logout` -> `{ ok: true }`. Deletes this owner session.
+- `GET /owner/codes` -> `{ codes, totals }`. Each code is
+  `{ id, extraChildren, note, createdAt, expiresAt, revokedAt, redeemedAt, redeemedByFamilyId, status }`.
+  `status` is `active`, `used`, `revoked` or `expired`. The full code and its hash
+  are never returned here. `totals` has `issued`, `active`, `used`, `revoked`,
+  `expired`, `extraChildrenIssued` and `extraChildrenRedeemed`.
+- `POST /owner/codes` body `{ extraChildren, expiresInDays, note }` ->
+  `201 { code, record }`. `extraChildren` is 1..100. `expiresInDays` is 1..180
+  and defaults to 30. The full code is shown only in this response. The server
+  stores only its SHA-256 hash.
+- `POST /owner/codes/{id}/revoke` -> `{ record }`. Only an unused code can be
+  revoked. 409 if it is already used or already revoked.
 
 ## Endpoints
 
@@ -24,11 +49,18 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
   claim is using the code at the same time, 404 wrong/expired.
 
 ### Parent
-- `GET /children` -> `{ familyId, expiresAt, renewSoon, admin, childLimit, maxChildren, adminLog, alertFilters, children }`.
+- `GET /children` -> `{ familyId, expiresAt, renewSoon, alertFilters, extraChildren, maxChildren, childCount, children }`.
   `expiresAt` = ms since 1970. `renewSoon` true when under 30 days are left.
-  `admin` is true when admin access is on. `childLimit` is null for unlimited or a
-  custom number. `maxChildren` is null for unlimited, otherwise 10 or the custom cap.
-  `alertFilters` holds booleans for `request`, `setting`, `pin`, `tamper`, `unlink` and `parent`.
+  `extraChildren` is the total of redeemed codes for this family.
+  `maxChildren` is `10 + extraChildren`. `childCount` is the number of linked
+  children. `alertFilters` holds booleans for `request`, `setting`, `pin`,
+  `tamper`, `unlink` and `parent`.
+- `POST /family/redeem` body `{ code }` -> `{ extraChildren, totalExtraChildren, maxChildren, childCount }`.
+  The code is trimmed to letters and digits and capitalised. It works once for
+  one family. 404 means wrong, used, revoked or expired. 409 means the family
+  would hold more than 500 extra places. 429 is the try limit (5 per family and
+  10 per IP per 15 minutes). 503 means the database is not available. A code
+  only adds child places; it never gives owner access.
 - `GET /child/{childId}` -> `{ child }`. The child includes `report` (last 7 days)
   and `backups` (up to 5 saved settings copies).
 - `POST /child/{childId}/backup` body `{ name }` -> `{ backup, backups }`.
@@ -56,11 +88,8 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
 - `POST /parent/revoke` -> `{ ok }`. Ends this phone's server link (logout).
 - `GET /parent/alerts` -> `{ filters }`. `POST /parent/alerts` body `{ filters }` -> `{ filters }`.
   Saves which alert kinds send push to this parent phone.
-- `POST /admin/unlock` body `{ password, childLimit? }` -> `{ admin, childLimit, maxChildren, adminLog }`.
-  Turns on admin access. Leave `childLimit` empty for unlimited, or send 1..100.
-  403 on a wrong password (5 tries per IP per 15 minutes). The `ADMIN_PASSWORD`
-  Worker secret overrides the default password.
-- `POST /admin/lock` -> same family shape with `admin: false`. Existing children stay linked.
+- `POST /admin/unlock` and `POST /admin/lock` are removed and answer `410`.
+  Update old apps. The owner password is used only in the owner console.
 - `POST /family/invite` -> `{ code, expiresIn }`. 8-char code for a second parent.
 - `POST /family/reset-parents` -> `{ ok, removed }`. Removes every other parent phone
   from the family. The phone that calls it stays linked.
