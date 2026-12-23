@@ -12,5 +12,5 @@ id = "901ea36948aa4dbba25006dae8d20237"
 # placeholder with the database_id that Cloudflare prints.
 [[d1_databases]]
 binding = "ADMIN_DB"
-database_name = "netlock-admin"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_name = "netlock"
+database_id = "a8989eee-e390-4ac5-9045-dd90d5933560"
