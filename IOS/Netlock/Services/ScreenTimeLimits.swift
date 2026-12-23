@@ -51,6 +51,10 @@ enum ScreenTimeLimits {
             parts.append("l|\(rule.id)|\(rule.minutes)|\(rule.selection.base64EncodedString())")
         }
         parts.append("s|\(NetlockShared.scheduleOn)|\(NetlockShared.scheduleStart)|\(NetlockShared.scheduleEnd)|\(NetlockShared.scheduleSelection?.base64EncodedString() ?? "")")
+        let extras = NetlockShared.extraSchedules
+            .map { "\($0.id)|\($0.on ? 1 : 0)|\($0.start)|\($0.end)" }
+            .joined(separator: ",")
+        parts.append("x|\(extras)")
         parts.append("b|\(NetlockShared.bedtimeOn)|\(NetlockShared.bedtimeStart)|\(NetlockShared.bedtimeEnd)")
         parts.append("d|\(NetlockShared.dailyLimitMinutes)")
         parts.append("p|\(NetlockShared.pauseUntil?.timeIntervalSince1970 ?? 0)")
@@ -74,6 +78,9 @@ enum ScreenTimeLimits {
             bedtimeActivity, bedtimeActivityAM, dailyActivity, pauseActivity,
         ]
         for name in names where center.activities.contains(name) {
+            center.stopMonitoring([name])
+        }
+        for name in center.activities where name.rawValue.hasPrefix("netlock.schedule.extra.") {
             center.stopMonitoring([name])
         }
 
@@ -119,26 +126,47 @@ enum ScreenTimeLimits {
         let selection = decode(NetlockShared.scheduleSelection)
         let scheduledApps = selection.applicationTokens
         let scheduledCategories = selection.categoryTokens
-        guard NetlockShared.scheduleOn,
-              !scheduledApps.isEmpty || !scheduledCategories.isEmpty
-        else { return }
+        guard !scheduledApps.isEmpty || !scheduledCategories.isEmpty else { return }
 
-        let start = NetlockShared.scheduleStart
-        let end = NetlockShared.scheduleEnd
-        guard start != end else { return }
-        if start < end {
-            try? center.startMonitoring(scheduleActivity, during: window(from: start, to: end))
-        } else {
-            // A window past midnight is two intervals: start to 23:59, and
-            // 00:00 to end.
-            try? center.startMonitoring(
-                scheduleActivity,
-                during: window(from: start, to: 23 * 60 + 59)
-            )
-            try? center.startMonitoring(
-                scheduleActivityAM,
-                during: window(from: 0, to: end)
-            )
+        if NetlockShared.scheduleOn {
+            let start = NetlockShared.scheduleStart
+            let end = NetlockShared.scheduleEnd
+            if start != end {
+                if start < end {
+                    try? center.startMonitoring(scheduleActivity, during: window(from: start, to: end))
+                } else {
+                    // A window past midnight is two intervals: start to 23:59, and
+                    // 00:00 to end.
+                    try? center.startMonitoring(
+                        scheduleActivity,
+                        during: window(from: start, to: 23 * 60 + 59)
+                    )
+                    try? center.startMonitoring(
+                        scheduleActivityAM,
+                        during: window(from: 0, to: end)
+                    )
+                }
+            }
+        }
+
+        // Extra schedules use the same app selection as the main schedule.
+        for entry in NetlockShared.extraSchedules where entry.on && entry.start != entry.end {
+            let base = "netlock.schedule.extra.\(entry.id)"
+            if entry.start < entry.end {
+                try? center.startMonitoring(
+                    DeviceActivityName(base),
+                    during: window(from: entry.start, to: entry.end)
+                )
+            } else {
+                try? center.startMonitoring(
+                    DeviceActivityName(base + ".pm"),
+                    during: window(from: entry.start, to: 23 * 60 + 59)
+                )
+                try? center.startMonitoring(
+                    DeviceActivityName(base + ".am"),
+                    during: window(from: 0, to: entry.end)
+                )
+            }
         }
     }
 
@@ -260,8 +288,7 @@ enum ScreenTimeLimits {
             if !sites.isEmpty { limitsStore.shield.webDomains = sites }
         }
 
-        if NetlockShared.scheduleOn,
-           inWindow(start: NetlockShared.scheduleStart, end: NetlockShared.scheduleEnd, minute: minute) {
+        if NetlockShared.isScheduleActive(at: minute) {
             apply(selection: decode(NetlockShared.scheduleSelection), to: scheduleStore)
         }
 

@@ -11,6 +11,7 @@ import com.joshc.netlock.R
 import com.joshc.netlock.admin.AdminManager
 import com.joshc.netlock.data.Allowlist
 import com.joshc.netlock.data.AppRules
+import com.joshc.netlock.data.AppRules.ExtraSchedule
 import com.joshc.netlock.data.EventLog
 import com.joshc.netlock.data.Keywords
 import com.joshc.netlock.data.Prefs
@@ -90,6 +91,7 @@ data class FamilySettings(
     val scheduleStart: Int = 21 * 60,
     val scheduleEnd: Int = 7 * 60,
     val scheduleApps: List<String> = emptyList(),
+    val extraSchedules: List<ExtraSchedule> = emptyList(),
     val quietOn: Boolean = false,
     val quietStart: Int = 21 * 60,
     val quietEnd: Int = 7 * 60,
@@ -114,6 +116,17 @@ data class FamilySettings(
         for (limit in appLimits) {
             limitArray.put(JSONObject().put("id", limit.id).put("minutes", limit.minutes))
         }
+        val scheduleArray = JSONArray()
+        for (entry in extraSchedules.take(5)) {
+            scheduleArray.put(
+                JSONObject()
+                    .put("id", entry.id)
+                    .put("label", entry.label)
+                    .put("on", entry.on)
+                    .put("start", entry.start)
+                    .put("end", entry.end)
+            )
+        }
         return JSONObject()
             .put("adultFilter", adultFilter)
             .put("skinMask", skinMask)
@@ -129,6 +142,7 @@ data class FamilySettings(
             .put("scheduleStart", scheduleStart)
             .put("scheduleEnd", scheduleEnd)
             .put("scheduleApps", JSONArray(scheduleApps))
+            .put("extraSchedules", scheduleArray)
             .put("quietOn", quietOn)
             .put("quietStart", quietStart)
             .put("quietEnd", quietEnd)
@@ -175,6 +189,23 @@ data class FamilySettings(
                     if (id.isNotEmpty() && minutes > 0) limits.add(AppLimit(id, minutes))
                 }
             }
+            val extra = ArrayList<ExtraSchedule>()
+            json.optJSONArray("extraSchedules")?.let { array ->
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val start = item.optInt("start", 15 * 60).coerceIn(0, 1439)
+                    val end = item.optInt("end", 17 * 60).coerceIn(0, 1439)
+                    extra.add(
+                        ExtraSchedule(
+                            id = item.optString("id").ifEmpty { "extra-$index" },
+                            label = item.optString("label").ifEmpty { "Schedule" },
+                            on = item.optBoolean("on", true),
+                            start = start,
+                            end = end
+                        )
+                    )
+                }
+            }
             return FamilySettings(
                 adultFilter = json.optBoolean("adultFilter", true),
                 skinMask = false,
@@ -190,6 +221,7 @@ data class FamilySettings(
                 scheduleStart = json.optInt("scheduleStart", 21 * 60),
                 scheduleEnd = json.optInt("scheduleEnd", 7 * 60),
                 scheduleApps = strings(json, "scheduleApps"),
+                extraSchedules = extra,
                 quietOn = json.optBoolean("quietOn", false),
                 quietStart = json.optInt("quietStart", 21 * 60),
                 quietEnd = json.optInt("quietEnd", 7 * 60),
@@ -552,6 +584,7 @@ object FamilyLink {
             settings.scheduleStart == AppRules.scheduleStart &&
             settings.scheduleEnd == AppRules.scheduleEnd &&
             settings.scheduleApps.toSet() == AppRules.scheduleApps() &&
+            settings.extraSchedules == AppRules.extraSchedules &&
             settings.parentOnly == Prefs.parentOnly &&
             settings.quietOn == Schedule.enabled &&
             settings.quietStart == Schedule.startMinute &&
@@ -579,6 +612,7 @@ object FamilyLink {
             scheduleStart = AppRules.scheduleStart,
             scheduleEnd = AppRules.scheduleEnd,
             scheduleApps = AppRules.scheduleApps().sorted(),
+            extraSchedules = AppRules.extraSchedules,
             quietOn = Schedule.enabled,
             quietStart = Schedule.startMinute,
             quietEnd = Schedule.endMinute,
@@ -624,6 +658,7 @@ object FamilyLink {
         AppRules.scheduleStart = settings.scheduleStart.coerceIn(0, 1439)
         AppRules.scheduleEnd = settings.scheduleEnd.coerceIn(0, 1439)
         AppRules.setScheduleApps(settings.scheduleApps.toSet())
+        AppRules.extraSchedules = settings.extraSchedules
         // The filter VPN is what filters every app on the phone.
         Prefs.wanted = settings.filterVpn
         if (settings.filterVpn && !oldWanted && !Prefs.paused && !FilterState.running.value) {
@@ -724,6 +759,9 @@ object FamilyLink {
             .put("pinSet", com.joshc.netlock.data.PinStore.isSet)
             .put("queries", FilterState.queries.value)
             .put("blocked", FilterState.blocked.value)
+            .put("screenMinutes", if (AppRules.hasUsageAccess(context)) {
+                (AppRules.totalUsedTodayMillis(context) / 60_000L).coerceIn(0L, 1440L).toInt()
+            } else 0)
             .put("canary", "unknown")
             .put("appVersion", appVersion(context))
             .put("deviceName", deviceName(context))
@@ -776,6 +814,25 @@ object FamilyLink {
             } catch (error: Exception) {
                 update { it.copy(isRequesting = false, lastError = "Could not send the request. Check the connection.") }
             }
+        }
+    }
+
+    /** Quick request for 15 more minutes today when a daily limit is set. */
+    fun requestMoreTime(context: Context) {
+        if (!_state.value.linked) return
+        val limit = AppRules.parentDailyLimit
+        if (limit <= 0) return
+        val next = minOf(720, limit + 15)
+        report(
+            "request",
+            "Asked for 15 more minutes today.",
+            JSONObject().put("key", "dailyLimit").put("value", next)
+        )
+        update {
+            it.copy(
+                lastError = null,
+                lastSyncMessage = "Asked for 15 more minutes today."
+            )
         }
     }
 

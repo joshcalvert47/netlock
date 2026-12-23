@@ -13,6 +13,15 @@ data class AllowedSite(val domain: String, val until: Long? = null)
 /** One app with a daily time limit. */
 data class ParentAppLimit(val id: String, val minutes: Int)
 
+/** An extra time window that uses the same apps as the first schedule. */
+data class ExtraSchedule(
+    val id: String,
+    val label: String,
+    val on: Boolean = true,
+    val start: Int = 15 * 60,
+    val end: Int = 17 * 60
+)
+
 /** The settings a parent phone can change on one child phone. */
 data class ChildSettings(
     val adultFilter: Boolean = true,
@@ -29,6 +38,7 @@ data class ChildSettings(
     val scheduleStart: Int = 21 * 60,
     val scheduleEnd: Int = 7 * 60,
     val scheduleApps: List<String> = emptyList(),
+    val extraSchedules: List<ExtraSchedule> = emptyList(),
     val quietOn: Boolean = false,
     val quietStart: Int = 21 * 60,
     val quietEnd: Int = 7 * 60,
@@ -53,6 +63,17 @@ data class ChildSettings(
         for (limit in appLimits) {
             limitArray.put(JSONObject().put("id", limit.id).put("minutes", limit.minutes))
         }
+        val extraArray = JSONArray()
+        for (item in extraSchedules) {
+            extraArray.put(
+                JSONObject()
+                    .put("id", item.id)
+                    .put("label", item.label)
+                    .put("on", item.on)
+                    .put("start", item.start)
+                    .put("end", item.end)
+            )
+        }
         return JSONObject()
             .put("adultFilter", adultFilter)
             .put("skinMask", skinMask)
@@ -68,6 +89,7 @@ data class ChildSettings(
             .put("scheduleStart", scheduleStart)
             .put("scheduleEnd", scheduleEnd)
             .put("scheduleApps", JSONArray(scheduleApps))
+            .put("extraSchedules", extraArray)
             .put("quietOn", quietOn)
             .put("quietStart", quietStart)
             .put("quietEnd", quietEnd)
@@ -114,6 +136,23 @@ data class ChildSettings(
                     if (id.isNotEmpty() && minutes > 0) limits.add(ParentAppLimit(id, minutes))
                 }
             }
+            val extraSchedules = ArrayList<ExtraSchedule>()
+            json.optJSONArray("extraSchedules")?.let { array ->
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val id = item.optString("id").trim()
+                    if (id.isEmpty()) continue
+                    extraSchedules.add(
+                        ExtraSchedule(
+                            id = id,
+                            label = item.optString("label").ifBlank { "Schedule" },
+                            on = item.optBoolean("on", true),
+                            start = item.optInt("start", 15 * 60),
+                            end = item.optInt("end", 17 * 60)
+                        )
+                    )
+                }
+            }
             return ChildSettings(
                 adultFilter = json.optBoolean("adultFilter", true),
                 skinMask = json.optBoolean("skinMask", false),
@@ -129,6 +168,7 @@ data class ChildSettings(
                 scheduleStart = json.optInt("scheduleStart", 21 * 60),
                 scheduleEnd = json.optInt("scheduleEnd", 7 * 60),
                 scheduleApps = strings(json, "scheduleApps"),
+                extraSchedules = extraSchedules,
                 quietOn = json.optBoolean("quietOn", false),
                 quietStart = json.optInt("quietStart", 21 * 60),
                 quietEnd = json.optInt("quietEnd", 7 * 60),
@@ -205,6 +245,39 @@ data class ChildStatus(
     val lastSeen: Long = 0
 )
 
+data class ReportDay(
+    val date: String,
+    val queries: Long = 0,
+    val blocked: Long = 0,
+    val requests: Long = 0,
+    val events: Long = 0,
+    val screenMinutes: Long = 0
+)
+
+data class ChildBackup(
+    val id: String,
+    val name: String,
+    val at: Long,
+    val settings: ChildSettings
+)
+
+data class AdminLogEntry(
+    val action: String,
+    val at: Long,
+    val limit: Int? = null
+)
+
+data class AdminState(
+    val admin: Boolean = false,
+    val childLimit: Int? = null,
+    val maxChildren: Int? = null,
+    val adminLog: List<AdminLogEntry> = emptyList()
+)
+
+data class BackupResult(val backups: List<ChildBackup>)
+
+data class RestoreResult(val settings: ChildSettings, val backups: List<ChildBackup>)
+
 data class ChildRecord(
     val childId: String,
     val name: String,
@@ -216,13 +289,20 @@ data class ChildRecord(
     val status: ChildStatus,
     val events: List<ChildEvent>,
     val requests: List<SiteRequest> = emptyList(),
-    val installedApps: List<InstalledApp>
+    val installedApps: List<InstalledApp>,
+    val report: List<ReportDay> = emptyList(),
+    val backups: List<ChildBackup> = emptyList()
 )
 
 data class ChildrenPage(
     val children: List<ChildRecord>,
     val expiresAt: Long = 0,
-    val renewSoon: Boolean = false
+    val renewSoon: Boolean = false,
+    val admin: Boolean = false,
+    val childLimit: Int? = null,
+    val maxChildren: Int? = null,
+    val adminLog: List<AdminLogEntry> = emptyList(),
+    val alertFilters: ParentAlertFilters = ParentAlertFilters()
 )
 
 data class ClaimResult(
@@ -276,7 +356,12 @@ object ParentAPI {
         return ChildrenPage(
             children = parseChildren(array),
             expiresAt = data.optLong("expiresAt", 0),
-            renewSoon = data.optBoolean("renewSoon", false)
+            renewSoon = data.optBoolean("renewSoon", false),
+            admin = data.optBoolean("admin", false),
+            childLimit = if (data.has("childLimit") && !data.isNull("childLimit")) data.optInt("childLimit") else null,
+            maxChildren = if (data.has("maxChildren") && !data.isNull("maxChildren")) data.optInt("maxChildren") else null,
+            adminLog = parseAdminLog(data.optJSONArray("adminLog")),
+            alertFilters = ParentAlertFilters.fromJson(data.optJSONObject("alertFilters"))
         )
     }
 
@@ -352,6 +437,38 @@ object ParentAPI {
         send("POST", "/parent/revoke", token, JSONObject())
     }
 
+    suspend fun unlockAdmin(token: String, password: String, childLimit: Int?): AdminState {
+        val body = JSONObject().put("password", password)
+        if (childLimit != null) body.put("childLimit", childLimit) else body.put("childLimit", JSONObject.NULL)
+        return parseAdminState(send("POST", "/admin/unlock", token, body))
+    }
+
+    suspend fun lockAdmin(token: String): AdminState =
+        parseAdminState(send("POST", "/admin/lock", token, JSONObject()))
+
+    suspend fun resetOtherParents(token: String): Int {
+        val data = send("POST", "/family/reset-parents", token, JSONObject())
+        return data.optInt("removed", 0)
+    }
+
+    suspend fun saveAlertFilters(token: String, filters: ParentAlertFilters): ParentAlertFilters {
+        val data = send("POST", "/parent/alerts", token, JSONObject().put("filters", filters.toJson()))
+        return ParentAlertFilters.fromJson(data.optJSONObject("filters"))
+    }
+
+    suspend fun backupSettings(token: String, childId: String, name: String): BackupResult {
+        val data = send("POST", "/child/$childId/backup", token, JSONObject().put("name", name))
+        return BackupResult(parseBackups(data.optJSONArray("backups")))
+    }
+
+    suspend fun restoreSettings(token: String, childId: String, backupId: String): RestoreResult {
+        val data = send("POST", "/child/$childId/restore", token, JSONObject().put("backupId", backupId))
+        return RestoreResult(
+            settings = ChildSettings.fromJson(data.optJSONObject("settings") ?: JSONObject()),
+            backups = parseBackups(data.optJSONArray("backups"))
+        )
+    }
+
     suspend fun invite(token: String): InviteResult {
         val data = send("POST", "/family/invite", token, JSONObject())
         return InviteResult(
@@ -380,6 +497,67 @@ object ParentAPI {
         for (index in 0 until array.length()) {
             array.optJSONObject(index)?.let { add(parseChild(it)) }
         }
+    }
+
+    private fun parseAdminLog(array: JSONArray?): List<AdminLogEntry> {
+        if (array == null) return emptyList()
+        val out = ArrayList<AdminLogEntry>()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            out.add(
+                AdminLogEntry(
+                    action = item.optString("action"),
+                    at = item.optLong("at"),
+                    limit = if (item.has("limit") && !item.isNull("limit")) item.optInt("limit") else null
+                )
+            )
+        }
+        return out
+    }
+
+    private fun parseAdminState(data: JSONObject): AdminState = AdminState(
+        admin = data.optBoolean("admin", false),
+        childLimit = if (data.has("childLimit") && !data.isNull("childLimit")) data.optInt("childLimit") else null,
+        maxChildren = if (data.has("maxChildren") && !data.isNull("maxChildren")) data.optInt("maxChildren") else null,
+        adminLog = parseAdminLog(data.optJSONArray("adminLog"))
+    )
+
+    private fun parseReport(array: JSONArray?): List<ReportDay> {
+        if (array == null) return emptyList()
+        val out = ArrayList<ReportDay>()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            out.add(
+                ReportDay(
+                    date = item.optString("date"),
+                    queries = item.optLong("queries", 0),
+                    blocked = item.optLong("blocked", 0),
+                    requests = item.optLong("requests", 0),
+                    events = item.optLong("events", 0),
+                    screenMinutes = item.optLong("screenMinutes", 0)
+                )
+            )
+        }
+        return out
+    }
+
+    private fun parseBackups(array: JSONArray?): List<ChildBackup> {
+        if (array == null) return emptyList()
+        val out = ArrayList<ChildBackup>()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val id = item.optString("id")
+            if (id.isEmpty()) continue
+            out.add(
+                ChildBackup(
+                    id = id,
+                    name = item.optString("name").ifBlank { "Backup" },
+                    at = item.optLong("at"),
+                    settings = ChildSettings.fromJson(item.optJSONObject("settings") ?: JSONObject())
+                )
+            )
+        }
+        return out
     }
 
     /** Parses the children saved on this phone for offline use. */
@@ -538,7 +716,9 @@ object ParentAPI {
             ),
             events = events,
             requests = requests,
-            installedApps = apps
+            installedApps = apps,
+            report = parseReport(json.optJSONArray("report")),
+            backups = parseBackups(json.optJSONArray("backups"))
         )
     }
 

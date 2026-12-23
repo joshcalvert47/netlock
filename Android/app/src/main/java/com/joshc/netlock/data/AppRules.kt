@@ -29,8 +29,13 @@ object AppRules {
     private const val KEY_SCHEDULE_START = "appScheduleStart"
     private const val KEY_SCHEDULE_END = "appScheduleEnd"
     private const val KEY_SCHEDULE_APPS = "appScheduleApps"
+    private const val KEY_EXTRA_SCHEDULES = "appExtraSchedules"
+    private const val KEY_DAILY_GOAL = "dailyGoalMinutes"
 
     const val STEP = 15
+    const val MIN_DAILY_GOAL = 30
+    const val MAX_DAILY_GOAL = 360
+    const val DEFAULT_DAILY_GOAL = 120
     const val DEFAULT_MINUTES = 60
     const val MIN_MINUTES = 15
     const val MAX_MINUTES = 720
@@ -123,19 +128,79 @@ object AppRules {
         prefs.edit().putString(KEY_SCHEDULE_APPS, JSONArray(apps.toList()).toString()).apply()
     }
 
-    /** True during the schedule window, including a window past midnight. */
-    fun inSchedule(now: Long = System.currentTimeMillis()): Boolean {
-        if (!scheduleEnabled) return false
-        val start = scheduleStart
-        val end = scheduleEnd
+    /** A second schedule window. It uses the same scheduleApps as the first. */
+    data class ExtraSchedule(
+        val id: String,
+        val label: String,
+        val on: Boolean,
+        val start: Int,
+        val end: Int
+    )
+
+    var extraSchedules: List<ExtraSchedule>
+        get() {
+            if (!::prefs.isInitialized) return emptyList()
+            val raw = prefs.getString(KEY_EXTRA_SCHEDULES, "[]") ?: "[]"
+            return try {
+                val array = JSONArray(raw)
+                buildList {
+                    for (index in 0 until array.length()) {
+                        val item = array.optJSONObject(index) ?: continue
+                        val id = item.optString("id").ifEmpty { "extra-$index" }
+                        add(
+                            ExtraSchedule(
+                                id = id,
+                                label = item.optString("label").ifEmpty { "Schedule" },
+                                on = item.optBoolean("on", true),
+                                start = item.optInt("start", 15 * 60).coerceIn(0, 1439),
+                                end = item.optInt("end", 17 * 60).coerceIn(0, 1439)
+                            )
+                        )
+                    }
+                }
+            } catch (error: Exception) {
+                emptyList()
+            }
+        }
+        set(value) {
+            val array = JSONArray()
+            for (entry in value.take(5)) {
+                array.put(
+                    JSONObject()
+                        .put("id", entry.id.take(24))
+                        .put("label", entry.label.take(40))
+                        .put("on", entry.on)
+                        .put("start", entry.start.coerceIn(0, 1439))
+                        .put("end", entry.end.coerceIn(0, 1439))
+                )
+            }
+            prefs.edit().putString(KEY_EXTRA_SCHEDULES, array.toString()).apply()
+        }
+
+    /** Child-local daily screen-time goal in minutes. */
+    var dailyGoalMinutes: Int
+        get() = if (::prefs.isInitialized) {
+            prefs.getInt(KEY_DAILY_GOAL, DEFAULT_DAILY_GOAL).coerceIn(MIN_DAILY_GOAL, MAX_DAILY_GOAL)
+        } else {
+            DEFAULT_DAILY_GOAL
+        }
+        set(value) = prefs.edit().putInt(KEY_DAILY_GOAL, value.coerceIn(MIN_DAILY_GOAL, MAX_DAILY_GOAL)).apply()
+
+    private fun inWindow(start: Int, end: Int, minute: Int): Boolean {
         if (start == end) return false
-        val calendar = Calendar.getInstance().apply { timeInMillis = now }
-        val minute = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
         return if (start < end) {
             minute >= start && minute < end
         } else {
             minute >= start || minute < end
         }
+    }
+
+    /** True during any schedule window, including a window past midnight. */
+    fun inSchedule(now: Long = System.currentTimeMillis()): Boolean {
+        val calendar = Calendar.getInstance().apply { timeInMillis = now }
+        val minute = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
+        if (scheduleEnabled && inWindow(scheduleStart, scheduleEnd, minute)) return true
+        return extraSchedules.any { it.on && inWindow(it.start, it.end, minute) }
     }
 
     /** True when an app should be blocked right now by a limit or the schedule. */

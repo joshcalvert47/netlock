@@ -45,7 +45,12 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         /// screen is chosen from fresh data and not from the cached list.
         val pendingRefreshed: Boolean = false,
         val pushOn: Boolean = false,
-        val isOffline: Boolean = false
+        val isOffline: Boolean = false,
+        val adminUnlocked: Boolean = false,
+        val adminChildLimit: Int? = null,
+        val adminMaxChildren: Int? = null,
+        val adminLog: List<AdminLogEntry> = emptyList(),
+        val alertFilters: ParentAlertFilters = ParentAlertFilters()
     ) {
         val alerts: List<AlertItem>
             get() = children
@@ -95,7 +100,8 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
             children = cachedChildren,
             viewed = loadViewed(cachedChildren),
             pushOn = prefs.getBoolean("pushRegistered", false),
-            isOffline = cachedChildren.isNotEmpty()
+            isOffline = cachedChildren.isNotEmpty(),
+            alertFilters = ParentAlertFiltersStore.load(appContext)
         )
     )
     val state: StateFlow<State> = _state
@@ -131,12 +137,18 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val page = ParentAPI.children(token)
-                handleChildEvents(page.children)
+                ParentAlertFiltersStore.save(appContext, page.alertFilters)
+                handleChildEvents(page.children, page.alertFilters)
                 prefs.edit().putString("cachedChildren", ParentAPI.encodeChildren(page.children)).apply()
                 _state.update {
                     it.copy(
                         children = page.children,
                         viewed = loadViewed(page.children),
+                        adminUnlocked = page.admin,
+                        adminChildLimit = page.childLimit,
+                        adminMaxChildren = page.maxChildren,
+                        adminLog = page.adminLog,
+                        alertFilters = page.alertFilters,
                         isLoading = false,
                         error = null,
                         isOffline = false
@@ -268,7 +280,10 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Sends one local notification for each event this phone has not seen yet. */
-    private fun handleChildEvents(list: List<ChildRecord>) {
+    private fun handleChildEvents(
+        list: List<ChildRecord>,
+        filters: ParentAlertFilters = _state.value.alertFilters
+    ) {
         for (child in list) {
             val key = seenKey(child.childId)
             if (!prefs.contains(key)) {
@@ -283,14 +298,16 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
             if (fresh.isEmpty()) continue
             var updated = seen
             for (event in fresh) {
-                ParentNotifier.post(
-                    getApplication(),
-                    "${child.name}: ${event.title()}",
-                    event.detail,
-                    childId = child.childId,
-                    eventId = event.id,
-                    kind = event.kind
-                )
+                if (filters.allows(event.kind)) {
+                    ParentNotifier.post(
+                        getApplication(),
+                        "${child.name}: ${event.title()}",
+                        event.detail,
+                        childId = child.childId,
+                        eventId = event.id,
+                        kind = event.kind
+                    )
+                }
                 updated = updated + event.id
             }
             writeIds(key, updated)
@@ -299,6 +316,132 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissMessage() {
         _state.update { it.copy(message = null, error = null) }
+    }
+
+    /** Turns on admin access and sets the child limit after the server checks the password. */
+    fun unlockAdmin(password: String, childLimit: Int?, onResult: (Boolean, String?) -> Unit) {
+        val token = _state.value.token
+        if (token == null) {
+            onResult(false, "Link this parent phone first.")
+            return
+        }
+        if (password.isEmpty()) {
+            onResult(false, "Enter the admin password.")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val result = ParentAPI.unlockAdmin(token, password, childLimit)
+                _state.update {
+                    it.copy(
+                        adminUnlocked = result.admin,
+                        adminChildLimit = result.childLimit,
+                        adminMaxChildren = result.maxChildren,
+                        adminLog = result.adminLog
+                    )
+                }
+                onResult(result.admin, if (result.admin) null else "Admin access was not turned on.")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val apiError = error as? ParentApiError
+                if (apiError?.status == 401) disconnect()
+                onResult(false, error.message ?: "Could not turn on admin access.")
+            }
+        }
+    }
+
+    /** Turns admin access off. Children already linked stay linked. */
+    fun lockAdmin(onResult: (Boolean, String?) -> Unit) {
+        val token = _state.value.token ?: return
+        viewModelScope.launch {
+            try {
+                val result = ParentAPI.lockAdmin(token)
+                _state.update {
+                    it.copy(
+                        adminUnlocked = result.admin,
+                        adminChildLimit = result.childLimit,
+                        adminMaxChildren = result.maxChildren,
+                        adminLog = result.adminLog
+                    )
+                }
+                onResult(true, null)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                onResult(false, error.message ?: "Could not turn admin access off.")
+            }
+        }
+    }
+
+    /** Removes every other parent phone from this family. This phone stays linked. */
+    fun resetOtherParents(onResult: (Boolean, String?) -> Unit) {
+        val token = _state.value.token ?: return
+        viewModelScope.launch {
+            try {
+                val removed = ParentAPI.resetOtherParents(token)
+                val text = if (removed == 1) "1 other parent phone was removed." else "$removed other parent phones were removed."
+                _state.update { it.copy(message = text) }
+                onResult(true, null)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                onResult(false, error.message ?: "Could not reset the other parent links.")
+            }
+        }
+    }
+
+    /** Saves which child alerts notify this phone. */
+    fun setAlertFilters(filters: ParentAlertFilters) {
+        val token = _state.value.token ?: return
+        _state.update { it.copy(alertFilters = filters) }
+        ParentAlertFiltersStore.save(appContext, filters)
+        viewModelScope.launch {
+            try {
+                val saved = ParentAPI.saveAlertFilters(token, filters)
+                ParentAlertFiltersStore.save(appContext, saved)
+                _state.update { it.copy(alertFilters = saved) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update { it.copy(error = error.message ?: "Could not save the alert filters.") }
+            }
+        }
+    }
+
+    /** Saves a copy of this child's settings on the server. */
+    fun backupSettings(childId: String) {
+        val token = _state.value.token ?: return
+        val child = _state.value.children.firstOrNull { it.childId == childId } ?: return
+        val name = "Backup ${child.backups.size + 1}"
+        viewModelScope.launch {
+            try {
+                val result = ParentAPI.backupSettings(token, childId, name)
+                replace(childId) { it.copy(backups = result.backups) }
+                _state.update { it.copy(message = "Settings backup saved.") }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update { it.copy(error = error.message ?: "Could not save the backup.") }
+            }
+        }
+    }
+
+    /** Restores an earlier settings backup and applies it on the child phone. */
+    fun restoreSettings(childId: String, backupId: String) {
+        val token = _state.value.token ?: return
+        viewModelScope.launch {
+            try {
+                val result = ParentAPI.restoreSettings(token, childId, backupId)
+                pendingSettings.remove(childId)
+                replace(childId) { it.copy(settings = result.settings, backups = result.backups) }
+                _state.update { it.copy(message = "Settings restored. The child phone gets them on its next sync.") }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update { it.copy(error = error.message ?: "Could not restore the backup.") }
+            }
+        }
     }
 
     fun markViewed(childId: String) {

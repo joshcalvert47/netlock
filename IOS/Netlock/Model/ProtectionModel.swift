@@ -134,6 +134,7 @@ final class ProtectionModel {
     var limitScheduleStart = NetlockShared.scheduleStart
     var limitScheduleEnd = NetlockShared.scheduleEnd
     var limitScheduleSelection = FamilyActivitySelection()
+    var extraSchedules: [FamilyExtraSchedule] = NetlockShared.extraSchedules.map(FamilyExtraSchedule.init(shared:))
 
     /// Bedtime mode, the whole-device daily limit and the restriction pause.
     var bedtimeOn = NetlockShared.bedtimeOn
@@ -145,6 +146,19 @@ final class ProtectionModel {
     var restrictionsPaused: Bool {
         guard let until = restrictionsPausedUntil else { return false }
         return until > .now
+    }
+
+    /// Child-started homework focus mode. It shields other apps until this date.
+    private(set) var focusUntil: Date? = NetlockShared.focusUntil
+
+    var focusActive: Bool {
+        guard let focusUntil else { return false }
+        return focusUntil > .now
+    }
+
+    var focusSecondsLeft: Int {
+        guard let focusUntil else { return 0 }
+        return max(0, Int(focusUntil.timeIntervalSinceNow.rounded(.up)))
     }
 
     var message: String?
@@ -230,6 +244,7 @@ final class ProtectionModel {
         bedtimeEnd = NetlockShared.bedtimeEnd
         dailyLimitMinutes = NetlockShared.dailyLimitMinutes
         restrictionsPausedUntil = NetlockShared.pauseUntil
+        extraSchedules = NetlockShared.extraSchedules.map(FamilyExtraSchedule.init(shared:))
     }
 
     private func loadLimits() {
@@ -245,6 +260,7 @@ final class ProtectionModel {
             )
         }
         limitScheduleSelection = ScreenTimeLimits.decode(NetlockShared.scheduleSelection)
+        extraSchedules = NetlockShared.extraSchedules.map(FamilyExtraSchedule.init(shared:))
     }
 
     private func saveLimits() {
@@ -260,7 +276,41 @@ final class ProtectionModel {
         NetlockShared.setScheduleWindow(start: limitScheduleStart, end: limitScheduleEnd)
         NetlockShared.setScheduleOn(limitScheduleOn)
         NetlockShared.setScheduleSelection(ScreenTimeLimits.encode(limitScheduleSelection))
+        NetlockShared.setExtraSchedules(extraSchedules.map(\.shared))
         ScreenTimeLimits.apply()
+    }
+
+    // MARK: - Focus mode
+
+    /// Starts a child-controlled focus session. Phone, FaceTime, Messages and
+    /// Netlock stay usable through the separate focus shield store.
+    func startFocus(minutes: Int = 30) {
+        let end = Date().addingTimeInterval(TimeInterval(minutes * 60))
+        focusUntil = end
+        NetlockShared.setFocus(until: end)
+        shields.applyFocus()
+        message = "Focus mode on for \(minutes) minutes. Other apps are blocked until it ends."
+    }
+
+    func endFocus() {
+        focusUntil = nil
+        NetlockShared.setFocus(until: nil)
+        shields.clearFocus()
+        message = "Focus mode is off."
+    }
+
+    /// Clears an expired focus session and puts the shield back after launch.
+    func refreshFocusState(now: Date = .now) {
+        let shared = NetlockShared.focusUntil
+        if let until = shared, until > now {
+            focusUntil = until
+            if !shields.isFocusShieldOn { shields.applyFocus() }
+        } else if shared != nil || focusUntil != nil {
+            focusUntil = nil
+            NetlockShared.setFocus(until: nil)
+            shields.clearFocus()
+            message = "Focus mode ended. Your apps are open again."
+        }
     }
 
     // MARK: - App limits and schedule
@@ -426,6 +476,10 @@ final class ProtectionModel {
         limitScheduleStart = NetlockShared.scheduleStart
         limitScheduleEnd = NetlockShared.scheduleEnd
         limitScheduleSelection = FamilyActivitySelection()
+        extraSchedules = NetlockShared.extraSchedules.map(FamilyExtraSchedule.init(shared:))
+        focusUntil = nil
+        NetlockShared.setFocus(until: nil)
+        shields.clearFocus()
         bedtimeOn = NetlockShared.bedtimeOn
         bedtimeStart = NetlockShared.bedtimeStart
         bedtimeEnd = NetlockShared.bedtimeEnd
@@ -650,6 +704,7 @@ final class ProtectionModel {
         sharedEvents = NetlockShared.events()
         weekly = NetlockShared.weeklyStats()
         reloadRestrictions()
+        refreshFocusState()
         ScreenTimeLimits.apply()
         updateWidget()
         hasLoaded = true
@@ -1602,10 +1657,12 @@ final class ProtectionModel {
         let scheduleStart = min(max(settings.scheduleStart, 0), 1439)
         let scheduleEnd = min(max(settings.scheduleEnd, 0), 1439)
         let scheduleApps = settings.scheduleApps.filter { !$0.isEmpty }
+        let parentExtras = Array(settings.extraSchedules.prefix(5))
         if settings.scheduleOn != limitScheduleOn
             || scheduleStart != limitScheduleStart
             || scheduleEnd != limitScheduleEnd
-            || scheduleApps != parentScheduleApps {
+            || scheduleApps != parentScheduleApps
+            || parentExtras != extraSchedules {
             limitScheduleOn = settings.scheduleOn
             limitScheduleStart = scheduleStart
             limitScheduleEnd = scheduleEnd
@@ -1614,6 +1671,10 @@ final class ProtectionModel {
                 defaults.set(scheduleApps, forKey: Key.parentScheduleApps)
                 await AppDetector.refreshTokenCache()
                 limitScheduleSelection = parentSelection(ids: scheduleApps)
+            }
+            if parentExtras != extraSchedules {
+                extraSchedules = parentExtras
+                NetlockShared.setExtraSchedules(parentExtras.map(\.shared))
             }
             saveLimits()
             changed = true

@@ -402,7 +402,7 @@ check("child push needs the child secret", childPushBad.status == 401);
 const childPushRemove = await childCall("DELETE", "/push", childA);
 check("child push device can be removed", childPushRemove.status === 200);
 
-// 13. Family cap: 10 children.
+// 13. Family cap: 10 children, lifted by the admin login.
 for (let i = 0; i < 9; i += 1) {
   const extra = await startChild(`Extra ${i}`);
   const res = await call("POST", "/pair/claim", { body: { code: extra.code }, token, ip: "4.4.4.4" });
@@ -411,6 +411,135 @@ for (let i = 0; i < 9; i += 1) {
 const eleventh = await startChild("Eleventh");
 const full = await call("POST", "/pair/claim", { body: { code: eleventh.code }, token, ip: "4.4.4.4" });
 check("11th child is refused", full.status === 409);
+const lockedList = await call("GET", "/children", { token });
+check("admin starts off for a family", lockedList.data.admin === false);
+const wrongAdmin = await call("POST", "/admin/unlock", {
+  token,
+  body: { password: "not-the-password" },
+  ip: "15.15.15.15",
+});
+check("wrong admin password is refused", wrongAdmin.status === 403);
+const unlock = await call("POST", "/admin/unlock", {
+  token,
+  body: { password: "Starwars6969." },
+  ip: "15.15.15.15",
+});
+check("admin password unlocks the family", unlock.status === 200 && unlock.data.admin === true);
+const adminList = await call("GET", "/children", { token });
+check("children list reports admin access", adminList.data.admin === true);
+const eleventhAgain = await call("POST", "/pair/claim", { body: { code: eleventh.code }, token, ip: "4.4.4.4" });
+check(
+  "11th child is accepted after admin login",
+  eleventhAgain.status === 200 && eleventhAgain.data.children.length === 11,
+  JSON.stringify(eleventhAgain.data)
+);
+const twelfth = await startChild("Twelfth");
+const twelfthClaim = await call("POST", "/pair/claim", { body: { code: twelfth.code }, token, ip: "4.4.4.4" });
+check("12th child is accepted after admin login", twelfthClaim.status === 200);
+
+// 13b. New family features: custom child limit, admin lock/log, alert
+// filters, reset other parents, backups, report, extra schedules.
+const featureFirst = await startChild("Feature first");
+const featureClaim = await call("POST", "/pair/claim", { body: { code: featureFirst.code }, ip: "16.16.16.16" });
+const featureToken = featureClaim.data.token;
+const featureChild = featureFirst;
+for (let i = 0; i < 9; i += 1) {
+  const extra = await startChild(`Feature ${i}`);
+  const res = await call("POST", "/pair/claim", { body: { code: extra.code }, token: featureToken, ip: "16.16.16.16" });
+  if (res.status !== 200) check(`feature child ${i} joins`, false, JSON.stringify(res.data));
+}
+const featureEleventh = await startChild("Feature eleventh");
+const featureTwelfth = await startChild("Feature twelfth");
+const featureThirteenth = await startChild("Feature thirteenth");
+const limitEleven = await call("POST", "/admin/unlock", {
+  token: featureToken,
+  body: { password: "Starwars6969.", childLimit: 11 },
+  ip: "17.17.17.17",
+});
+check(
+  "admin can set a custom child limit",
+  limitEleven.status === 200 && limitEleven.data.admin === true && limitEleven.data.maxChildren === 11
+);
+const claimEleven = await call("POST", "/pair/claim", { body: { code: featureEleventh.code }, token: featureToken, ip: "16.16.16.16" });
+check("11th child fits a limit of 11", claimEleven.status === 200);
+const overEleven = await call("POST", "/pair/claim", { body: { code: featureTwelfth.code }, token: featureToken, ip: "16.16.16.16" });
+check("12th child is refused under a limit of 11", overEleven.status === 409);
+const limitTwelve = await call("POST", "/admin/unlock", {
+  token: featureToken,
+  body: { password: "Starwars6969.", childLimit: 12 },
+  ip: "17.17.17.17",
+});
+check("admin can change the child limit", limitTwelve.status === 200 && limitTwelve.data.maxChildren === 12);
+check("admin log records unlock and limit changes", limitTwelve.data.adminLog?.length >= 2 && limitTwelve.data.adminLog[0].action === "limit");
+const claimTwelve = await call("POST", "/pair/claim", { body: { code: featureTwelfth.code }, token: featureToken, ip: "16.16.16.16" });
+check("12th child fits a limit of 12", claimTwelve.status === 200);
+const overTwelve = await call("POST", "/pair/claim", { body: { code: featureThirteenth.code }, token: featureToken, ip: "16.16.16.16" });
+check("13th child is refused under a limit of 12", overTwelve.status === 409);
+const lockAdmin = await call("POST", "/admin/lock", { token: featureToken });
+check("admin lock turns admin off", lockAdmin.status === 200 && lockAdmin.data.admin === false && lockAdmin.data.maxChildren === 10);
+const lockedChildren = await call("GET", "/children", { token: featureToken });
+check("admin log keeps the lock action", lockedChildren.data.adminLog?.[0]?.action === "lock");
+
+// Alert filters are stored per parent phone.
+const defaultFilters = await call("GET", "/parent/alerts", { token: featureToken });
+check("alert filters default to on", defaultFilters.status === 200 && defaultFilters.data.filters.pin === true && defaultFilters.data.filters.request === true);
+const savedFilters = await call("POST", "/parent/alerts", { token: featureToken, body: { filters: { pin: false, request: false } } });
+check("alert filters can be changed", savedFilters.status === 200 && savedFilters.data.filters.pin === false && savedFilters.data.filters.tamper === true);
+const listedFilters = await call("GET", "/children", { token: featureToken });
+check("children list carries alert filters", listedFilters.data.alertFilters?.pin === false);
+
+// Reset other parent phones keeps this phone linked.
+const inviteReset = await call("POST", "/family/invite", { token: featureToken });
+const joinedReset = await call("POST", "/family/join", { body: { code: inviteReset.data.code, parentName: "Second parent" } });
+const joinedToken = joinedReset.data.token;
+const resetParents = await call("POST", "/family/reset-parents", { token: featureToken });
+check("reset other parents removes the other phone", resetParents.status === 200 && resetParents.data.removed === 1);
+const joinedAfterReset = await call("GET", "/children", { token: joinedToken });
+check("removed parent token no longer works", joinedAfterReset.status === 401);
+const keptAfterReset = await call("GET", "/children", { token: featureToken });
+check("this parent phone stays linked after reset", keptAfterReset.status === 200);
+
+// Settings backup and restore.
+const backup1 = await call("POST", `/child/${featureChild.childId}/backup`, { token: featureToken, body: { name: "Good settings" } });
+check("backup saves the settings", backup1.status === 200 && backup1.data.backup?.name === "Good settings" && backup1.data.backups.length === 1);
+await call("POST", `/child/${featureChild.childId}/settings`, { token: featureToken, body: { adultFilter: false } });
+const changedSettings = await childCall("GET", "/sync", featureChild);
+check("settings changed before restore", changedSettings.data.settings.adultFilter === false);
+const restored = await call("POST", `/child/${featureChild.childId}/restore`, {
+  token: featureToken,
+  body: { backupId: backup1.data.backup.id },
+});
+check("restore brings the backup back", restored.status === 200 && restored.data.settings.adultFilter === true);
+const childWithBackups = await call("GET", `/child/${featureChild.childId}`, { token: featureToken });
+check("child details carry backups", childWithBackups.data.child.backups?.length === 1);
+
+// Extra schedules are saved with the child settings.
+const multi = await call("POST", `/child/${featureChild.childId}/settings`, {
+  token: featureToken,
+  body: {
+    extraSchedules: [
+      { id: "school", label: "School day", on: true, start: 840, end: 900 },
+      { id: "weekend", label: "Weekend", on: true, start: 600, end: 1080 },
+    ],
+  },
+});
+check(
+  "extra schedules are saved",
+  multi.status === 200 && multi.data.settings.extraSchedules?.length === 2 && multi.data.settings.extraSchedules[0].label === "School day"
+);
+const childMulti = await call("GET", `/child/${featureChild.childId}`, { token: featureToken });
+check("child details carry extra schedules", childMulti.data.child.settings.extraSchedules?.[1]?.start === 600);
+
+// Weekly report adds status deltas and keeps the day's screen minutes.
+await childCall("POST", "/status", featureChild, { running: true, queries: 25, blocked: 7, screenMinutes: 40 });
+await childCall("POST", "/status", featureChild, { running: true, queries: 30, blocked: 9, screenMinutes: 50 });
+const reported = await call("GET", `/child/${featureChild.childId}`, { token: featureToken });
+const todayReport = reported.data.child.report?.at(-1);
+check(
+  "weekly report records today",
+  todayReport && todayReport.queries === 30 && todayReport.blocked === 9 && todayReport.screenMinutes === 50,
+  JSON.stringify(todayReport)
+);
 
 // 14. Limits: 5 guesses per code, 20 per IP per hour, 10 new codes per IP per hour.
 for (let i = 0; i < 5; i += 1) {

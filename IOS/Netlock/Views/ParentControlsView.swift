@@ -14,6 +14,7 @@ struct SettingsView: View {
     @AppStorage("appMode") private var appMode = AppMode.child
     @AppStorage("didCompleteParentOnboarding") private var didCompleteParentOnboarding = false
     @AppStorage("protectThisPhone") private var protectThisPhone = false
+    @State private var dailyGoalMinutes = NetlockShared.dailyGoalMinutes
 
     var body: some View {
         ScreenScaffold(
@@ -247,6 +248,32 @@ struct SettingsView: View {
                 }
                 .buttonStyle(PressableStyle())
                 .tint(.primary)
+            }
+
+            CardGroup(
+                title: "Daily goal",
+                footer: "Your goal is saved on this phone only. It does not change the parent's limits."
+            ) {
+                Stepper(
+                    value: Binding(
+                        get: { dailyGoalMinutes },
+                        set: { value in
+                            dailyGoalMinutes = min(max((value / 15) * 15, 15), 480)
+                            NetlockShared.setDailyGoalMinutes(dailyGoalMinutes)
+                        }
+                    ),
+                    in: 15...480,
+                    step: 15
+                ) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Screen time goal")
+                            .font(.system(.callout, weight: .bold))
+                            .foregroundStyle(Theme.ink)
+                        Text("\(dailyGoalMinutes) min a day")
+                            .font(.system(.caption, weight: .semibold))
+                            .foregroundStyle(Theme.body)
+                    }
+                }
             }
 
             CardGroup(title: "Setup") {

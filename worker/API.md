@@ -24,9 +24,15 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
   claim is using the code at the same time, 404 wrong/expired.
 
 ### Parent
-- `GET /children` -> `{ familyId, expiresAt, renewSoon, children }`.
+- `GET /children` -> `{ familyId, expiresAt, renewSoon, admin, childLimit, maxChildren, adminLog, alertFilters, children }`.
   `expiresAt` = ms since 1970. `renewSoon` true when under 30 days are left.
-- `GET /child/{childId}` -> `{ child }`.
+  `admin` is true when admin access is on. `childLimit` is null for unlimited or a
+  custom number. `maxChildren` is null for unlimited, otherwise 10 or the custom cap.
+  `alertFilters` holds booleans for `request`, `setting`, `pin`, `tamper`, `unlink` and `parent`.
+- `GET /child/{childId}` -> `{ child }`. The child includes `report` (last 7 days)
+  and `backups` (up to 5 saved settings copies).
+- `POST /child/{childId}/backup` body `{ name }` -> `{ backup, backups }`.
+- `POST /child/{childId}/restore` body `{ backupId }` -> `{ settings, backups }`.
 - `POST /child/{childId}/settings` body = full settings object.
   Bump version on the server. If body has `version > 0` and it is older than the
   stored version -> `409 { error, settings }` with the current settings.
@@ -48,16 +54,25 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
   token stays valid for 1 day. The app must save the new token and re-register
   push with it.
 - `POST /parent/revoke` -> `{ ok }`. Ends this phone's server link (logout).
+- `GET /parent/alerts` -> `{ filters }`. `POST /parent/alerts` body `{ filters }` -> `{ filters }`.
+  Saves which alert kinds send push to this parent phone.
+- `POST /admin/unlock` body `{ password, childLimit? }` -> `{ admin, childLimit, maxChildren, adminLog }`.
+  Turns on admin access. Leave `childLimit` empty for unlimited, or send 1..100.
+  403 on a wrong password (5 tries per IP per 15 minutes). The `ADMIN_PASSWORD`
+  Worker secret overrides the default password.
+- `POST /admin/lock` -> same family shape with `admin: false`. Existing children stay linked.
 - `POST /family/invite` -> `{ code, expiresIn }`. 8-char code for a second parent.
+- `POST /family/reset-parents` -> `{ ok, removed }`. Removes every other parent phone
+  from the family. The phone that calls it stays linked.
 - `POST /family/join` body `{ code, parentName }` -> `{ token, expiresAt, familyId, children }`.
 - `POST /family/delete` -> `{ ok }`. Deletes the family and all children and
   parent tokens.
 
 ### Child
 - `GET /sync` -> `{ linked, name, parentName, linkedAt, settings, settingsVersion, requests, pendingPin, serverTime }`.
-  `requests` = newest 20, each `{ id, domain, note, state: "open"|"allowed"|"denied", at, decidedAt, until }`.
-- `POST /status` body as before, plus optional `deviceName` and `deviceModel` -> `{ ok }`.
-  The server stores the reported device name and model with the child.
+  `requests` = newest 50, each `{ id, domain, note, state: "open"|"allowed"|"denied"|"expired", at, decidedAt, until }`.
+- `POST /status` body as before, plus optional `deviceName`, `deviceModel` and `screenMinutes` -> `{ ok }`.
+  The server stores the reported device name and model, and adds daily report counts.
 - `POST /apps` body `{ apps: [{ id, name }] }` -> `{ ok, count }`.
 - `POST /push` body `{ platform, token }` -> `{ ok }`; `DELETE /push` removes it.
 - `POST /request` body `{ domain, note? }` -> `{ request }`. 409 when the same
@@ -68,6 +83,11 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
   parent confirms from the parent app. The server records an `unlink` event and
   pushes the parent. The child app must NOT clear its credentials on this call.
   It clears them when `/sync` later returns `linked:false` or 401.
+
+### Settings additions
+- `extraSchedules`: up to 5 `{ id, label, on, start, end }` entries. Each is a
+  time window in minutes from midnight. They use the same `scheduleApps` as the
+  first schedule. `report` days contain `{ date, queries, blocked, requests, events, screenMinutes }`.
 
 ### Event kinds
 `pin`, `setting`, `tamper`, `request` (parent answer), `unlink` (child asks to

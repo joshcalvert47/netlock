@@ -22,6 +22,19 @@ struct ParentAppLimit: Codable, Equatable, Hashable, Identifiable {
     var minutes: Int
 }
 
+/// Another time window that blocks the same apps as the first schedule.
+struct ExtraSchedule: Codable, Equatable, Hashable, Identifiable {
+    var id: String
+    var label: String
+    var on: Bool
+    var start: Int
+    var end: Int
+
+    var timeText: String {
+        String(format: "%02d:%02d–%02d:%02d", start / 60, start % 60, end / 60, end % 60)
+    }
+}
+
 /// The settings a parent phone can change on one child phone.
 struct ChildSettings: Codable, Equatable {
     var adultFilter: Bool
@@ -38,6 +51,7 @@ struct ChildSettings: Codable, Equatable {
     var scheduleStart: Int
     var scheduleEnd: Int
     var scheduleApps: [String]
+    var extraSchedules: [ExtraSchedule]
     var quietOn: Bool
     var quietStart: Int
     var quietEnd: Int
@@ -66,6 +80,7 @@ struct ChildSettings: Codable, Equatable {
         scheduleStart: 21 * 60,
         scheduleEnd: 7 * 60,
         scheduleApps: [],
+        extraSchedules: [],
         quietOn: false,
         quietStart: 21 * 60,
         quietEnd: 7 * 60,
@@ -95,6 +110,7 @@ struct ChildSettings: Codable, Equatable {
         scheduleStart: Int,
         scheduleEnd: Int,
         scheduleApps: [String],
+        extraSchedules: [ExtraSchedule],
         quietOn: Bool,
         quietStart: Int,
         quietEnd: Int,
@@ -122,6 +138,7 @@ struct ChildSettings: Codable, Equatable {
         self.scheduleStart = scheduleStart
         self.scheduleEnd = scheduleEnd
         self.scheduleApps = scheduleApps
+        self.extraSchedules = extraSchedules
         self.quietOn = quietOn
         self.quietStart = quietStart
         self.quietEnd = quietEnd
@@ -154,6 +171,7 @@ struct ChildSettings: Codable, Equatable {
         scheduleStart = try c.decodeIfPresent(Int.self, forKey: .scheduleStart) ?? 21 * 60
         scheduleEnd = try c.decodeIfPresent(Int.self, forKey: .scheduleEnd) ?? 7 * 60
         scheduleApps = try c.decodeIfPresent([String].self, forKey: .scheduleApps) ?? []
+        extraSchedules = try c.decodeIfPresent([ExtraSchedule].self, forKey: .extraSchedules) ?? []
         quietOn = try c.decodeIfPresent(Bool.self, forKey: .quietOn) ?? false
         quietStart = try c.decodeIfPresent(Int.self, forKey: .quietStart) ?? 21 * 60
         quietEnd = try c.decodeIfPresent(Int.self, forKey: .quietEnd) ?? 7 * 60
@@ -360,6 +378,39 @@ struct ChildStatus: Codable, Equatable {
     }
 }
 
+/// One day in the child phone's last-seven-days activity report.
+struct ChildReportDay: Codable, Equatable, Identifiable {
+    let date: String
+    let queries: Int
+    let blocked: Int
+    let requests: Int
+    let events: Int
+    let screenMinutes: Int
+
+    var id: String { date }
+
+    var dateText: String {
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.timeZone = TimeZone(secondsFromGMT: 0)
+        parser.dateFormat = "yyyy-MM-dd"
+        guard let value = parser.date(from: date) else { return date }
+        return value.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    }
+}
+
+/// A saved copy of one child's settings. Restoring applies it on next sync.
+struct SettingsBackup: Codable, Equatable, Identifiable {
+    let id: String
+    let name: String
+    let at: Double
+    let settings: ChildSettings
+
+    var dateText: String {
+        Date(timeIntervalSince1970: at / 1000).formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
 struct ChildRecord: Codable, Identifiable, Equatable {
     var childId: String
     var name: String
@@ -372,6 +423,8 @@ struct ChildRecord: Codable, Identifiable, Equatable {
     var events: [ChildEvent]?
     var requests: [ChildRequest]?
     var installedApps: [InstalledApp]?
+    var report: [ChildReportDay]?
+    var backups: [SettingsBackup]?
 
     var id: String { childId }
 
@@ -382,6 +435,10 @@ struct ChildRecord: Codable, Identifiable, Equatable {
     var openRequestList: [ChildRequest] { requestList.filter(\.isOpen) }
 
     var installedAppList: [InstalledApp] { installedApps ?? [] }
+
+    var reportList: [ChildReportDay] { report ?? [] }
+
+    var backupList: [SettingsBackup] { backups ?? [] }
 
     var reportedDeviceName: String {
         let value = (deviceName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -414,11 +471,115 @@ struct ClaimResponse: Codable {
     let children: [ChildRecord]?
 }
 
+/// One entry in the family admin log.
+struct ParentAdminLogEntry: Codable, Equatable, Identifiable {
+    let action: String
+    let at: Double
+    let limit: Int?
+
+    var id: String { "\(action)-\(Int(at))-\(limit.map(String.init) ?? "unlimited")" }
+
+    var text: String {
+        switch action {
+        case "unlock": return limit == nil ? "Admin on · Unlimited children" : "Admin on · Limit \(limit ?? 0)"
+        case "limit": return limit == nil ? "Limit changed · Unlimited children" : "Limit changed · \(limit ?? 0) children"
+        case "lock": return "Admin turned off"
+        default: return action
+        }
+    }
+
+    var dateText: String {
+        Date(timeIntervalSince1970: at / 1000).formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+/// Alert types this parent phone wants to receive. Missing values mean on.
+struct AlertFilters: Codable, Equatable {
+    var request: Bool = true
+    var setting: Bool = true
+    var pin: Bool = true
+    var tamper: Bool = true
+    var unlink: Bool = true
+    var parent: Bool = true
+
+    static let defaults = AlertFilters()
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        request = try c.decodeIfPresent(Bool.self, forKey: .request) ?? true
+        setting = try c.decodeIfPresent(Bool.self, forKey: .setting) ?? true
+        pin = try c.decodeIfPresent(Bool.self, forKey: .pin) ?? true
+        tamper = try c.decodeIfPresent(Bool.self, forKey: .tamper) ?? true
+        unlink = try c.decodeIfPresent(Bool.self, forKey: .unlink) ?? true
+        parent = try c.decodeIfPresent(Bool.self, forKey: .parent) ?? true
+    }
+
+    func allows(_ kind: String) -> Bool {
+        switch kind {
+        case "request": return request
+        case "setting": return setting
+        case "pin": return pin
+        case "tamper": return tamper
+        case "unlink": return unlink
+        case "parent": return parent
+        default: return true
+        }
+    }
+
+    mutating func set(_ kind: String, _ value: Bool) {
+        switch kind {
+        case "request": request = value
+        case "setting": setting = value
+        case "pin": pin = value
+        case "tamper": tamper = value
+        case "unlink": unlink = value
+        case "parent": parent = value
+        default: break
+        }
+    }
+
+    var dictionary: [String: Bool] {
+        ["request": request, "setting": setting, "pin": pin, "tamper": tamper, "unlink": unlink, "parent": parent]
+    }
+}
+
 struct ChildrenResponse: Codable {
     let familyId: String?
     let expiresAt: Double?
     let renewSoon: Bool?
+    let admin: Bool?
+    let childLimit: Int?
+    let maxChildren: Int?
+    let adminLog: [ParentAdminLogEntry]?
+    let alertFilters: AlertFilters?
     let children: [ChildRecord]
+}
+
+struct AdminFamilyResponse: Codable {
+    let admin: Bool
+    let childLimit: Int?
+    let maxChildren: Int?
+    let adminLog: [ParentAdminLogEntry]?
+}
+
+struct ResetParentsResponse: Codable {
+    let removed: Int
+}
+
+struct AlertFiltersResponse: Codable {
+    let filters: AlertFilters
+}
+
+struct BackupResponse: Codable {
+    let backup: SettingsBackup
+    let backups: [SettingsBackup]
+}
+
+struct RestoreResponse: Codable {
+    let settings: ChildSettings
+    let backups: [SettingsBackup]
 }
 
 struct InviteResponse: Codable {
@@ -517,6 +678,38 @@ struct ParentAPI {
 
     func revoke(token: String) async throws {
         _ = try await send("POST", "/parent/revoke", token: token)
+    }
+
+    func unlockAdmin(token: String, password: String, childLimit: Int?) async throws -> AdminFamilyResponse {
+        var body: [String: Any] = ["password": password]
+        body["childLimit"] = childLimit.map { $0 as Any } ?? NSNull()
+        let data = try await send("POST", "/admin/unlock", token: token, body: body)
+        return try JSONDecoder().decode(AdminFamilyResponse.self, from: data)
+    }
+
+    func lockAdmin(token: String) async throws -> AdminFamilyResponse {
+        let data = try await send("POST", "/admin/lock", token: token)
+        return try JSONDecoder().decode(AdminFamilyResponse.self, from: data)
+    }
+
+    func resetOtherParents(token: String) async throws -> Int {
+        let data = try await send("POST", "/family/reset-parents", token: token)
+        return try JSONDecoder().decode(ResetParentsResponse.self, from: data).removed
+    }
+
+    func saveAlertFilters(token: String, filters: AlertFilters) async throws -> AlertFilters {
+        let data = try await send("POST", "/parent/alerts", token: token, body: ["filters": filters.dictionary])
+        return try JSONDecoder().decode(AlertFiltersResponse.self, from: data).filters
+    }
+
+    func saveBackup(token: String, childId: String, name: String) async throws -> BackupResponse {
+        let data = try await send("POST", "/child/\(childId)/backup", token: token, body: ["name": name])
+        return try JSONDecoder().decode(BackupResponse.self, from: data)
+    }
+
+    func restoreBackup(token: String, childId: String, backupId: String) async throws -> RestoreResponse {
+        let data = try await send("POST", "/child/\(childId)/restore", token: token, body: ["backupId": backupId])
+        return try JSONDecoder().decode(RestoreResponse.self, from: data)
     }
 
     func invite(token: String) async throws -> InviteResponse {

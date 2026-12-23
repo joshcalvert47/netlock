@@ -13,6 +13,7 @@ final class ShieldController {
     private let apps = ManagedSettingsStore(named: ManagedSettingsStore.Name("Netlock.Apps"))
     private let browsers = ManagedSettingsStore(named: ManagedSettingsStore.Name("Netlock.Browsers"))
     private let lockdown = ManagedSettingsStore(named: ManagedSettingsStore.Name("Netlock.Lockdown"))
+    private let focus = ManagedSettingsStore(named: ManagedSettingsStore.Name("Netlock.Focus"))
 
     var authorizationStatus: AuthorizationStatus {
         AuthorizationCenter.shared.authorizationStatus
@@ -123,6 +124,33 @@ final class ShieldController {
 
     var isLockdownOn: Bool {
         lockdown.shield.applicationCategories != nil
+    }
+
+    // MARK: - Child focus mode
+
+    /// Shields every app except Netlock, Phone, FaceTime and Messages. It uses
+    /// its own store so it never changes the parent's filters or lockdown.
+    func applyFocus() {
+        guard let own = Bundle.main.bundleIdentifier
+            .flatMap({ Application(bundleIdentifier: $0).token })
+        else { return }
+        var exempt: Set<ApplicationToken> = [own]
+        for bundleID in NetlockShared.focusExemptBundleIDs {
+            if let token = Application(bundleIdentifier: bundleID).token {
+                exempt.insert(token)
+            }
+        }
+        focus.shield.applications = nil
+        focus.shield.applicationCategories = .all(except: exempt)
+    }
+
+    func clearFocus() {
+        focus.shield.applications = nil
+        focus.shield.applicationCategories = nil
+    }
+
+    var isFocusShieldOn: Bool {
+        focus.shield.applicationCategories != nil
     }
 
     // MARK: - This app

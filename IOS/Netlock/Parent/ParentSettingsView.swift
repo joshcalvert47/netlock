@@ -21,6 +21,12 @@ struct ParentSettingsView: View {
     @State private var showResetConfirm = false
     @State private var resetPINRequest: PINRequest?
     @State private var resetWorking = false
+    @State private var showAdminLogin = false
+    @State private var adminAlertTitle = "Admin login"
+    @State private var adminPassword = ""
+    @State private var adminLimitText = ""
+    @State private var showAdminLock = false
+    @State private var showResetParents = false
 
     private var authText: String {
         switch authStatus {
@@ -125,11 +131,49 @@ struct ParentSettingsView: View {
                     .tint(.primary)
                 }
 
+                // MARK: Alert filters
+                ParentCardGroup(
+                    title: "Alert filters",
+                    footer: "Choose which child alerts notify this phone. The server uses these choices for push, and this phone uses them for in-app alerts."
+                ) {
+                    ParentCardToggle(
+                        symbol: "bubble.left.and.bubble.right.fill",
+                        title: "Site and change requests",
+                        isOn: alertBinding(["request"])
+                    )
+                    Divider()
+                    ParentCardToggle(
+                        symbol: "slider.horizontal.3",
+                        title: "Setting changes",
+                        isOn: alertBinding(["setting", "parent"])
+                    )
+                    Divider()
+                    ParentCardToggle(
+                        symbol: "key.slash",
+                        title: "Wrong PIN",
+                        isOn: alertBinding(["pin"])
+                    )
+                    Divider()
+                    ParentCardToggle(
+                        symbol: "exclamationmark.triangle.fill",
+                        tint: ParentTheme.orange,
+                        title: "Protection trouble",
+                        isOn: alertBinding(["tamper"])
+                    )
+                    Divider()
+                    ParentCardToggle(
+                        symbol: "link.badge.plus",
+                        tint: ParentTheme.red,
+                        title: "Unlink requests",
+                        isOn: alertBinding(["unlink"])
+                    )
+                }
+
                 // MARK: Family
                 if model.isPaired {
                     ParentCardGroup(
                         title: "Family",
-                        footer: "An invite code links another parent phone to this family. It works once and expires after 10 minutes."
+                        footer: "An invite code links another parent phone to this family. It works once and expires after 10 minutes. Reset other links if a parent phone is lost."
                     ) {
                         if let invite {
                             VStack(alignment: .leading, spacing: 8) {
@@ -170,6 +214,23 @@ struct ParentSettingsView: View {
 
                         Divider()
 
+                        Button {
+                            showResetParents = true
+                        } label: {
+                            ParentCardRow(
+                                symbol: "person.2.slash",
+                                tint: ParentTheme.orange,
+                                title: "Reset Other Parent Links",
+                                value: "This phone stays linked",
+                                valueTint: ParentTheme.body,
+                                showsChevron: false
+                            )
+                        }
+                        .buttonStyle(ParentPressableStyle())
+                        .tint(.primary)
+
+                        Divider()
+
                         Button(role: .destructive) {
                             showDisconnect = true
                         } label: {
@@ -183,6 +244,94 @@ struct ParentSettingsView: View {
                         }
                         .buttonStyle(ParentPressableStyle())
                         .tint(ParentTheme.red)
+                    }
+                }
+
+                // MARK: Admin access
+                if model.isPaired {
+                    ParentCardGroup(
+                        title: "Admin access",
+                        footer: adminFooter
+                    ) {
+                        ParentStatusRow(
+                            symbol: "key.fill",
+                            title: "Admin access",
+                            value: model.adminUnlocked ? "On" : "Off",
+                            isOn: model.adminUnlocked
+                        )
+                        if model.adminUnlocked {
+                            Divider()
+                            ParentStatusRow(
+                                symbol: "person.3.fill",
+                                title: "Child limit",
+                                value: adminLimitDescription
+                            )
+                            Divider()
+                            Button {
+                                adminPassword = ""
+                                adminLimitText = model.adminChildLimit.map(String.init) ?? ""
+                                adminAlertTitle = "Change child limit"
+                                showAdminLogin = true
+                            } label: {
+                                ParentCardRow(
+                                    symbol: "slider.horizontal.3",
+                                    title: "Change Limit",
+                                    showsChevron: false
+                                )
+                            }
+                            .buttonStyle(ParentPressableStyle())
+                            .tint(.primary)
+                            Divider()
+                            Button(role: .destructive) {
+                                showAdminLock = true
+                            } label: {
+                                ParentCardRow(
+                                    symbol: "lock.fill",
+                                    tint: ParentTheme.red,
+                                    title: "Turn Off Admin Access",
+                                    valueTint: ParentTheme.red,
+                                    showsChevron: false
+                                )
+                            }
+                            .buttonStyle(ParentPressableStyle())
+                            .tint(ParentTheme.red)
+                            if !model.adminLog.isEmpty {
+                                Divider()
+                                Text("Recent admin activity")
+                                    .font(.system(.caption, weight: .bold))
+                                    .foregroundStyle(ParentTheme.body)
+                                ForEach(Array(model.adminLog.prefix(3))) { entry in
+                                    HStack(alignment: .top, spacing: 10) {
+                                        ParentSymbolTile(symbol: "clock.arrow.circlepath", tint: .secondary)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(entry.text)
+                                                .font(.system(.footnote, weight: .semibold))
+                                                .foregroundStyle(ParentTheme.ink)
+                                            Text(entry.dateText)
+                                                .font(.system(.caption2, weight: .semibold))
+                                                .foregroundStyle(ParentTheme.body)
+                                        }
+                                        Spacer(minLength: 0)
+                                    }
+                                }
+                            }
+                        } else {
+                            Divider()
+                            Button {
+                                adminPassword = ""
+                                adminLimitText = ""
+                                adminAlertTitle = "Admin login"
+                                showAdminLogin = true
+                            } label: {
+                                ParentCardRow(
+                                    symbol: "lock.open.fill",
+                                    title: "Admin Login",
+                                    showsChevron: false
+                                )
+                            }
+                            .buttonStyle(ParentPressableStyle())
+                            .tint(.primary)
+                        }
                     }
                 }
 
@@ -286,6 +435,46 @@ struct ParentSettingsView: View {
                 }
             }
             .pinGate($resetPINRequest)
+            .alert(adminAlertTitle, isPresented: $showAdminLogin) {
+                SecureField("Admin password", text: $adminPassword)
+                TextField("Child limit (blank = unlimited)", text: $adminLimitText)
+                    .keyboardType(.numberPad)
+                Button("Unlock", action: submitAdminLogin)
+                Button("Cancel", role: .cancel) {
+                    adminPassword = ""
+                    adminLimitText = ""
+                }
+            } message: {
+                Text("Enter the admin password. Add a child limit from 1 to 100, or leave it blank for unlimited children.")
+            }
+            .confirmationDialog(
+                "Turn off admin access?",
+                isPresented: $showAdminLock,
+                titleVisibility: .visible
+            ) {
+                Button("Turn Off Admin Access", role: .destructive) {
+                    Task { _ = await model.lockAdmin() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The family limit goes back to 10 children. Children already linked stay linked.")
+            }
+            .confirmationDialog(
+                "Reset other parent links?",
+                isPresented: $showResetParents,
+                titleVisibility: .visible
+            ) {
+                Button("Reset Other Parent Links", role: .destructive) {
+                    Task {
+                        if await model.resetOtherParents() {
+                            invite = nil
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This removes every other parent phone from the family. This phone stays linked. Other parent phones must join again with a new invite code.")
+            }
             .confirmationDialog(
                 "Turn off protection on this phone?",
                 isPresented: $showDisableProtection,
@@ -348,6 +537,54 @@ struct ParentSettingsView: View {
 
     private func spacedCode(_ code: String) -> String {
         code.map(String.init).joined(separator: " ")
+    }
+
+    private var adminLimitDescription: String {
+        if let limit = model.adminChildLimit {
+            return "\(limit) children"
+        }
+        return "Unlimited"
+    }
+
+    private var adminFooter: String {
+        if model.adminUnlocked {
+            if let limit = model.adminChildLimit {
+                return "This family can add up to \(limit) children."
+            }
+            return "Unlimited children are on for this family."
+        }
+        return "Enter the admin password to allow unlimited children or set a custom child limit."
+    }
+
+    private func alertBinding(_ kinds: [String]) -> Binding<Bool> {
+        Binding(
+            get: { kinds.allSatisfy { model.alertFilters.allows($0) } },
+            set: { value in
+                var next = model.alertFilters
+                for kind in kinds {
+                    next.set(kind, value)
+                }
+                Task { await model.saveAlertFilters(next) }
+            }
+        )
+    }
+
+    private func submitAdminLogin() {
+        let raw = adminLimitText.trimmingCharacters(in: .whitespacesAndNewlines)
+        var limit: Int?
+        if !raw.isEmpty {
+            guard let value = Int(raw), (1...100).contains(value) else {
+                adminPassword = ""
+                adminLimitText = ""
+                model.message = "Enter a child limit from 1 to 100, or leave it blank for unlimited."
+                return
+            }
+            limit = value
+        }
+        let password = adminPassword
+        adminPassword = ""
+        adminLimitText = ""
+        Task { _ = await model.unlockAdmin(password: password, childLimit: limit) }
     }
 
     private func refreshAuthStatus() async {

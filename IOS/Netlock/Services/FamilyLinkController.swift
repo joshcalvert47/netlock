@@ -48,6 +48,32 @@ struct AppLimit: Codable, Equatable, Hashable, Identifiable {
     var minutes: Int
 }
 
+/// One extra schedule window set by a parent. It uses the same scheduled apps
+/// as the main schedule, with its own label and time range.
+struct FamilyExtraSchedule: Codable, Equatable, Identifiable {
+    let id: String
+    var label: String
+    var on: Bool
+    var start: Int
+    var end: Int
+
+    init(id: String, label: String, on: Bool, start: Int, end: Int) {
+        self.id = id
+        self.label = label
+        self.on = on
+        self.start = start
+        self.end = end
+    }
+
+    init(shared item: NetlockShared.ExtraScheduleData) {
+        self.init(id: item.id, label: item.label, on: item.on, start: item.start, end: item.end)
+    }
+
+    var shared: NetlockShared.ExtraScheduleData {
+        NetlockShared.ExtraScheduleData(id: id, label: label, on: on, start: start, end: end)
+    }
+}
+
 /// The settings a parent phone can change. The same shape as the Worker's
 /// `child:{id}:settings` record.
 struct FamilySettings: Codable, Equatable {
@@ -65,6 +91,7 @@ struct FamilySettings: Codable, Equatable {
     var scheduleStart: Int
     var scheduleEnd: Int
     var scheduleApps: [String]
+    var extraSchedules: [FamilyExtraSchedule]
     var quietOn: Bool
     var quietStart: Int
     var quietEnd: Int
@@ -93,6 +120,7 @@ struct FamilySettings: Codable, Equatable {
         scheduleStart: Int,
         scheduleEnd: Int,
         scheduleApps: [String],
+        extraSchedules: [FamilyExtraSchedule] = [],
         quietOn: Bool,
         quietStart: Int,
         quietEnd: Int,
@@ -120,6 +148,7 @@ struct FamilySettings: Codable, Equatable {
         self.scheduleStart = scheduleStart
         self.scheduleEnd = scheduleEnd
         self.scheduleApps = scheduleApps
+        self.extraSchedules = extraSchedules
         self.quietOn = quietOn
         self.quietStart = quietStart
         self.quietEnd = quietEnd
@@ -152,6 +181,7 @@ struct FamilySettings: Codable, Equatable {
         scheduleStart = try c.decodeIfPresent(Int.self, forKey: .scheduleStart) ?? 21 * 60
         scheduleEnd = try c.decodeIfPresent(Int.self, forKey: .scheduleEnd) ?? 7 * 60
         scheduleApps = try c.decodeIfPresent([String].self, forKey: .scheduleApps) ?? []
+        extraSchedules = try c.decodeIfPresent([FamilyExtraSchedule].self, forKey: .extraSchedules) ?? []
         quietOn = try c.decodeIfPresent(Bool.self, forKey: .quietOn) ?? false
         quietStart = try c.decodeIfPresent(Int.self, forKey: .quietStart) ?? 21 * 60
         quietEnd = try c.decodeIfPresent(Int.self, forKey: .quietEnd) ?? 7 * 60
@@ -225,6 +255,7 @@ private struct FamilyStatusPayload: Codable {
     let pinSet: Bool
     let queries: Int
     let blocked: Int
+    let screenMinutes: Int
     let canary: String
     let appVersion: String
     let deviceName: String
@@ -364,6 +395,7 @@ final class FamilyLinkController {
     private(set) var isSyncing = false
     private(set) var isPairing = false
     private(set) var isRequesting = false
+    private(set) var isAskingMoreTime = false
 
     private var appliedVersion = 0
     private var lastTickAt: Date?
@@ -472,6 +504,7 @@ final class FamilyLinkController {
             scheduleStart: model.limitScheduleStart,
             scheduleEnd: model.limitScheduleEnd,
             scheduleApps: model.parentScheduleApps,
+            extraSchedules: model.extraSchedules,
             quietOn: model.bedtimeOn,
             quietStart: model.bedtimeStart,
             quietEnd: model.bedtimeEnd,
@@ -708,6 +741,7 @@ final class FamilyLinkController {
                 || settings.scheduleStart != model.limitScheduleStart
                 || settings.scheduleEnd != model.limitScheduleEnd
                 || settings.scheduleApps != model.parentScheduleApps
+                || settings.extraSchedules != model.extraSchedules
                 || (Set(settings.blockedApps) != Set(model.parentBlockedApps)
                     && Set(settings.blockedApps) != Set(model.dismissedParentBlockedApps))
                 || settings.skinMask != model.skinFilterOn
@@ -789,6 +823,38 @@ final class FamilyLinkController {
             if requests.count > 20 { requests = Array(requests.prefix(20)) }
             lastError = nil
             lastSyncMessage = "Request sent to your parent"
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Asks a parent for extra screen time today. This is a normal change
+    /// request, so the parent can accept or decline it in Alerts.
+    @discardableResult
+    func requestMoreTime(model: ProtectionModel, minutes: Int = 15) async -> Bool {
+        guard linked, hasCredentials else {
+            lastError = "Link this phone to a parent first."
+            return false
+        }
+        guard model.dailyLimitMinutes > 0 else {
+            lastError = "Your parent has not set a daily limit."
+            return false
+        }
+        guard !isAskingMoreTime else { return false }
+        isAskingMoreTime = true
+        defer { isAskingMoreTime = false }
+        let next = min(12 * 60, model.dailyLimitMinutes + minutes)
+        let body: [String: Any] = [
+            "kind": "request",
+            "detail": "Asked for \(minutes) more minutes today.",
+            "change": ["key": "dailyLimit", "value": next],
+        ]
+        do {
+            _ = try await send("POST", "/event", body: body)
+            lastError = nil
+            lastSyncMessage = "Asked for \(minutes) more minutes"
             return true
         } catch {
             lastError = error.localizedDescription
@@ -946,6 +1012,9 @@ final class FamilyLinkController {
         if settings.appLimits != model.parentAppLimits {
             parts.append("App limits changed")
         }
+        if settings.extraSchedules != model.extraSchedules {
+            parts.append("Extra schedule changed")
+        }
         if settings.scheduleOn != model.limitScheduleOn
             || settings.scheduleStart != model.limitScheduleStart
             || settings.scheduleEnd != model.limitScheduleEnd
@@ -1085,6 +1154,9 @@ final class FamilyLinkController {
             pinSet: model.pinSet,
             queries: model.weekly.last?.queries ?? 0,
             blocked: NetlockShared.blockedToday,
+            // iOS does not give this app a reliable whole-device screen time
+            // total, so send 0 instead of an invented number.
+            screenMinutes: 0,
             canary: canary,
             appVersion: version,
             deviceName: Self.deviceName,

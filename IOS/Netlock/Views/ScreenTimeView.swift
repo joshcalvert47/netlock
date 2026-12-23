@@ -264,6 +264,22 @@ struct ScreenTimeView: View {
                         }
                     }
 
+                    if !model.extraSchedules.isEmpty {
+                        Divider()
+                        Text("Extra schedules from your parent use the same apps and add more blocked times.")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.body)
+                            .fixedSize(horizontal: false, vertical: true)
+                        ForEach(model.extraSchedules) { entry in
+                            StatusRow(
+                                symbol: "calendar.badge.clock",
+                                title: entry.label,
+                                value: "\(timeLabel(entry.start))–\(timeLabel(entry.end))",
+                                isOn: entry.on
+                            )
+                        }
+                    }
+
                     Divider()
 
                     CardToggle(

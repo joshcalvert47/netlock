@@ -37,6 +37,7 @@ object ParentNotifier {
         eventId: String? = null,
         kind: String? = null
     ) {
+        if (!ParentAlertFiltersStore.allows(context, kind)) return
         createChannel(context)
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return

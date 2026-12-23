@@ -1,4 +1,5 @@
 import FamilyControls
+import Foundation
 import SwiftUI
 
 struct HomeView: View {
@@ -65,6 +66,14 @@ struct HomeView: View {
                         .cardEntrance(index: 3)
                 }
 
+                if !locked || model.focusActive {
+                    focusCard
+                        .cardEntrance(index: 4)
+                }
+
+                dailyGoalCard
+                    .cardEntrance(index: 4)
+
                 timeLeftCard
                     .cardEntrance(index: 4)
 
@@ -89,6 +98,90 @@ struct HomeView: View {
                 OnboardingView(startAtFirstIncomplete: true)
             }
             .task { await model.refresh() }
+            .task(id: model.focusUntil) {
+                guard let until = model.focusUntil, until > .now else { return }
+                try? await Task.sleep(for: .seconds(until.timeIntervalSinceNow))
+                guard !Task.isCancelled else { return }
+                model.refreshFocusState()
+            }
+        }
+    }
+
+    // MARK: - Focus and daily goal
+
+    private var focusCard: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let until = model.focusUntil
+            let active = until.map { $0 > context.date } ?? false
+            let seconds = active ? max(0, Int((until ?? context.date).timeIntervalSince(context.date).rounded(.up))) : 0
+            CardGroup(
+                title: "Focus mode",
+                footer: active
+                    ? "Phone, FaceTime, Messages and Netlock stay open. Other apps are blocked until the timer ends."
+                    : "Start a 30-minute homework session. Phone, FaceTime, Messages and Netlock stay open."
+            ) {
+                if active {
+                    StatusRow(
+                        symbol: "timer",
+                        title: "Focus timer",
+                        value: focusCountdown(seconds),
+                        isOn: true
+                    )
+                    if !locked {
+                        Divider()
+                        Button {
+                            model.endFocus()
+                        } label: {
+                            Label("End Focus", systemImage: "xmark.circle")
+                        }
+                        .buttonStyle(GlassButtonStyle(prominent: false))
+                    }
+                } else if !locked {
+                    Button {
+                        model.startFocus(minutes: 30)
+                    } label: {
+                        Label("Start 30-Minute Focus", systemImage: "timer")
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                }
+            }
+        }
+    }
+
+    private func focusCountdown(_ seconds: Int) -> String {
+        String(format: "%d:%02d left", seconds / 60, seconds % 60)
+    }
+
+    private var dailyGoalCard: some View {
+        let goal = NetlockShared.dailyGoalMinutes
+        return CardGroup(
+            title: "Daily goal",
+            footer: "Your goal is saved on this phone. iPhone does not share total screen time with Netlock, so check Screen Time to compare your day."
+        ) {
+            StatusRow(
+                symbol: "target",
+                title: "Screen time goal",
+                value: "\(goal) min a day",
+                isOn: nil
+            )
+            Divider()
+            Text("Today's used screen time is not available on iPhone. Change your goal in Settings.")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.body)
+                .fixedSize(horizontal: false, vertical: true)
+            if model.family.linked, model.dailyLimitMinutes > 0, !locked {
+                Divider()
+                Button {
+                    Task { _ = await model.family.requestMoreTime(model: model) }
+                } label: {
+                    Label(
+                        model.family.isAskingMoreTime ? "Sending…" : "Ask for 15 More Minutes",
+                        systemImage: "clock.badge.plus"
+                    )
+                }
+                .buttonStyle(GlassButtonStyle(prominent: false))
+                .disabled(model.family.isAskingMoreTime)
+            }
         }
     }
 

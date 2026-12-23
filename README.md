@@ -244,8 +244,13 @@ The parent phone uses the same unified app in parent mode (its views live under
 `IOS/Netlock/Parent`, and the Android build is the `:parent` module under
 `Android/parent`). In parent mode it has no VPN, no Screen Time and no
 extensions. It talks to a small Cloudflare Worker (`worker/`) that keeps one
-family per parent phone with up to 5 parent phones and up to 10 children. It
-uses the same card, tab bar and colour design as the child app.
+family per parent phone with up to 5 parent phones and up to 10 children. An
+admin login in parent Settings lifts the child cap for that family or sets a
+custom limit, and admin access can be turned off again. Parent tools include
+alert filters, a 7-day report, settings backups, extra schedule windows, app
+category blocks and request history. Child tools include request templates,
+asking for 15 more minutes, a daily screen-time goal and focus mode. It uses the
+same card, tab bar and colour design as the child app.
 
 Setup:
 

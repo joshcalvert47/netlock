@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.joshc.netlock.R
+import com.joshc.netlock.data.AppRules
 import com.joshc.netlock.family.FamilyLink
 import com.joshc.netlock.family.SiteRequest
 import java.text.DateFormat
@@ -291,8 +293,12 @@ private fun AskParentCard(
     onRequestSite: (String, String) -> Unit
 ) {
     val p = palette
+    val context = LocalContext.current
+    val dailyLimit = AppRules.parentDailyLimit
+    var askedMoreTime by remember { mutableStateOf(false) }
     var domain by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    val templates = listOf("youtube.com", "wikipedia.org", "google.com", "khanacademy.org", "bbc.co.uk")
     // Only one open request per site. A denied or expired request can be sent again.
     val sent = remember(requests) { requests.filter { it.state == "open" }.map { it.domain }.toSet() }
     val openCount = requests.count { it.state == "open" }
@@ -303,6 +309,46 @@ private fun AskParentCard(
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold
         )
+        if (dailyLimit > 0) {
+            GlassButton(
+                text = if (askedMoreTime) "Asked for 15 more minutes" else "Ask for 15 more minutes",
+                onClick = {
+                    FamilyLink.requestMoreTime(context)
+                    askedMoreTime = true
+                },
+                prominent = false,
+                enabled = !isSending && !askedMoreTime
+            )
+            Text(
+                "Your daily limit is ${dailyLimit} minutes. A parent can add 15 minutes for today.",
+                color = p.body,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Text(
+            "Common requests",
+            color = p.body,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold
+        )
+        for (row in templates.chunked(2)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                for (template in row) {
+                    TextButton(
+                        onClick = { domain = template },
+                        enabled = !isSending,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(template, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
         if (blockedSites.isNotEmpty()) {
             Text(
                 stringResource(R.string.family_request_blocked_sites),

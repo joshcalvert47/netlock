@@ -41,7 +41,8 @@ final class ActivityMonitor: DeviceActivityMonitor {
         super.intervalDidEnd(for: activity)
         let name = activity.rawValue
         if name.hasPrefix("netlock.schedule") {
-            clearSchedule()
+            // Another schedule window can still be open, so re-check all of them.
+            if !NetlockShared.isPauseActive { applySchedule() }
         } else if name.hasPrefix("netlock.bedtime") {
             clearBedtime()
         } else if name == "netlock.pause" {
@@ -102,13 +103,16 @@ final class ActivityMonitor: DeviceActivityMonitor {
     }
 
     private func applySchedule() {
-        guard NetlockShared.scheduleOn,
+        guard NetlockShared.isScheduleActive(at: currentMinute()),
               let data = NetlockShared.scheduleSelection,
               let selection = try? PropertyListDecoder().decode(
                 FamilyActivitySelection.self,
                 from: data
               )
-        else { return }
+        else {
+            clearSchedule()
+            return
+        }
 
         let apps = selection.applicationTokens
         schedule.shield.applications = apps.isEmpty ? nil : apps
@@ -183,8 +187,7 @@ final class ActivityMonitor: DeviceActivityMonitor {
         clearAll()
         let minute = currentMinute()
         applyLimits(NetlockShared.limitReachedIDs)
-        if NetlockShared.scheduleOn,
-           inWindow(start: NetlockShared.scheduleStart, end: NetlockShared.scheduleEnd, minute: minute) {
+        if NetlockShared.isScheduleActive(at: minute) {
             applySchedule()
         }
         if NetlockShared.bedtimeOn,

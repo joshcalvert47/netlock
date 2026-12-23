@@ -68,6 +68,7 @@ import com.joshc.netlock.R
 import com.joshc.netlock.admin.AdminManager
 import com.joshc.netlock.canary.Canary
 import com.joshc.netlock.data.AppRules
+import com.joshc.netlock.data.FocusMode
 import com.joshc.netlock.data.Keywords
 import com.joshc.netlock.data.Prefs
 import com.joshc.netlock.data.Schedule
@@ -359,6 +360,13 @@ fun ProtectionScreen(
             onOpenReport = { showReport = true },
             modifier = Modifier.cardEntrance(5)
         )
+
+        DailyGoalCard(
+            usageAccess = state.usageAccess,
+            modifier = Modifier.cardEntrance(6)
+        )
+
+        FocusModeCard(modifier = Modifier.cardEntrance(7))
     }
 
     if (showReport) {
@@ -368,6 +376,166 @@ fun ProtectionScreen(
             usageAccess = state.usageAccess,
             onDismiss = { showReport = false }
         )
+    }
+}
+
+/** Child-local daily screen-time goal and today's progress. */
+@Composable
+private fun DailyGoalCard(usageAccess: Boolean, modifier: Modifier = Modifier) {
+    val p = palette
+    val context = LocalContext.current
+    var tick by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(20_000)
+            tick = System.currentTimeMillis()
+        }
+    }
+    val goal = AppRules.dailyGoalMinutes
+    val used = remember(usageAccess, tick) {
+        if (usageAccess) (AppRules.totalUsedTodayMillis(context) / 60_000L).toInt().coerceAtLeast(0) else 0
+    }
+    val progress = if (goal > 0) (used.toFloat() / goal).coerceIn(0f, 1f) else 0f
+    CardGroup(
+        title = "Daily goal",
+        footer = if (usageAccess) {
+            "Tap the Daily goal row in Settings to change your goal."
+        } else {
+            "Turn on Usage access to see today's screen time."
+        },
+        modifier = modifier
+    ) {
+        StatusRow(
+            symbol = Icons.Rounded.Timer,
+            title = "Screen time today",
+            value = if (usageAccess) "$used min of $goal min" else "Usage access off",
+            isOn = if (usageAccess) used <= goal else null
+        )
+        Hairline()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .background(p.track, RoundedCornerShape(50))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(progress)
+                    .height(8.dp)
+                    .background(if (used <= goal) p.accent else p.orange, RoundedCornerShape(50))
+            )
+        }
+        if (usageAccess) {
+            Text(
+                if (used <= goal) "${goal - used} min left to reach your goal" else "Goal reached · ${used - goal} min over",
+                color = p.body,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+/** Tap the goal to cycle through common values. */
+@Composable
+private fun DailyGoalSettingsCard(usageAccess: Boolean) {
+    val p = palette
+    val context = LocalContext.current
+    val goals = listOf(30, 45, 60, 90, 120, 150, 180, 240, 300, 360)
+    var goal by remember { mutableStateOf(AppRules.dailyGoalMinutes) }
+    val used = if (usageAccess) (AppRules.totalUsedTodayMillis(context) / 60_000L).toInt().coerceAtLeast(0) else 0
+    CardGroup(
+        title = "Daily goal",
+        footer = "Tap the goal to change it. Screen time today comes from Android Usage access."
+    ) {
+        StatusRow(
+            symbol = Icons.Rounded.Timer,
+            title = "Screen time today",
+            value = if (usageAccess) "$used min of $goal min" else "Usage access off",
+            isOn = if (usageAccess) used <= goal else null
+        )
+        Hairline()
+        CardRow(
+            symbol = Icons.Rounded.Timer,
+            title = "Daily screen-time goal",
+            value = "$goal min",
+            showsChevron = false,
+            onClick = {
+                val index = goals.indexOf(goal).coerceAtLeast(0)
+                goal = goals[(index + 1) % goals.size]
+                AppRules.dailyGoalMinutes = goal
+            }
+        )
+        if (!usageAccess) {
+            Hairline()
+            CardRow(
+                symbol = Icons.Rounded.Timer,
+                title = stringResource(R.string.limits_usage_grant),
+                showsChevron = false,
+                onClick = {
+                    AdminManager.allowSystemSettings()
+                    try {
+                        context.startActivity(AppRules.usageAccessIntent())
+                    } catch (_: Exception) {
+                        // Some phones do not expose this screen.
+                    }
+                }
+            )
+        }
+    }
+}
+
+/** A 30-minute self-control timer that blocks distracting apps. */
+@Composable
+private fun FocusModeCard(modifier: Modifier = Modifier) {
+    val p = palette
+    val context = LocalContext.current
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var active by remember { mutableStateOf(FocusMode.isActive(context)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            val still = FocusMode.isActive(context, now)
+            if (active != still) active = still
+            delay(1_000)
+        }
+    }
+    val remaining = if (active) FocusMode.remainingMillis(context, now) else 0L
+    val seconds = ((remaining + 999) / 1000).coerceAtLeast(0)
+    val countdown = String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60)
+    CardGroup(
+        title = "Focus mode",
+        footer = "Blocks distracting apps for 30 minutes. Phone, Messages, Contacts, Clock, Calculator, Settings and Netlock stay usable.",
+        modifier = modifier
+    ) {
+        StatusRow(
+            symbol = Icons.Rounded.Timer,
+            title = if (active) "Focus is on" else "Focus is off",
+            value = if (active) "Ends in $countdown" else "Off",
+            isOn = active
+        )
+        Hairline()
+        if (active) {
+            GlassButton(
+                text = "End focus",
+                onClick = {
+                    FocusMode.stop(context)
+                    active = false
+                    now = System.currentTimeMillis()
+                },
+                prominent = false
+            )
+        } else {
+            GlassButton(
+                text = "Start 30-minute focus",
+                onClick = {
+                    FocusMode.start(context, FocusMode.DEFAULT_MINUTES)
+                    now = System.currentTimeMillis()
+                    active = true
+                },
+                icon = Icons.Rounded.Timer
+            )
+        }
     }
 }
 
@@ -2118,6 +2286,10 @@ fun SettingsScreen(
                 onClick = onOpenFamilyLink
             )
         }
+
+        DailyGoalSettingsCard(usageAccess = state.usageAccess)
+
+        FocusModeCard()
 
         if (onSwitchMode != null) {
             CardGroup(title = stringResource(R.string.app_mode_title)) {

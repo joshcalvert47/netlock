@@ -90,6 +90,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -242,6 +243,10 @@ fun ParentApp(
                                     onInvite = model::createInvite,
                                     onClearInvite = model::clearInvite,
                                     onDeleteFamily = model::deleteFamily,
+                                    onAdminLogin = model::unlockAdmin,
+                                    onAdminLock = model::lockAdmin,
+                                    onResetParents = model::resetOtherParents,
+                                    onSetAlertFilters = model::setAlertFilters,
                                     onRegisterPush = model::registerPush,
                                     protectPhone = protectPhone,
                                     onProtectPhoneChange = onProtectPhoneChange,
@@ -797,6 +802,10 @@ private fun SettingsPage(
     onInvite: () -> Unit,
     onClearInvite: () -> Unit,
     onDeleteFamily: () -> Unit,
+    onAdminLogin: (String, Int?, (Boolean, String?) -> Unit) -> Unit,
+    onAdminLock: ((Boolean, String?) -> Unit) -> Unit,
+    onResetParents: ((Boolean, String?) -> Unit) -> Unit,
+    onSetAlertFilters: (ParentAlertFilters) -> Unit,
     onRegisterPush: () -> Unit,
     protectPhone: Boolean = false,
     onProtectPhoneChange: ((Boolean) -> Unit)? = null,
@@ -812,6 +821,15 @@ private fun SettingsPage(
     var resetPin by remember { mutableStateOf("") }
     var resetError by remember { mutableStateOf<String?>(null) }
     var resetPinLocked by remember { mutableStateOf(false) }
+    var showAdminLogin by remember { mutableStateOf(false) }
+    var adminPassword by remember { mutableStateOf("") }
+    var adminLimitText by remember { mutableStateOf("") }
+    var adminError by remember { mutableStateOf<String?>(null) }
+    var adminActionError by remember { mutableStateOf<String?>(null) }
+    var adminBusy by remember { mutableStateOf(false) }
+    var confirmResetParents by remember { mutableStateOf(false) }
+    var resetParentsBusy by remember { mutableStateOf(false) }
+    var resetParentsError by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var notificationsOn by remember {
         mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
@@ -900,6 +918,49 @@ private fun SettingsPage(
             }
         }
 
+        if (state.token != null) {
+            val filters = state.alertFilters
+            CardGroup(
+                title = "Alert filters",
+                footer = "Choose which child alerts notify this phone. The alert list still shows every item."
+            ) {
+                CardToggle(
+                    symbol = Icons.Rounded.Link,
+                    title = "Site and change requests",
+                    isOn = filters.request,
+                    onChange = { onSetAlertFilters(filters.copy(request = it)) }
+                )
+                ParentDivider()
+                CardToggle(
+                    symbol = Icons.Rounded.Settings,
+                    title = "Setting changes",
+                    isOn = filters.setting && filters.parent,
+                    onChange = { onSetAlertFilters(filters.copy(setting = it, parent = it)) }
+                )
+                ParentDivider()
+                CardToggle(
+                    symbol = Icons.Rounded.Key,
+                    title = "Wrong PIN",
+                    isOn = filters.pin,
+                    onChange = { onSetAlertFilters(filters.copy(pin = it)) }
+                )
+                ParentDivider()
+                CardToggle(
+                    symbol = Icons.Rounded.Warning,
+                    title = "Protection trouble",
+                    isOn = filters.tamper,
+                    onChange = { onSetAlertFilters(filters.copy(tamper = it)) }
+                )
+                ParentDivider()
+                CardToggle(
+                    symbol = Icons.Rounded.PhoneAndroid,
+                    title = "Unlink requests",
+                    isOn = filters.unlink,
+                    onChange = { onSetAlertFilters(filters.copy(unlink = it)) }
+                )
+            }
+        }
+
         if (state.token == null && onConnectFamily != null) {
             CardGroup(
                 title = "Family link",
@@ -979,8 +1040,109 @@ private fun SettingsPage(
                 )
                 GlassButton(text = "Hide Code", onClick = onClearInvite, prominent = false)
             }
+            ParentDivider()
+            CardRow(
+                symbol = Icons.Rounded.PhoneAndroid,
+                tint = palette.red,
+                title = "Reset Other Parent Links",
+                valueTint = palette.red,
+                showsChevron = false,
+                onClick = {
+                    resetParentsError = null
+                    confirmResetParents = true
+                }
+            )
         }
 
+        }
+
+        if (state.token != null) {
+            val limitLabel = when {
+                !state.adminUnlocked -> "10 children"
+                state.adminChildLimit == null -> "Unlimited"
+                else -> "${state.adminChildLimit} children"
+            }
+            CardGroup(
+                title = "Admin access",
+                footer = if (state.adminUnlocked) {
+                    "Admin access is on for this family."
+                } else {
+                    "Enter the admin password to change the child limit for this family."
+                }
+            ) {
+                StatusRow(
+                    symbol = Icons.Rounded.VerifiedUser,
+                    title = "Admin access",
+                    value = if (state.adminUnlocked) "On" else "Off",
+                    isOn = state.adminUnlocked
+                )
+                ParentDivider()
+                StatusRow(
+                    symbol = Icons.Rounded.People,
+                    title = "Child limit",
+                    value = limitLabel,
+                    isOn = null
+                )
+                if (!state.adminUnlocked) {
+                    ParentDivider()
+                    CardRow(
+                        symbol = Icons.Rounded.VpnKey,
+                        title = "Admin Login",
+                        showsChevron = false,
+                        onClick = {
+                            adminPassword = ""
+                            adminLimitText = ""
+                            adminError = null
+                            adminActionError = null
+                            showAdminLogin = true
+                        }
+                    )
+                } else {
+                    ParentDivider()
+                    CardRow(
+                        symbol = Icons.Rounded.VpnKey,
+                        title = "Change Limit",
+                        showsChevron = false,
+                        onClick = {
+                            adminPassword = ""
+                            adminLimitText = state.adminChildLimit?.toString() ?: ""
+                            adminError = null
+                            adminActionError = null
+                            showAdminLogin = true
+                        }
+                    )
+                    ParentDivider()
+                    CardRow(
+                        symbol = Icons.Rounded.Key,
+                        tint = palette.red,
+                        title = "Turn Off Admin",
+                        valueTint = palette.red,
+                        showsChevron = false,
+                        onClick = {
+                            adminActionError = null
+                            onAdminLock { ok, error ->
+                                if (!ok) adminActionError = error ?: "Could not turn admin access off."
+                            }
+                        }
+                    )
+                    if (state.adminLog.isNotEmpty()) {
+                        ParentDivider()
+                        state.adminLog.take(3).forEach { entry ->
+                            Text(
+                                adminLogLabel(entry),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.body,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+                adminActionError?.let { message ->
+                    ParentDivider()
+                    Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.red)
+                }
+            }
         }
 
         if (onSwitchToChild != null) {
@@ -1056,6 +1218,115 @@ private fun SettingsPage(
 
         }
 
+    }
+
+    if (showAdminLogin) {
+        AlertDialog(
+            onDismissRequest = { if (!adminBusy) showAdminLogin = false },
+            title = { Text(if (state.adminUnlocked) "Change child limit" else "Admin login") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Enter the admin password. Leave the child limit empty for unlimited children, or enter 1 to 100.")
+                    OutlinedTextField(
+                        value = adminPassword,
+                        onValueChange = {
+                            adminPassword = it
+                            adminError = null
+                        },
+                        label = { Text("Admin password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        isError = adminError != null,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = adminLimitText,
+                        onValueChange = {
+                            adminLimitText = it.filter { c -> c.isDigit() }.take(3)
+                            adminError = null
+                        },
+                        label = { Text("Child limit (blank = unlimited)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    adminError?.let { Text(it, color = palette.red, fontSize = 13.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !adminBusy && adminPassword.isNotEmpty(),
+                    onClick = {
+                        val rawLimit = adminLimitText.trim()
+                        val limit = rawLimit.toIntOrNull()
+                        if (rawLimit.isNotEmpty() && (limit == null || limit !in 1..100)) {
+                            adminError = "Enter a child limit from 1 to 100, or leave it empty for unlimited."
+                            return@TextButton
+                        }
+                        adminBusy = true
+                        adminError = null
+                        onAdminLogin(adminPassword, limit) { unlocked, error ->
+                            adminBusy = false
+                            if (unlocked) {
+                                adminPassword = ""
+                                adminLimitText = ""
+                                showAdminLogin = false
+                            } else {
+                                adminError = error ?: "Could not change admin access."
+                            }
+                        }
+                    }
+                ) { Text(if (adminBusy) "Checking…" else "Save") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !adminBusy,
+                    onClick = {
+                        adminPassword = ""
+                        adminLimitText = ""
+                        adminError = null
+                        showAdminLogin = false
+                    }
+                ) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (confirmResetParents) {
+        AlertDialog(
+            onDismissRequest = { if (!resetParentsBusy) confirmResetParents = false },
+            title = { Text("Reset other parent links?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("This removes every other parent phone from this family. This phone stays linked and the children stay linked. This cannot be undone.")
+                    resetParentsError?.let { Text(it, color = palette.red, fontSize = 13.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !resetParentsBusy,
+                    onClick = {
+                        resetParentsBusy = true
+                        resetParentsError = null
+                        onResetParents { ok, error ->
+                            resetParentsBusy = false
+                            if (ok) {
+                                confirmResetParents = false
+                            } else {
+                                resetParentsError = error ?: "Could not reset the other parent links."
+                            }
+                        }
+                    }
+                ) { Text(if (resetParentsBusy) "Resetting…" else "Reset Links", color = palette.red) }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !resetParentsBusy,
+                    onClick = { confirmResetParents = false }
+                ) { Text("Cancel") }
+            }
+        )
     }
 
     if (confirmReset) {
@@ -1335,6 +1606,7 @@ private fun ChildDetailScreen(
                 onReload = { model.refresh(silent = true) }
             ) {
                 StaggeredEntrance(child.childId, 0) { statusSection(child) }
+                StaggeredEntrance(child.childId, 11) { weeklyReportSection(child) }
                 StaggeredEntrance(child.childId, 1) {
                     requestsSection(
                         child = child,
@@ -1369,6 +1641,13 @@ private fun ChildDetailScreen(
                 }
                 StaggeredEntrance(child.childId, 5) { schedulesSection(child = child, draft = draft, set = ::set) }
                 StaggeredEntrance(child.childId, 6) { phoneLocksSection(draft, ::set) }
+                StaggeredEntrance(child.childId, 12) {
+                    settingsBackupSection(
+                        child = child,
+                        onBackup = { model.backupSettings(child.childId) },
+                        onRestore = { backupId -> model.restoreSettings(child.childId, backupId) }
+                    )
+                }
                 StaggeredEntrance(child.childId, 7) {
                     childPinSection(
                         onOpen = {
@@ -1608,6 +1887,107 @@ private fun statusSection(child: ChildRecord) {
 }
 
 @Composable
+private fun weeklyReportSection(child: ChildRecord) {
+    val p = palette
+    CardGroup(
+        title = "Weekly report",
+        footer = "Activity for the last 7 days. Screen time shows when the child phone reports it."
+    ) {
+        if (child.report.isEmpty()) {
+            Text(
+                "No activity reported yet. The report fills in as the child phone syncs.",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = p.body
+            )
+        } else {
+            val days = child.report.takeLast(7).reversed()
+            days.forEachIndexed { index, day ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+                    Text(day.date, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = p.ink)
+                    Text(
+                        "Blocked: ${day.blocked} · Lookups: ${day.queries}" +
+                            if (day.screenMinutes > 0) " · Screen time: ${day.screenMinutes} min" else "",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.body
+                    )
+                    Text(
+                        "Site requests: ${day.requests} · Events: ${day.events}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.body
+                    )
+                }
+                if (index != days.lastIndex) ParentDivider()
+            }
+        }
+    }
+}
+
+@Composable
+private fun settingsBackupSection(
+    child: ChildRecord,
+    onBackup: () -> Unit,
+    onRestore: (String) -> Unit
+) {
+    val p = palette
+    var pendingRestore by remember(child.childId) { mutableStateOf<String?>(null) }
+    CardGroup(
+        title = "Settings backup",
+        footer = "Save a copy of this child's current settings on the server. Restoring replaces the current settings and applies them on the next sync. Up to 5 backups are kept."
+    ) {
+        GlassButton(
+            text = "Save Backup",
+            onClick = onBackup,
+            prominent = false,
+            icon = Icons.Rounded.Download
+        )
+        if (child.backups.isEmpty()) {
+            Text(
+                "No backups yet.",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = p.body,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        } else {
+            child.backups.forEachIndexed { index, backup ->
+                ParentDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(backup.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = p.ink)
+                        Text(dateText(backup.at), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+                    }
+                    TextButton(onClick = { pendingRestore = backup.id }) { Text("Restore") }
+                }
+                if (pendingRestore == backup.id) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                        Text(
+                            "Restore “${backup.name}”? This replaces the settings on the child phone.",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.body
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { pendingRestore = null }) { Text("Cancel") }
+                            TextButton(onClick = {
+                                pendingRestore = null
+                                onRestore(backup.id)
+                            }) { Text("Restore Backup") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun filtersSection(child: ChildRecord, draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
     CardGroup(
         title = "Filters & VPN",
@@ -1806,52 +2186,131 @@ private fun ColumnScope.scheduleContent(child: ChildRecord, draft: ChildSettings
     LaunchedEffect(apps.map { it.id }) {
         AppMetadataStore.prefetch(context, apps.map { it.id })
     }
-        CardToggle(
-            symbol = Icons.Rounded.Bedtime,
-            title = "Block chosen apps on a schedule",
-            isOn = draft.scheduleOn,
-            onChange = { value -> set { it.copy(scheduleOn = value) } }
-        )
-        if (draft.scheduleOn) {
-            ParentDivider()
-            MinuteStepper("Starts", draft.scheduleStart) { value -> set { it.copy(scheduleStart = value) } }
-            ParentDivider()
-            MinuteStepper("Ends", draft.scheduleEnd) { value -> set { it.copy(scheduleEnd = value) } }
-            ParentDivider()
-            if (apps.isEmpty()) {
-                Text("The child phone has not shared its app list yet.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
-            } else {
-                Box {
-                    CardRow(
-                        symbol = Icons.Rounded.Apps,
-                        title = "Apps in the schedule",
-                        value = if (chosen.isEmpty()) "None" else "${chosen.size} chosen",
-                        showsChevron = false,
-                        onClick = { expanded = true }
-                    )
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        apps.take(100).forEach { app ->
-                            DropdownMenuItem(
-                                text = { Text((if (chosen.contains(app.id)) "✓ " else "") + AppMetadataStore.displayName(app.id, app.name)) },
-                                leadingIcon = { AppIcon(app.id, p.body, 24.dp) },
-                                onClick = {
-                                    expanded = false
-                                    set { current ->
-                                        current.copy(
-                                            scheduleApps = if (current.scheduleApps.contains(app.id)) {
-                                                current.scheduleApps.filterNot { it == app.id }
-                                            } else {
-                                                current.scheduleApps + app.id
-                                            }
-                                        )
+    CardToggle(
+        symbol = Icons.Rounded.Bedtime,
+        title = "Block chosen apps on a schedule",
+        isOn = draft.scheduleOn,
+        onChange = { value -> set { it.copy(scheduleOn = value) } }
+    )
+    if (draft.scheduleOn) {
+        ParentDivider()
+        MinuteStepper("Starts", draft.scheduleStart) { value -> set { it.copy(scheduleStart = value) } }
+        ParentDivider()
+        MinuteStepper("Ends", draft.scheduleEnd) { value -> set { it.copy(scheduleEnd = value) } }
+    }
+    ParentDivider()
+    if (apps.isEmpty()) {
+        Text("The child phone has not shared its app list yet.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+    } else {
+        Box {
+            CardRow(
+                symbol = Icons.Rounded.Apps,
+                title = "Apps in the schedule",
+                value = if (chosen.isEmpty()) "None" else "${chosen.size} chosen",
+                showsChevron = false,
+                onClick = { expanded = true }
+            )
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                apps.take(100).forEach { app ->
+                    DropdownMenuItem(
+                        text = { Text((if (chosen.contains(app.id)) "✓ " else "") + AppMetadataStore.displayName(app.id, app.name)) },
+                        leadingIcon = { AppIcon(app.id, p.body, 24.dp) },
+                        onClick = {
+                            expanded = false
+                            set { current ->
+                                current.copy(
+                                    scheduleApps = if (current.scheduleApps.contains(app.id)) {
+                                        current.scheduleApps.filterNot { it == app.id }
+                                    } else {
+                                        current.scheduleApps + app.id
                                     }
-                                }
-                            )
+                                )
+                            }
                         }
-                    }
+                    )
                 }
             }
         }
+    }
+    ParentDivider()
+    Text("Extra schedules", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = p.ink, modifier = Modifier.padding(top = 6.dp))
+    Text(
+        "Extra time windows use the same apps chosen above. You can add up to 5, for example a school day and a weekend window.",
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = p.body,
+        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+    )
+    draft.extraSchedules.forEach { item ->
+        ParentDivider()
+        OutlinedTextField(
+            value = item.label,
+            onValueChange = { value ->
+                set { current ->
+                    current.copy(extraSchedules = current.extraSchedules.map {
+                        if (it.id == item.id) it.copy(label = value.take(40)) else it
+                    })
+                }
+            },
+            label = { Text("Schedule name") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(if (item.on) "On" else "Off", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.ink, modifier = Modifier.weight(1f))
+            Switch(
+                checked = item.on,
+                onCheckedChange = { value ->
+                    set { current ->
+                        current.copy(extraSchedules = current.extraSchedules.map {
+                            if (it.id == item.id) it.copy(on = value) else it
+                        })
+                    }
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = p.accent,
+                    uncheckedThumbColor = Color.White,
+                    uncheckedTrackColor = p.track.copy(alpha = 0.25f),
+                    uncheckedBorderColor = p.hairline
+                )
+            )
+        }
+        MinuteStepper("Starts", item.start) { value ->
+            set { current ->
+                current.copy(extraSchedules = current.extraSchedules.map {
+                    if (it.id == item.id) it.copy(start = value) else it
+                })
+            }
+        }
+        MinuteStepper("Ends", item.end) { value ->
+            set { current ->
+                current.copy(extraSchedules = current.extraSchedules.map {
+                    if (it.id == item.id) it.copy(end = value) else it
+                })
+            }
+        }
+        TextButton(onClick = {
+            set { current -> current.copy(extraSchedules = current.extraSchedules.filterNot { it.id == item.id }) }
+        }) { Text("Remove Schedule", color = p.red) }
+    }
+    if (draft.extraSchedules.size < 5) {
+        GlassButton(
+            text = "Add Another Schedule",
+            onClick = {
+                val id = "s${System.currentTimeMillis()}"
+                set { current ->
+                    current.copy(extraSchedules = current.extraSchedules + ExtraSchedule(id = id, label = "Schedule ${current.extraSchedules.size + 2}", on = true, start = 15 * 60, end = 17 * 60))
+                }
+            },
+            prominent = false,
+            icon = Icons.Rounded.Add
+        )
+    }
 }
 
 @Composable
@@ -2249,12 +2708,12 @@ private fun requestsSection(
 ) {
     val p = palette
     CardGroup(
-        title = "Site requests",
-        footer = "A request from the child phone. Allowing a site adds it to Allowed sites on the child phone for the time you pick."
+        title = "Request history",
+        footer = "Open requests are first. Answered and expired requests stay here as history. Allowing a site adds it to Allowed sites on the child phone for the time you pick."
     ) {
         if (child.requests.isEmpty()) {
             Text(
-                "No site requests from this child phone yet.",
+                "No requests from this child phone yet.",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = p.body
@@ -2587,6 +3046,34 @@ private fun BlockedAppsScreen(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
                         )
                     }
+                    CardGroup(
+                        title = "App categories",
+                        footer = "Block or unblock every installed app in a group. You can still change single apps below."
+                    ) {
+                        ParentAppCategory.entries.forEach { category ->
+                            val matches = appsInCategory(apps, category)
+                            val allBlocked = matches.isNotEmpty() && matches.all { blocked.contains(it.id) }
+                            GlassButton(
+                                text = when {
+                                    matches.isEmpty() -> "No ${category.label.lowercase(Locale.US)} found"
+                                    allBlocked -> "Unblock all ${category.label.lowercase(Locale.US)}"
+                                    else -> "Block all ${category.label.lowercase(Locale.US)} (${matches.size})"
+                                },
+                                onClick = {
+                                    val next = blocked.toMutableSet()
+                                    if (allBlocked) {
+                                        matches.forEach { next.remove(it.id) }
+                                    } else {
+                                        matches.forEach { next.add(it.id) }
+                                    }
+                                    onChange(draft.copy(blockedApps = next.toList()))
+                                },
+                                prominent = false,
+                                enabled = matches.isNotEmpty(),
+                                icon = Icons.Rounded.Apps
+                            )
+                        }
+                    }
                 }
                 LazyColumn(
                     modifier = Modifier
@@ -2706,6 +3193,16 @@ private fun expiryText(until: Long?): String {
     if (until == null || until <= 0) return "Always"
     if (until <= System.currentTimeMillis()) return "Expired"
     return "Until " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(until))
+}
+
+private fun adminLogLabel(entry: AdminLogEntry): String {
+    val action = when (entry.action) {
+        "unlock" -> "Admin access turned on"
+        "limit" -> if (entry.limit == null) "Child limit set to unlimited" else "Child limit set to ${entry.limit}"
+        "lock" -> "Admin access turned off"
+        else -> entry.action
+    }
+    return "$action · ${dateText(entry.at)}"
 }
 
 private fun dateText(ms: Long): String =

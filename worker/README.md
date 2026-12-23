@@ -1,6 +1,7 @@
 # Netlock parent API (Cloudflare Worker)
 
-Small API for linking one parent phone to up to 10 child phones and syncing
+Small API for linking one parent phone to up to 10 child phones (unlimited after
+an admin login) and syncing
 settings and status. It stores link data, settings and a small status record.
 It never stores browsing history.
 
@@ -125,8 +126,8 @@ with 401. Request bodies over 64 KB get 413.
 - `POST /pair/claim` - parent sends `{ code, parentName }` (optional bearer to add
   to an existing family). Returns `{ token, expiresAt, familyId, childId, child, children }`.
   5 guesses per code, 20 wrong codes per IP per hour, 409 if another claim holds the code.
-- `GET /children` - parent lists every linked child, also returns `expiresAt`
-  and `renewSoon`.
+- `GET /children` - parent lists every linked child, also returns `expiresAt`,
+  `renewSoon`, admin state/limit/log and this phone's alert filters.
 - `GET /child/{childId}` - parent reads one child.
 - `POST /child/{childId}/settings` - parent writes settings. The server bumps
   `version`. If the body carries a `version` older than the stored one it answers
@@ -141,19 +142,27 @@ with 401. Request bodies over 64 KB get 413.
   Body `{ eventId, allow }`. Sets `decision` (`allowed` or `denied`) and
   `decidedAt` on the event and pushes the child phone. Returns `{ event }`.
   404 for an unknown event, 409 if it was already answered.
+- `POST /child/{childId}/backup` - saves a settings copy `{ name }` (max 5).
+- `POST /child/{childId}/restore` - restores a copy `{ backupId }` and pushes the child.
 - `POST /child/{childId}/unlink` - parent removes the child and deletes its records.
 - `POST /parent/push` - parent registers its push token `{ platform, token }`.
   `DELETE /parent/push` removes it.
 - `POST /parent/refresh` - rotates the parent token; the old token stays valid
   for 1 day. Returns `{ token, expiresAt, familyId }`.
 - `POST /parent/revoke` - ends this parent phone's link on the server.
+- `GET /parent/alerts` and `POST /parent/alerts` - read/save this parent phone's
+  alert filters. Push skips kinds this phone turned off.
+- `POST /admin/unlock` - checks the admin password and turns on unlimited children
+  or a custom limit. `POST /admin/lock` turns admin access off again.
 - `POST /family/invite` - makes an 8-character code for a second parent phone.
 - `POST /family/join` - body `{ code, parentName }`. Joins that parent phone to
   the family. Returns `{ token, expiresAt, familyId, children }`.
+- `POST /family/reset-parents` - removes every other parent phone. This phone stays linked.
 - `POST /family/delete` - deletes the family, all children, tokens and push devices.
 - `GET /sync` - child reads link state, parent name, settings and `requests`.
-- `POST /status` - child reports filter state, counts, leak check, app version
-  and last seen. Writes are limited to one per 20 seconds per child.
+- `POST /status` - child reports filter state, counts, optional `screenMinutes`,
+  leak check, app version and last seen. The worker adds daily totals for the
+  7-day report and limits writes to one per 20 seconds per child.
 - `POST /apps` - child sends the apps on the phone. Body `{ apps: [{ id, name }] }`.
 - `POST /push` - child registers its push token `{ platform, token }`.
   `DELETE /push` removes it.
@@ -175,6 +184,8 @@ with 401. Request bodies over 64 KB get 413.
   "sites": ["games.example.com"],
   "allow": [{ "domain": "maths.example.com", "until": 1766000000000 }],
   "blockedApps": ["com.burbn.instagram"],
+  "scheduleApps": ["com.burbn.instagram"],
+  "extraSchedules": [{ "id": "school", "label": "School day", "on": true, "start": 840, "end": 900 }],
   "quietOn": false,
   "quietStart": 1260,
   "quietEnd": 420,
@@ -211,7 +222,7 @@ with 401. Request bodies over 64 KB get 413.
   parent tokens. A parent can only list, read and change the children in its
   own family. A child phone can only read and write its own record with its
   own `childId` and `secret`. Parent tokens and child secrets are stored hashed.
-- One family has up to 5 parent phones and up to 10 children.
+- One family has up to 5 parent phones and up to 10 children. `POST /admin/unlock` with the admin password lifts the child cap for that family. Set the `ADMIN_PASSWORD` Worker secret to change the password; the code has a default fallback.
 - A pair code works once and expires after 10 minutes. A code gets 5 guesses,
   then it is dead. 20 wrong codes per IP address per hour, then a wait.
 - `POST /pair/start` is limited to 10 per IP per hour.
@@ -229,17 +240,20 @@ with 401. Request bodies over 64 KB get 413.
 ## Data stored
 
 - `parent:{sha256(token)}` - family id and expiry.
-- `family:{familyId}` - parent name, creation time and a `childIds` index. The index makes a new child show at once, because the KV key list can lag behind a write.
+- `family:{familyId}` - parent name, creation time, `childIds` index, and admin state, custom child limit and admin log.
 - `family:{familyId}:child:{childId}` - membership marker.
 - `family:{familyId}:parent:{deviceId}` - parent phone marker.
 - `family:{familyId}:push:{deviceId}` - parent push token.
+- `family:{familyId}:alerts:{deviceId}` - alert filters for one parent phone.
 - `invite:{code}` - 10-minute invite code for a second parent.
 - `child:{childId}:meta` - child name, platform, model, secret hash, family id.
 - `child:{childId}:settings` - the settings record above.
 - `child:{childId}:status` - last reported state.
 - `child:{childId}:events` - newest 20 child events for the parent alerts.
 - `child:{childId}:apps` - apps installed on the child phone, as `{ id, name }`.
-- `child:{childId}:requests` - newest 20 site requests.
+- `child:{childId}:requests` - newest 50 site requests, kept as history.
+- `child:{childId}:daily` - last 7 days of report counters.
+- `child:{childId}:backups` - up to 5 saved settings copies.
 - `child:{childId}:push` - child push token.
 - `pair:{code}` - one-time code, 10-minute expiry.
 - `claimfail:{ip}`, `startfail:{ip}`, `pairtries:{code}` - short-lived limits.

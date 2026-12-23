@@ -11,6 +11,9 @@ struct FamilyLinkSheet: View {
     @State private var siteNote = ""
     @State private var phoneNameDraft = ""
     @State private var isSending = false
+    private let requestTemplates = [
+        "youtube.com", "wikipedia.org", "google.com", "khanacademy.org", "bbc.co.uk",
+    ]
 
     private var family: FamilyLinkController { model.family }
 
@@ -228,6 +231,27 @@ struct FamilyLinkSheet: View {
                 .foregroundStyle(Theme.body)
                 .fixedSize(horizontal: false, vertical: true)
 
+            Text("Quick picks")
+                .font(.system(.caption, weight: .bold))
+                .foregroundStyle(Theme.body)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(requestTemplates, id: \.self) { site in
+                        Button {
+                            siteDomain = site
+                        } label: {
+                            Text(site)
+                                .font(.system(.caption, weight: .semibold))
+                                .foregroundStyle(Theme.accent)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Theme.accent.opacity(0.12), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
             if !model.blockedDomains.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -287,6 +311,30 @@ struct FamilyLinkSheet: View {
             if family.openRequestCount >= 5 {
                 Text("You already have 5 open requests. Wait for a parent to answer.")
                     .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.body)
+            }
+
+            Divider()
+
+            Text("Need more time today?")
+                .font(.system(.subheadline, weight: .bold))
+                .foregroundStyle(Theme.ink)
+
+            if model.dailyLimitMinutes > 0 {
+                Text("Ask your parent for 15 more minutes on the daily limit.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    Task { _ = await family.requestMoreTime(model: model) }
+                } label: {
+                    Text(family.isAskingMoreTime ? "Sending…" : "Ask for 15 More Minutes")
+                }
+                .buttonStyle(GlassButtonStyle(prominent: false))
+                .disabled(family.isAskingMoreTime)
+            } else {
+                Text("No daily limit is set by your parent.")
+                    .font(.footnote)
                     .foregroundStyle(Theme.body)
             }
         }

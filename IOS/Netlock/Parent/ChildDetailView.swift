@@ -76,6 +76,9 @@ struct ChildDetailView: View {
     @State private var limitQuery = ""
     @State private var showLimitPicker = false
     @State private var showResetLimits = false
+    @State private var showSaveBackup = false
+    @State private var backupName = ""
+    @State private var confirmRestoreBackup: SettingsBackup?
     @State private var appeared = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var appMeta = AppMetadataStore.shared
@@ -154,24 +157,28 @@ struct ChildDetailView: View {
         ) {
             statusSection(child)
                 .parentEntrance(0, appeared: appeared, reduceMotion: reduceMotion)
-            requestsSection(child)
+            weeklyReportSection(child)
                 .parentEntrance(1, appeared: appeared, reduceMotion: reduceMotion)
-            protectionSection(child)
+            requestsSection(child)
                 .parentEntrance(2, appeared: appeared, reduceMotion: reduceMotion)
-            blockingSection
+            protectionSection(child)
                 .parentEntrance(3, appeared: appeared, reduceMotion: reduceMotion)
-            timeLimitsSection(child)
+            blockingSection(child)
                 .parentEntrance(4, appeared: appeared, reduceMotion: reduceMotion)
-            schedulesSection(child)
+            timeLimitsSection(child)
                 .parentEntrance(5, appeared: appeared, reduceMotion: reduceMotion)
-            deviceProtectionSection
+            schedulesSection(child)
                 .parentEntrance(6, appeared: appeared, reduceMotion: reduceMotion)
-            childPinSection
+            deviceProtectionSection
                 .parentEntrance(7, appeared: appeared, reduceMotion: reduceMotion)
-            activitySection(child)
+            childPinSection
                 .parentEntrance(8, appeared: appeared, reduceMotion: reduceMotion)
-            thisChildSection(child)
+            backupSection(child)
                 .parentEntrance(9, appeared: appeared, reduceMotion: reduceMotion)
+            activitySection(child)
+                .parentEntrance(10, appeared: appeared, reduceMotion: reduceMotion)
+            thisChildSection(child)
+                .parentEntrance(11, appeared: appeared, reduceMotion: reduceMotion)
 
             if let message = model.message {
                 ParentCard {
@@ -253,6 +260,41 @@ struct ChildDetailView: View {
         } message: {
             Text("Clears the daily screen time limit, app limits, the app schedule and Quiet hours. Blocked apps, sites and words stay. Changes apply when the child phone next syncs.")
         }
+        .alert("Save settings backup", isPresented: $showSaveBackup) {
+            TextField("Backup name", text: $backupName)
+            Button("Save") {
+                let name = backupName
+                backupName = ""
+                Task { _ = await model.saveBackup(childId: childId, name: name) }
+            }
+            Button("Cancel", role: .cancel) {
+                backupName = ""
+            }
+        } message: {
+            Text("Saves a copy of this child's current settings. The last 5 backups are kept.")
+        }
+        .confirmationDialog(
+            confirmRestoreBackup.map { "Restore \($0.name)?" } ?? "Restore backup",
+            isPresented: Binding(
+                get: { confirmRestoreBackup != nil },
+                set: { if !$0 { confirmRestoreBackup = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: confirmRestoreBackup
+        ) { backup in
+            Button("Restore Backup", role: .destructive) {
+                confirmRestoreBackup = nil
+                Task {
+                    if await model.restoreBackup(childId: childId, backupId: backup.id),
+                       let restored = model.child(childId)?.settings {
+                        draft = restored
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) { confirmRestoreBackup = nil }
+        } message: { backup in
+            Text("Restores \(backup.name) from \(backup.dateText). The child phone applies it on its next sync.")
+        }
     }
 
     /// Clears every time limit and schedule in the local draft. The parent still
@@ -263,6 +305,7 @@ struct ChildDetailView: View {
             settings.appLimits = []
             settings.scheduleOn = false
             settings.scheduleApps = []
+            settings.extraSchedules = []
             settings.quietOn = false
         }
         showLimitPicker = false
@@ -395,11 +438,69 @@ struct ChildDetailView: View {
         }
     }
 
-    private func requestsSection(_ child: ChildRecord) -> some View {
-        let requests = child.requestList
+    private func weeklyReportSection(_ child: ChildRecord) -> some View {
+        let days = Array(child.reportList.reversed())
         return ParentCardGroup(
-            title: "Site requests",
-            footer: "Your child asks for a blocked site from the child app. Allowing a site adds it to the allow list for the chosen time and is applied when the child phone next syncs."
+            title: "Weekly report",
+            footer: "The last seven days from this child phone. Screen time shows when the phone reports it. The report fills in as the child phone syncs."
+        ) {
+            if days.isEmpty {
+                Text("No activity report from this child phone yet.")
+                    .font(.system(.footnote, weight: .semibold))
+                    .foregroundStyle(ParentTheme.body)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(days) { day in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(day.dateText)
+                                    .font(.system(.subheadline, weight: .bold))
+                                    .foregroundStyle(ParentTheme.ink)
+                                Spacer(minLength: 8)
+                                if day.screenMinutes > 0 {
+                                    ParentStatusBadge(text: "\(day.screenMinutes) min screen time", tint: ParentTheme.accent)
+                                }
+                            }
+                            HStack(spacing: 18) {
+                                reportMetric("Blocked", day.blocked)
+                                reportMetric("Requests", day.requests)
+                                reportMetric("Events", day.events)
+                                if day.screenMinutes <= 0 {
+                                    reportMetric("Checked", day.queries)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 2)
+                        if day.id != days.last?.id {
+                            Divider()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func reportMetric(_ label: String, _ value: Int) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text("\(value)")
+                .font(.system(.subheadline, weight: .bold))
+                .foregroundStyle(ParentTheme.ink)
+                .monospacedDigit()
+            Text(label)
+                .font(.system(.caption2, weight: .semibold))
+                .foregroundStyle(ParentTheme.body)
+        }
+    }
+
+    private func requestsSection(_ child: ChildRecord) -> some View {
+        let requests = child.requestList.sorted { left, right in
+            if left.isOpen != right.isOpen { return left.isOpen }
+            return left.at > right.at
+        }
+        return ParentCardGroup(
+            title: "Request history",
+            footer: "Open site requests come first with Allow and Deny buttons. Past allowed, denied and expired requests stay below as history. Allowing a site adds it to the allow list for the chosen time and applies when the child phone next syncs."
         ) {
             if requests.isEmpty {
                 Text("No site requests from this child phone yet.")
@@ -433,8 +534,8 @@ struct ChildDetailView: View {
                                 Spacer(minLength: 8)
                                 if !request.isOpen {
                                     ParentStatusBadge(
-                                        text: request.state == "allowed" ? "Allowed" : "Denied",
-                                        tint: request.state == "allowed" ? ParentTheme.accent : ParentTheme.red
+                                        text: request.state == "expired" ? "Expired" : (request.state == "allowed" ? "Allowed" : "Denied"),
+                                        tint: request.state == "expired" ? ParentTheme.body : (request.state == "allowed" ? ParentTheme.accent : ParentTheme.red)
                                     )
                                 } else {
                                     Image(systemName: "chevron.right")
@@ -577,13 +678,16 @@ struct ChildDetailView: View {
             .foregroundStyle(ParentTheme.ink)
     }
 
-    private var blockingSection: some View {
+    private func blockingSection(_ child: ChildRecord) -> some View {
         ParentCardGroup(
             title: "Blocking",
             footer: "Custom rules. Blocks these apps, sites and words in every app. Allowed sites win over the blocklist and keywords."
         ) {
             subHeader("Blocked apps")
             blockedAppsContent
+            Divider()
+            subHeader("App categories")
+            appCategoriesContent(child)
             Divider()
             subHeader("Blocked sites")
             blockedSitesContent
@@ -890,9 +994,122 @@ struct ChildDetailView: View {
                     .tint(.primary)
                 }
             }
+
+            Divider()
+            extraSchedulesContent
         }
         .task(id: apps.prefix(100).map(\.id)) {
             await appMeta.loadAll(ids: Array(apps.prefix(100).map(\.id)))
+        }
+    }
+
+    @ViewBuilder
+    private var extraSchedulesContent: some View {
+        subHeader("Extra schedules")
+        Text("Extra windows block the same chosen apps as the first schedule. For example, use one window for school days and one for weekends.")
+            .font(.system(.footnote, weight: .semibold))
+            .foregroundStyle(ParentTheme.body)
+            .fixedSize(horizontal: false, vertical: true)
+        if draft.extraSchedules.isEmpty {
+            Text("No extra schedules yet.")
+                .font(.system(.footnote, weight: .semibold))
+                .foregroundStyle(ParentTheme.body)
+        }
+        ForEach(draft.extraSchedules) { item in
+            VStack(alignment: .leading, spacing: 10) {
+                ParentCardToggle(
+                    symbol: "calendar.badge.clock",
+                    title: item.label.isEmpty ? "Extra schedule" : item.label,
+                    subtitle: "Uses the same apps as the first schedule",
+                    isOn: extraOnBinding(item.id)
+                )
+                HStack(spacing: 12) {
+                    ParentSymbolTile(symbol: "tag", tint: .secondary)
+                    TextField("Schedule name", text: extraLabelBinding(item.id))
+                        .font(.system(.subheadline, weight: .semibold))
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                    Button(role: .destructive) {
+                        set { $0.extraSchedules.removeAll { $0.id == item.id } }
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(ParentTheme.red)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(item.label)")
+                }
+                if item.on {
+                    DatePicker("Starts", selection: extraMinuteBinding(item.id, \.start), displayedComponents: .hourAndMinute)
+                        .font(.system(.subheadline, weight: .semibold))
+                    DatePicker("Ends", selection: extraMinuteBinding(item.id, \.end), displayedComponents: .hourAndMinute)
+                        .font(.system(.subheadline, weight: .semibold))
+                }
+            }
+            .padding(.vertical, 4)
+            Divider()
+        }
+        if draft.extraSchedules.count < 5 {
+            Button {
+                let id = String(UUID().uuidString.prefix(8)).lowercased()
+                set { settings in
+                    settings.extraSchedules.append(
+                        ExtraSchedule(
+                            id: id,
+                            label: "Schedule \(settings.extraSchedules.count + 1)",
+                            on: true,
+                            start: 15 * 60,
+                            end: 17 * 60
+                        )
+                    )
+                }
+            } label: {
+                ParentCardRow(
+                    symbol: "plus.circle.fill",
+                    title: "Add Another Schedule",
+                    showsChevron: false
+                )
+            }
+            .buttonStyle(ParentPressableStyle())
+            .tint(.primary)
+        } else {
+            Text("You can add up to 5 extra schedules.")
+                .font(.system(.footnote, weight: .semibold))
+                .foregroundStyle(ParentTheme.body)
+        }
+    }
+
+    private func extraOnBinding(_ id: String) -> Binding<Bool> {
+        Binding(
+            get: { draft.extraSchedules.first { $0.id == id }?.on ?? false },
+            set: { value in setExtraSchedule(id) { $0.on = value } }
+        )
+    }
+
+    private func extraLabelBinding(_ id: String) -> Binding<String> {
+        Binding(
+            get: { draft.extraSchedules.first { $0.id == id }?.label ?? "" },
+            set: { value in setExtraSchedule(id) { $0.label = String(value.prefix(40)) } }
+        )
+    }
+
+    private func extraMinuteBinding(_ id: String, _ keyPath: WritableKeyPath<ExtraSchedule, Int>) -> Binding<Date> {
+        Binding(
+            get: {
+                let minutes = draft.extraSchedules.first { $0.id == id }?[keyPath: keyPath] ?? 0
+                return dateFromMinutes(minutes)
+            },
+            set: { date in
+                let minutes = minutesFromDate(date)
+                setExtraSchedule(id) { $0[keyPath: keyPath] = minutes }
+            }
+        )
+    }
+
+    private func setExtraSchedule(_ id: String, _ change: (inout ExtraSchedule) -> Void) {
+        set { settings in
+            guard let index = settings.extraSchedules.firstIndex(where: { $0.id == id }) else { return }
+            change(&settings.extraSchedules[index])
         }
     }
 
@@ -1252,6 +1469,108 @@ struct ChildDetailView: View {
             }
             .buttonStyle(ParentGlassButtonStyle(prominent: false))
             .disabled(newAllow.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    @ViewBuilder
+    private func appCategoriesContent(_ child: ChildRecord) -> some View {
+        let apps = child.installedAppList
+        Text("Block a whole group at once. This adds every matching app on the child phone to the blocked list above. You can still unblock one app in the choose-apps screen.")
+            .font(.system(.footnote, weight: .semibold))
+            .foregroundStyle(ParentTheme.body)
+            .fixedSize(horizontal: false, vertical: true)
+        ForEach(ParentAppCategory.allCases) { category in
+            let matching = apps.filter { ParentAppCategorizer.category(for: $0) == category }
+            let newCount = matching.filter { !draft.blockedApps.contains($0.id) }.count
+            Button {
+                blockCategory(category, matching: matching)
+            } label: {
+                ParentCardRow(
+                    symbol: category.symbol,
+                    title: category.actionTitle,
+                    value: matching.isEmpty ? "No apps" : (newCount == 0 ? "All blocked" : "\(newCount) apps"),
+                    valueTint: newCount == 0 ? ParentTheme.body : ParentTheme.red,
+                    showsChevron: false
+                )
+            }
+            .buttonStyle(ParentPressableStyle())
+            .tint(.primary)
+            .disabled(newCount == 0)
+            if category != ParentAppCategory.allCases.last {
+                Divider()
+            }
+        }
+    }
+
+    private func blockCategory(_ category: ParentAppCategory, matching: [InstalledApp]) {
+        if matching.isEmpty {
+            model.message = "No matching \(category.title.lowercased()) were found on the child phone."
+            return
+        }
+        let newIds = matching.map(\.id).filter { !draft.blockedApps.contains($0) }
+        guard !newIds.isEmpty else {
+            model.message = "All matching \(category.title.lowercased()) are already blocked."
+            return
+        }
+        guard draft.blockedApps.count + newIds.count <= 100 else {
+            model.message = "You can block up to 100 apps."
+            return
+        }
+        set { $0.blockedApps.append(contentsOf: newIds) }
+    }
+
+    private func backupSection(_ child: ChildRecord) -> some View {
+        let backups = child.backupList
+        return ParentCardGroup(
+            title: "Settings backup",
+            footer: "Save up to 5 copies of this child's settings. Restoring replaces the current settings when the child phone next syncs."
+        ) {
+            Button {
+                backupName = "Backup \(backups.count + 1)"
+                showSaveBackup = true
+            } label: {
+                ParentCardRow(
+                    symbol: "square.and.arrow.down",
+                    title: "Save Current Settings",
+                    showsChevron: false
+                )
+            }
+            .buttonStyle(ParentPressableStyle())
+            .tint(.primary)
+            Divider()
+            if backups.isEmpty {
+                Text("No backups saved yet.")
+                    .font(.system(.footnote, weight: .semibold))
+                    .foregroundStyle(ParentTheme.body)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(backups) { backup in
+                        HStack(spacing: 12) {
+                            ParentSymbolTile(symbol: "clock.arrow.circlepath", tint: .secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(backup.name)
+                                    .font(.system(.subheadline, weight: .bold))
+                                    .foregroundStyle(ParentTheme.ink)
+                                    .lineLimit(1)
+                                Text(backup.dateText)
+                                    .font(.system(.caption, weight: .semibold))
+                                    .foregroundStyle(ParentTheme.body)
+                            }
+                            Spacer(minLength: 8)
+                            Button("Restore") {
+                                confirmRestoreBackup = backup
+                            }
+                            .buttonStyle(.borderless)
+                            .font(.system(.footnote, weight: .bold))
+                            .tint(ParentTheme.accent)
+                        }
+                        .padding(.vertical, 2)
+                        if backup.id != backups.last?.id {
+                            Divider()
+                        }
+                    }
+                }
+            }
         }
     }
 

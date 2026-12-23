@@ -34,6 +34,9 @@ enum NetlockShared {
         static let scheduleStart = "netlock.scheduleStart"
         static let scheduleEnd = "netlock.scheduleEnd"
         static let scheduleSelection = "netlock.scheduleSelection"
+        static let extraSchedules = "netlock.extraSchedules"
+        static let dailyGoalMinutes = "netlock.dailyGoalMinutes"
+        static let focusUntil = "netlock.focusUntil"
         static let bedtimeOn = "netlock.bedtimeOn"
         static let bedtimeStart = "netlock.bedtimeStart"
         static let bedtimeEnd = "netlock.bedtimeEnd"
@@ -104,6 +107,73 @@ enum NetlockShared {
 
     static func setScheduleSelection(_ data: Data?) {
         defaults.set(data, forKey: Key.scheduleSelection)
+    }
+
+    /// Extra parent schedule windows. They use the same app selection as the
+    /// main schedule and add more blocked times, for example a weekend window.
+    struct ExtraScheduleData: Codable, Equatable, Identifiable {
+        let id: String
+        var label: String
+        var on: Bool
+        var start: Int
+        var end: Int
+    }
+
+    static var extraSchedules: [ExtraScheduleData] {
+        guard let data = defaults.data(forKey: Key.extraSchedules),
+              let list = try? JSONDecoder().decode([ExtraScheduleData].self, from: data)
+        else { return [] }
+        return Array(list.prefix(5))
+    }
+
+    static func setExtraSchedules(_ list: [ExtraScheduleData]) {
+        let clean = Array(list.prefix(5))
+        if let data = try? JSONEncoder().encode(clean) {
+            defaults.set(data, forKey: Key.extraSchedules)
+        }
+    }
+
+    /// True when one extra schedule window is open at this minute.
+    static func extraScheduleActive(at minute: Int) -> Bool {
+        extraSchedules.contains { entry in
+            entry.on && windowContains(start: entry.start, end: entry.end, minute: minute)
+        }
+    }
+
+    /// True when the main schedule or any enabled extra schedule is open.
+    static func isScheduleActive(at minute: Int) -> Bool {
+        let main = scheduleOn && windowContains(start: scheduleStart, end: scheduleEnd, minute: minute)
+        return main || extraScheduleActive(at: minute)
+    }
+
+    static func windowContains(start: Int, end: Int, minute: Int) -> Bool {
+        guard start != end else { return false }
+        if start < end { return minute >= start && minute < end }
+        return minute >= start || minute < end
+    }
+
+    // MARK: - Daily goal and focus
+
+    /// Child-chosen daily screen time goal in minutes. 0 means no goal.
+    static var dailyGoalMinutes: Int {
+        let value = defaults.integer(forKey: Key.dailyGoalMinutes)
+        return value == 0 ? 60 : min(max(value, 15), 480)
+    }
+
+    static func setDailyGoalMinutes(_ minutes: Int) {
+        defaults.set(min(max(minutes, 15), 480), forKey: Key.dailyGoalMinutes)
+    }
+
+    static var focusUntil: Date? {
+        defaults.object(forKey: Key.focusUntil) as? Date
+    }
+
+    static func setFocus(until: Date?) {
+        if let until {
+            defaults.set(until, forKey: Key.focusUntil)
+        } else {
+            defaults.removeObject(forKey: Key.focusUntil)
+        }
     }
 
     // MARK: - Bedtime, daily limit and pause
@@ -372,6 +442,12 @@ enum NetlockShared {
 
     static var exemptBundleIDs: [String] {
         essentialsOn ? essentialBundleIDs : []
+    }
+
+    /// Focus mode always keeps Phone, FaceTime and Messages usable, so a child
+    /// can still call home during a study session.
+    static var focusExemptBundleIDs: [String] {
+        essentialBundleIDs
     }
 
     // MARK: - Event log

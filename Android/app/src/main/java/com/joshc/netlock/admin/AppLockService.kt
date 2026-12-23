@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.joshc.netlock.data.FocusMode
 import com.joshc.netlock.data.Prefs
 import com.joshc.netlock.MainActivity
 import com.joshc.netlock.data.EventLog
@@ -95,7 +96,8 @@ class AppLockService : AccessibilityService() {
         }
 
         val overDailyLimit = overParentDailyLimit(packageName)
-        if (AdminManager.shouldBlock(packageName) || overDailyLimit) {
+        val focusBlocked = FocusMode.blocks(this, packageName)
+        if (AdminManager.shouldBlock(packageName) || overDailyLimit || focusBlocked) {
             val now = System.currentTimeMillis()
             // A busy app can send many content events a second. Only bounce it
             // once, then at most once a second, so the home action is not spammed.

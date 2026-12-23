@@ -53,6 +53,14 @@ final class ParentModel {
     /// True when the last refresh failed and the shown data comes from the
     /// local cache.
     private(set) var isOffline = false
+    /// True when the admin login is on for this family. The child cap is off,
+    /// or follows adminChildLimit when a custom limit is set.
+    private(set) var adminUnlocked = false
+    private(set) var adminChildLimit: Int?
+    private(set) var adminMaxChildren: Int?
+    private(set) var adminLog: [ParentAdminLogEntry] = []
+    /// Alert types this parent phone wants to receive. Saved on the server too.
+    private(set) var alertFilters = AlertFilters.defaults
     var message: String?
 
     init() {
@@ -108,6 +116,11 @@ final class ParentModel {
         children = []
         pushRegistered = false
         isOffline = false
+        adminUnlocked = false
+        adminChildLimit = nil
+        adminMaxChildren = nil
+        adminLog = []
+        alertFilters = .defaults
         ParentKeychain.set(nil, for: Key.tokenAccount)
         defaults.removeObject(forKey: Key.token)
         defaults.removeObject(forKey: Key.tokenExpiresAt)
@@ -262,6 +275,150 @@ final class ParentModel {
         }
     }
 
+    private func applyAdmin(_ response: AdminFamilyResponse) {
+        adminUnlocked = response.admin
+        adminChildLimit = response.childLimit
+        adminMaxChildren = response.maxChildren
+        adminLog = response.adminLog ?? []
+    }
+
+    /// Turns on admin access for this family after the server checks the
+    /// password. A nil limit means unlimited children; a number sets a custom
+    /// limit between 1 and 100. The password is never stored on the phone.
+    @discardableResult
+    func unlockAdmin(password: String, childLimit: Int? = nil) async -> Bool {
+        guard let api, let token else {
+            message = "Link this parent phone first."
+            return false
+        }
+        guard !password.isEmpty else {
+            message = "Enter the admin password."
+            return false
+        }
+        if let childLimit, !(1...100).contains(childLimit) {
+            message = "Enter a child limit from 1 to 100, or leave it blank for unlimited."
+            return false
+        }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let response = try await api.unlockAdmin(token: token, password: password, childLimit: childLimit)
+            applyAdmin(response)
+            if let limit = response.childLimit {
+                message = "Admin access on. This family can add up to \(limit) children."
+            } else {
+                message = "Admin access on. This family can add unlimited children."
+            }
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    /// Turns admin access off again. Existing children stay linked.
+    @discardableResult
+    func lockAdmin() async -> Bool {
+        guard let api, let token else { return false }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let response = try await api.lockAdmin(token: token)
+            applyAdmin(response)
+            message = "Admin access is off. The family limit is 10 children again."
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    /// Removes every other parent phone from this family. This phone stays linked.
+    @discardableResult
+    func resetOtherParents() async -> Bool {
+        guard let api, let token else { return false }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let removed = try await api.resetOtherParents(token: token)
+            message = removed == 0
+                ? "No other parent phones were linked."
+                : "Removed \(removed) other parent phone\(removed == 1 ? "" : "s"). This phone stays linked."
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    /// Saves this parent phone's alert choices. Changes show at once and go
+    /// back to the old choice if the server cannot save them.
+    func saveAlertFilters(_ filters: AlertFilters) async {
+        let previous = alertFilters
+        alertFilters = filters
+        guard let api, let token else { return }
+        do {
+            alertFilters = try await api.saveAlertFilters(token: token, filters: filters)
+        } catch is CancellationError {
+            alertFilters = previous
+        } catch {
+            alertFilters = previous
+            handle(error)
+        }
+    }
+
+    /// Saves a copy of this child's settings on the server.
+    @discardableResult
+    func saveBackup(childId: String, name: String) async -> Bool {
+        guard let api, let token else { return false }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let response = try await api.saveBackup(
+                token: token,
+                childId: childId,
+                name: clean.isEmpty ? "Backup" : String(clean.prefix(40))
+            )
+            replace(childId) { $0.backups = response.backups }
+            message = "Backup saved. Keep up to 5 copies."
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    /// Restores a saved copy of this child's settings.
+    @discardableResult
+    func restoreBackup(childId: String, backupId: String) async -> Bool {
+        guard let api, let token else { return false }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let response = try await api.restoreBackup(token: token, childId: childId, backupId: backupId)
+            replace(childId) { child in
+                child.settings = response.settings
+                child.backups = response.backups
+            }
+            message = "Backup restored. It applies when the child phone next syncs."
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
     /// Deletes the family and every child record on the server.
     @discardableResult
     func deleteFamily() async -> Bool {
@@ -298,6 +455,13 @@ final class ParentModel {
             }
             handleChildEvents(response.children)
             children = response.children
+            adminUnlocked = response.admin == true
+            adminChildLimit = response.childLimit
+            adminMaxChildren = response.maxChildren
+            adminLog = response.adminLog ?? []
+            if let filters = response.alertFilters {
+                alertFilters = filters
+            }
             isOffline = false
             saveCache()
             // Keep this phone registered for remote push, so alerts arrive
@@ -442,13 +606,15 @@ final class ParentModel {
             guard !fresh.isEmpty else { continue }
             var updated = stored
             for event in fresh {
-                ParentNotifier.post(
-                    title: "\(child.name): \(event.title)",
-                    body: event.detail,
-                    childId: child.childId,
-                    eventId: event.id,
-                    isRequest: event.kind == "request" || event.kind == "unlink"
-                )
+                if alertFilters.allows(event.kind) {
+                    ParentNotifier.post(
+                        title: "\(child.name): \(event.title)",
+                        body: event.detail,
+                        childId: child.childId,
+                        eventId: event.id,
+                        isRequest: event.kind == "request" || event.kind == "unlink"
+                    )
+                }
                 updated.append(event.id)
             }
             store(updated, key: key)
