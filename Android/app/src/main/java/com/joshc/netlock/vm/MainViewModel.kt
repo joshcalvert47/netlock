@@ -96,6 +96,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val appsLocked: Boolean = false,
         val uninstallBlocked: Boolean = false,
         val appsUninstallBlocked: Boolean = false,
+        val appsInstallsBlocked: Boolean = false,
         val alwaysOn: Boolean = false,
         val onboardingDone: Boolean = false,
         val adultFilter: Boolean = true,
@@ -104,6 +105,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val adminActive: Boolean = false,
         val appLockService: Boolean = false,
         val appLockDialog: Boolean = false,
+        val restrictedGuide: Boolean = false,
         val appLimits: Map<String, Int> = emptyMap(),
         val usageAccess: Boolean = false,
         val appScheduleOn: Boolean = false,
@@ -136,6 +138,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Shows the "App lock is off after an update" prompt once per launch. */
     private var appLockPromptShown = false
+
+    /** Shows the restricted settings guide once per launch. */
+    private var restrictedGuideShown = false
 
     init {
         viewModelScope.launch {
@@ -189,6 +194,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun resetLocalState() {
         pendingPin = null
         appLockPromptShown = false
+        restrictedGuideShown = false
         _state.value = UiState(
             pinSet = PinStore.isSet,
             keywords = Keywords.current(),
@@ -628,7 +634,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val serviceOn = AdminManager.isAppLockServiceOn()
         if (serviceOn) Prefs.appLockServiceWanted = true
         val owner = AdminManager.isOwner
-        if (owner) AdminManager.syncAppsUninstallBlock()
+        if (owner) {
+            AdminManager.syncAppsUninstallBlock()
+            AdminManager.setInstallsBlocked(AdminManager.isInstallsBlocked())
+        }
         _state.update {
             it.copy(
                 owner = owner,
@@ -640,6 +649,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 appsLocked = AdminManager.appsLocked(),
                 uninstallBlocked = AdminManager.isUninstallBlocked(),
                 appsUninstallBlocked = AdminManager.isAppsUninstallBlocked(),
+                appsInstallsBlocked = AdminManager.isInstallsBlocked(),
                 alwaysOn = AdminManager.isAlwaysOn()
             )
         }
@@ -712,8 +722,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         openAppLockSetup()
     }
 
-    /** Opens Accessibility settings, where the App lock service is turned on. */
+    /**
+     * Opens Accessibility settings to turn on the App lock service. On Android
+     * 13+ a sideloaded app must first allow restricted settings in App info,
+     * so a guide shows once before the Accessibility screen.
+     */
     fun openAppLockSetup() {
+        if (!AdminManager.isAppLockServiceWorking() &&
+            AdminManager.needsRestrictedSettingsUnlock() &&
+            !restrictedGuideShown
+        ) {
+            restrictedGuideShown = true
+            _state.update { it.copy(restrictedGuide = true) }
+            return
+        }
+        openAccessibilitySettings()
+    }
+
+    fun dismissRestrictedGuide() {
+        _state.update { it.copy(restrictedGuide = false) }
+    }
+
+    /** Opens App info so the user can tap the menu and allow restricted settings. */
+    fun openAppInfoFromGuide() {
+        _state.update { it.copy(restrictedGuide = false) }
+        val intent = AdminManager.appDetailsIntent() ?: return
+        AdminManager.allowSystemSettings()
+        try {
+            getApplication<Application>().startActivity(
+                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (error: Exception) {
+            _state.update { it.copy(message = text(R.string.admin_open_error)) }
+        }
+    }
+
+    /** Opens Accessibility settings from the restricted settings guide. */
+    fun openAccessibilityFromGuide() {
+        _state.update { it.copy(restrictedGuide = false) }
+        openAccessibilitySettings()
+    }
+
+    private fun openAccessibilitySettings() {
         AdminManager.allowSystemSettings()
         try {
             getApplication<Application>().startActivity(
@@ -826,6 +876,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         AdminManager.setAppsUninstallBlocked(blocked)
         EventLog.log("admin", if (blocked) "App uninstall blocked" else "App uninstall allowed")
         _state.update { it.copy(appsUninstallBlocked = AdminManager.isAppsUninstallBlocked()) }
+    }
+
+    /** Blocks or allows installing new apps on this phone. Device Owner only. */
+    fun setAppsInstallsBlocked(blocked: Boolean) {
+        AdminManager.setInstallsBlocked(blocked)
+        EventLog.log("admin", if (blocked) "App installs blocked" else "App installs allowed")
+        _state.update { it.copy(appsInstallsBlocked = AdminManager.isInstallsBlocked()) }
     }
 
     fun completeOnboarding() {
@@ -1076,7 +1133,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             is After.AdultFilter -> setAdultFilterNow(after.enabled)
             is After.SafeSearch -> setSafeSearchNow(after.enabled)
             is After.AdminOff -> adminOffNow()
-            is After.OpenAccessibility -> openAppLockSetup()
+            is After.OpenAccessibility -> openAccessibilitySettings()
             is After.SetLimit -> setAppLimitNow(after.packageName, after.minutes)
             is After.SetScheduleEnabled -> setScheduleEnabledNow(after.enabled)
             is After.SetScheduleTime -> setScheduleTimeNow(after.start, after.end)

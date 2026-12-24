@@ -11,8 +11,6 @@ struct SettingsView: View {
     @State private var pinRequest: PINRequest?
     @State private var recoverySet = PINStore.shared.hasRecovery
     @State private var recoverySecret: String?
-    @AppStorage("appMode") private var appMode = AppMode.child
-    @AppStorage("didCompleteParentOnboarding") private var didCompleteParentOnboarding = false
     @AppStorage("protectThisPhone") private var protectThisPhone = false
     @State private var dailyGoalMinutes = NetlockShared.dailyGoalMinutes
 
@@ -230,24 +228,6 @@ struct SettingsView: View {
                 Divider()
 
                 SettingsPathRow(target: .screenTime)
-            }
-
-            CardGroup(
-                title: "App mode",
-                footer: "Switching keeps your protection, family link, PIN and settings. You can switch back from the parent Settings screen."
-            ) {
-                Button {
-                    didCompleteParentOnboarding = true
-                    appMode = AppMode.parent
-                } label: {
-                    CardRow(
-                        symbol: "arrow.left.arrow.right",
-                        title: appMode == AppMode.parent ? "This Phone's Protection" : "Switch to Parent Mode",
-                        showsChevron: false
-                    )
-                }
-                .buttonStyle(PressableStyle())
-                .tint(.primary)
             }
 
             CardGroup(

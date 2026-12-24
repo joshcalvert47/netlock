@@ -5,6 +5,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.net.Uri
+import android.os.Build
 import android.os.UserManager
 import android.provider.Settings
 import com.joshc.netlock.data.AppRules
@@ -175,6 +177,39 @@ object AdminManager {
 
     fun accessibilitySettingsIntent(): Intent =
         Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+
+    /** Opens this app's info page, where Android 13+ hides "Allow restricted settings". */
+    fun appDetailsIntent(): Intent? {
+        val app = context ?: return null
+        return Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${app.packageName}")
+        )
+    }
+
+    /**
+     * True when Android may hide the Accessibility switch behind "Allow
+     * restricted settings". Android 13 and newer does this for apps that were
+     * not installed from the Play Store.
+     */
+    fun needsRestrictedSettingsUnlock(): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return false
+        val app = context ?: return false
+        val installer = try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                app.packageManager.getInstallSourceInfo(app.packageName).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                app.packageManager.getInstallerPackageName(app.packageName)
+            }
+        } catch (error: Exception) {
+            null
+        }
+        // Only the Play Store and a preinstalled app skip the restriction.
+        return installer != null &&
+            installer != "com.android.vending" &&
+            installer != "com.google.android.feedback"
+    }
 
     /** The admin component, or null when the app is not the owner. */
     private fun admin(): ComponentName? {
@@ -411,4 +446,5 @@ object AdminManager {
     private fun save(key: String, value: String) {
         prefs?.edit()?.putString(key, value)?.apply()
     }
+
 }

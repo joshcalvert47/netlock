@@ -2182,8 +2182,7 @@ fun SettingsScreen(
     onRecoveryShow: () -> Unit,
     onRecoveryRemove: () -> Unit,
     onOpenFamilyLink: () -> Unit,
-    onRunSetup: () -> Unit,
-    onSwitchMode: (() -> Unit)? = null
+    onRunSetup: () -> Unit
 ) {
     val p = palette
 
@@ -2290,17 +2289,6 @@ fun SettingsScreen(
         DailyGoalSettingsCard(usageAccess = state.usageAccess)
 
         FocusModeCard()
-
-        if (onSwitchMode != null) {
-            CardGroup(title = stringResource(R.string.app_mode_title)) {
-                CardRow(
-                    symbol = Icons.Rounded.Person,
-                    title = stringResource(R.string.switch_to_parent_mode),
-                    showsChevron = false,
-                    onClick = onSwitchMode
-                )
-            }
-        }
 
         CardGroup(title = stringResource(R.string.onb_welcome_title)) {
             CardRow(

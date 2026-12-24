@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Security
@@ -175,6 +176,19 @@ fun ParentOwnProtection(
                 },
                 isOn = state.appsUninstallBlocked,
                 onChange = model::setAppsUninstallBlocked,
+                isEnabled = state.owner
+            )
+            Hairline()
+            CardToggle(
+                symbol = Icons.Rounded.Download,
+                title = stringResource(R.string.stop_installs_title),
+                subtitle = if (state.owner) {
+                    stringResource(R.string.stop_installs_sub)
+                } else {
+                    stringResource(R.string.stop_installs_needs_owner)
+                },
+                isOn = state.appsInstallsBlocked,
+                onChange = model::setAppsInstallsBlocked,
                 isEnabled = state.owner
             )
         }

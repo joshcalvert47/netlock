@@ -133,7 +133,6 @@ fun ParentApp(
     startOnProtection: Boolean = false,
     onProtectPhoneChange: ((Boolean) -> Unit)? = null,
     onResetPhone: (() -> Unit)? = null,
-    onSwitchToChild: (() -> Unit)? = null,
     phoneProtectionContent: (@Composable () -> Unit)? = null
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -262,8 +261,7 @@ fun ParentApp(
                                     protectPhone = protectPhone,
                                     onProtectPhoneChange = onProtectPhoneChange,
                                     onConnectFamily = if (state.token == null) ({ showConnect = true }) else null,
-                                    onResetPhone = onResetPhone,
-                                    onSwitchToChild = onSwitchToChild
+                                    onResetPhone = onResetPhone
                                 )
                             }
                         }
@@ -807,8 +805,7 @@ private fun SettingsPage(
     protectPhone: Boolean = false,
     onProtectPhoneChange: ((Boolean) -> Unit)? = null,
     onConnectFamily: (() -> Unit)? = null,
-    onResetPhone: (() -> Unit)? = null,
-    onSwitchToChild: (() -> Unit)? = null
+    onResetPhone: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     var name by remember(state.parentName) { mutableStateOf(state.parentName) }
@@ -1177,20 +1174,6 @@ private fun SettingsPage(
                         tint = palette.accent
                     )
                 }
-            }
-        }
-
-        if (onSwitchToChild != null) {
-            CardGroup(
-                title = "App mode",
-                footer = "Switch to Child mode to use the filter and child screens. Protection, links, PIN and saved settings stay as they are."
-            ) {
-                CardRow(
-                    symbol = Icons.Rounded.PhoneAndroid,
-                    title = "Switch to Child Mode",
-                    showsChevron = false,
-                    onClick = onSwitchToChild
-                )
             }
         }
 

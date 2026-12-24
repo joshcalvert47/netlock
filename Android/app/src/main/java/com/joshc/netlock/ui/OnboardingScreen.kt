@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.joshc.netlock.R
+import com.joshc.netlock.admin.AdminManager
 import com.joshc.netlock.vm.MainViewModel
 import kotlinx.coroutines.delay
 
@@ -145,11 +146,11 @@ fun OnboardingScreen(
     val canAdvance = when (step) {
         SetupStep.WELCOME -> true
         SetupStep.ADULT -> state.running
-        SetupStep.PERMS -> true
+        SetupStep.PERMS -> state.owner || state.appLockService
         SetupStep.APPS -> true
         SetupStep.SCHEDULE -> true
         SetupStep.PINLINK -> state.pinSet
-        SetupStep.DONE -> state.running && state.pinSet
+        SetupStep.DONE -> state.running && state.pinSet && (state.owner || state.appLockService)
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -326,6 +327,7 @@ fun OnboardingScreen(
                 val primaryTitle = when {
                     !canAdvance -> when (step) {
                         SetupStep.ADULT -> stringResource(R.string.onb_blocked_vpn)
+                        SetupStep.PERMS -> stringResource(R.string.onb_blocked_applock)
                         SetupStep.PINLINK -> stringResource(R.string.onb_blocked_pin)
                         SetupStep.DONE -> stringResource(R.string.onb_blocked_done)
                         else -> stringResource(R.string.onb_continue)
@@ -636,6 +638,9 @@ private fun PermsContent(
                     onClick = onEnableAdmin
                 )
             }
+        }
+        if (!state.appLockService && !state.owner && AdminManager.needsRestrictedSettingsUnlock()) {
+            Note(stringResource(R.string.app_lock_restricted_note))
         }
         Note(stringResource(R.string.onb_perms_note))
     }

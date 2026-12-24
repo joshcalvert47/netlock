@@ -86,8 +86,7 @@ final class ParentModel {
         }
         if token != nil {
             extraChildren = max(0, defaults.integer(forKey: Key.cachedExtraChildren))
-            let cachedMax = defaults.integer(forKey: Key.cachedMaxChildren)
-            maxChildren = cachedMax >= Self.baseChildLimit ? cachedMax : Self.baseChildLimit
+            maxChildren = Self.baseChildLimit + extraChildren
         }
         ParentNotifier.onForegroundPush = { [weak self] childId, eventId in
             self?.markPushedSeen(childId: childId, eventId: eventId)
@@ -299,7 +298,7 @@ final class ParentModel {
         do {
             let response = try await api.redeemCode(token: token, code: code)
             extraChildren = response.totalExtraChildren
-            maxChildren = response.maxChildren
+            maxChildren = Self.baseChildLimit + extraChildren
             childCount = response.childCount
             saveCapacity()
             return (true, response.extraChildren, nil)
@@ -432,7 +431,7 @@ final class ParentModel {
             handleChildEvents(response.children)
             children = response.children
             extraChildren = max(0, response.extraChildren ?? 0)
-            maxChildren = response.maxChildren ?? (Self.baseChildLimit + extraChildren)
+            maxChildren = Self.baseChildLimit + extraChildren
             childCount = response.childCount ?? response.children.count
             saveCapacity()
             if let filters = response.alertFilters {

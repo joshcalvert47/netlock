@@ -146,6 +146,16 @@ struct ParentProtectionView: View {
                 isOn: appUninstallBlockedBinding,
                 isEnabled: model.isAuthorized
             )
+
+            Divider()
+
+            ParentCardToggle(
+                symbol: "arrow.down.app",
+                title: "Block new app installs",
+                subtitle: "New apps cannot be installed on this phone",
+                isOn: appInstallsBlockedBinding,
+                isEnabled: model.isAuthorized
+            )
         }
     }
 
@@ -210,6 +220,15 @@ struct ParentProtectionView: View {
             get: { model.appRemovalBlocked },
             set: { value in
                 Task { await model.setAppRemovalBlocked(value) }
+            }
+        )
+    }
+
+    private var appInstallsBlockedBinding: Binding<Bool> {
+        Binding(
+            get: { model.appInstallsBlocked },
+            set: { value in
+                Task { await model.setAppInstallsBlocked(value) }
             }
         )
     }

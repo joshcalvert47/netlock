@@ -378,12 +378,13 @@ object ParentAPI {
         val data = send("GET", "/children", token, null)
         val array = data.optJSONArray("children") ?: JSONArray()
         val children = parseChildren(array)
+        val extra = data.optInt("extraChildren", 0)
         return ChildrenPage(
             children = children,
             expiresAt = data.optLong("expiresAt", 0),
             renewSoon = data.optBoolean("renewSoon", false),
-            extraChildren = data.optInt("extraChildren", 0),
-            maxChildren = data.optInt("maxChildren", 2),
+            extraChildren = extra,
+            maxChildren = 2 + extra,
             childCount = data.optInt("childCount", children.size),
             alertFilters = ParentAlertFilters.fromJson(data.optJSONObject("alertFilters"))
         )
@@ -392,10 +393,11 @@ object ParentAPI {
     /** Redeems a one-time extra-child code for this family. */
     suspend fun redeemExtraChildCode(token: String, code: String): RedeemResult {
         val data = send("POST", "/family/redeem", token, JSONObject().put("code", code))
+        val totalExtra = data.optInt("totalExtraChildren", 0)
         return RedeemResult(
             extraChildren = data.optInt("extraChildren", 0),
-            totalExtraChildren = data.optInt("totalExtraChildren", 0),
-            maxChildren = data.optInt("maxChildren", 2),
+            totalExtraChildren = totalExtra,
+            maxChildren = 2 + totalExtra,
             childCount = data.optInt("childCount", 0)
         )
     }

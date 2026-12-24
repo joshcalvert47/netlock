@@ -247,12 +247,12 @@
     <string name="onb_welcome_sub">Four layers keep adult content and VPNs off this phone. Everything runs on the device — nothing is sent anywhere.</string>
     <string name="onb_layer_vpn">Filter VPN</string>
     <string name="onb_layer_keywords">Keyword filter</string>
-    <string name="onb_layer_apps">App locks (optional)</string>
+    <string name="onb_layer_apps">App locks</string>
     <string name="onb_layer_pin">Parent PIN</string>
     <string name="onb_adult_title">Turn on the filter VPN</string>
     <string name="onb_adult_sub">Netlock runs the VPN connection itself and filters DNS inside it, so every app is covered. Keyword filtering is on by default.</string>
-    <string name="onb_apps_title">Lock apps (optional)</string>
-    <string name="onb_apps_sub">Turn on Device Admin and the App lock service, then pick apps to lock. This step is optional.</string>
+    <string name="onb_apps_title">Lock apps</string>
+    <string name="onb_apps_sub">Turn on Device Admin and the App lock service, then pick apps to lock. This step is required.</string>
     <string name="onb_pin_title">Set a parent PIN</string>
     <string name="onb_pin_sub">The PIN is required before protection can be turned off inside Netlock.</string>
     <string name="onb_done_title">You\'re all set</string>
@@ -266,6 +266,7 @@
     <string name="onb_start">Start</string>
     <string name="onb_finish">Finish</string>
     <string name="onb_blocked_vpn">Turn on the filter VPN</string>
+    <string name="onb_blocked_applock">Turn on the App lock service</string>
     <string name="onb_blocked_pin">Set a parent PIN</string>
     <string name="onb_footer_note">Every step has to be finished — protection only works with all of them on.</string>
     <string name="onb_check_vpn">Filter VPN</string>
@@ -274,7 +275,7 @@
     <string name="onb_check_done">Done</string>
     <string name="onb_check_not_yet">Not yet</string>
     <string name="onb_note_vpn">Android asks once for permission to add Netlock as a VPN. After that the tunnel stays available.</string>
-    <string name="onb_note_apps">App locking is optional. Turn on Device Admin and the App lock service, then choose apps.</string>
+    <string name="onb_note_apps">App locking is required. Turn on Device Admin and the App lock service, then choose apps.</string>
     <string name="onb_note_pin">Without a PIN, anyone can turn the filter off inside Netlock.</string>
     <string name="onb_note_done">Every line above has to be on before setup can finish.</string>
     <string name="onb_managed_notice_title">Managed mode is off</string>
@@ -342,6 +343,11 @@
     <string name="app_lock_service_label">Netlock app lock</string>
     <string name="app_lock_service_desc">Blocks the apps a parent chose in Netlock. Netlock does not read screen content.</string>
     <string name="app_lock_need_service">Turn on the App lock service first.</string>
+    <string name="app_lock_restricted_note">This build is not from the Play Store, so Android hides the App lock switch. Tap Turn on App lock service, open App info, tap the menu and choose Allow restricted settings. Then turn on Netlock app lock in Accessibility.</string>
+    <string name="restricted_title">Allow restricted settings</string>
+    <string name="restricted_body">Android hides the App lock switch for apps not installed from the Play Store.\n\n1. Tap Open App info.\n2. Tap the three-dot menu and choose Allow restricted settings.\n3. Come back and turn on Netlock app lock in Accessibility.</string>
+    <string name="restricted_open_info">Open App info</string>
+    <string name="restricted_open_accessibility">Accessibility settings</string>
     <string name="admin_open_error">Could not open this screen on this phone.</string>
     <string name="summary_fully_protected">Fully protected</string>
     <string name="summary_mostly_protected">Mostly protected</string>
@@ -370,6 +376,9 @@
     <string name="stop_uninstall_title">Stop app uninstalling</string>
     <string name="stop_uninstall_sub">Apps cannot be deleted from this phone</string>
     <string name="stop_uninstall_needs_owner">Needs Device Owner to take effect</string>
+    <string name="stop_installs_title">Block new app installs</string>
+    <string name="stop_installs_sub">New apps cannot be installed on this phone</string>
+    <string name="stop_installs_needs_owner">Needs Device Owner to take effect</string>
 
     <!-- Weekly report -->
     <string name="weekly_title">Last 7 days</string>
@@ -489,7 +498,7 @@
     <string name="switch_to_parent_mode">Switch to Parent mode</string>
     <string name="app_mode_title">App mode</string>
     <string name="mode_choose_title">How will you use this phone?</string>
-    <string name="mode_choose_sub">Choose Child to filter this phone. Choose Parent to manage child phones. You can switch mode later in Settings. Each mode keeps the same protection, links, PIN and settings.</string>
+    <string name="mode_choose_sub">Choose Child to filter this phone. Choose Parent to manage child phones. This phone stays in the mode you pick. To change it later, reset the app.</string>
     <string name="mode_child">Child</string>
     <string name="mode_child_desc">Filter this phone, set a parent PIN, and optionally link to a parent phone.</string>
     <string name="mode_parent">Parent</string>

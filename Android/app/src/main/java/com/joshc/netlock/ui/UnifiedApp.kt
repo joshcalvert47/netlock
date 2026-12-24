@@ -158,13 +158,7 @@ fun UnifiedApp(
             "child" -> NetlockApp(
                 model = childModel,
                 onTurnOn = onTurnOn,
-                onResume = onResume,
-                onSwitchMode = {
-                    UnifiedPrefs.setMode(context, "parent")
-                    UnifiedPrefs.setParentOnboarded(context, true)
-                    parentOnboarded = true
-                    mode = "parent"
-                }
+                onResume = onResume
             )
 
             else -> {
@@ -195,10 +189,6 @@ fun UnifiedApp(
                             mode = null
                             parentOnboarded = false
                             protectPhone = false
-                        },
-                        onSwitchToChild = {
-                            UnifiedPrefs.setMode(context, "child")
-                            mode = "child"
                         },
                         phoneProtectionContent = {
                             ParentOwnProtection(

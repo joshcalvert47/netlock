@@ -246,12 +246,12 @@
     <string name="onb_welcome_sub">Vier Ebenen halten Erwachseneninhalte und VPNs von diesem Telefon fern. Alles läuft auf dem Gerät — nichts wird gesendet.</string>
     <string name="onb_layer_vpn">Filter-VPN</string>
     <string name="onb_layer_keywords">Schlüsselwort-Filter</string>
-    <string name="onb_layer_apps">App-Sperren (optional)</string>
+    <string name="onb_layer_apps">App-Sperren</string>
     <string name="onb_layer_pin">Eltern-PIN</string>
     <string name="onb_adult_title">Filter-VPN einschalten</string>
     <string name="onb_adult_sub">Netlock betreibt die VPN-Verbindung selbst und filtert DNS darin, sodass jede App abgedeckt ist. Der Schlüsselwort-Filter ist standardmäßig an.</string>
-    <string name="onb_apps_title">Apps sperren (optional)</string>
-    <string name="onb_apps_sub">Aktiviere Device Admin und den App-Sperrdienst und wähle dann Apps zum Sperren. Dieser Schritt ist optional.</string>
+    <string name="onb_apps_title">Apps sperren</string>
+    <string name="onb_apps_sub">Aktiviere Device Admin und den App-Sperrdienst und wähle dann Apps zum Sperren. Dieser Schritt ist erforderlich.</string>
     <string name="onb_pin_title">Eltern-PIN setzen</string>
     <string name="onb_pin_sub">Die PIN ist nötig, bevor der Schutz in Netlock ausgeschaltet werden kann.</string>
     <string name="onb_done_title">Alles fertig</string>
@@ -265,6 +265,7 @@
     <string name="onb_start">Starten</string>
     <string name="onb_finish">Fertig</string>
     <string name="onb_blocked_vpn">Filter-VPN einschalten</string>
+    <string name="onb_blocked_applock">App-Sperrdienst aktivieren</string>
     <string name="onb_blocked_pin">Eltern-PIN setzen</string>
     <string name="onb_footer_note">Jeder Schritt muss fertig sein — der Schutz wirkt nur, wenn alle an sind.</string>
     <string name="onb_check_vpn">Filter-VPN</string>
@@ -273,7 +274,7 @@
     <string name="onb_check_done">Fertig</string>
     <string name="onb_check_not_yet">Noch nicht</string>
     <string name="onb_note_vpn">Android fragt einmal nach der Erlaubnis, Netlock als VPN hinzuzufügen. Danach bleibt der Tunnel verfügbar.</string>
-    <string name="onb_note_apps">App-Sperren sind optional. Aktiviere Device Admin und den App-Sperrdienst und wähle dann Apps.</string>
+    <string name="onb_note_apps">App-Sperren sind erforderlich. Aktiviere Device Admin und den App-Sperrdienst und wähle dann Apps.</string>
     <string name="onb_note_pin">Ohne PIN kann jeder den Filter in Netlock ausschalten.</string>
     <string name="onb_note_done">Jede Zeile oben muss an sein, bevor die Einrichtung endet.</string>
     <string name="onb_managed_notice_title">Der verwaltete Modus ist aus</string>
@@ -340,6 +341,11 @@
     <string name="app_lock_service_label">Netlock App-Sperre</string>
     <string name="app_lock_service_desc">Sperrt die Apps, die ein Elternteil in Netlock gewählt hat. Netlock liest keine Bildschirminhalte.</string>
     <string name="app_lock_need_service">Aktiviere zuerst den App-Sperrdienst.</string>
+    <string name="app_lock_restricted_note">Diese Version kommt nicht aus dem Play Store, daher blendet Android den App-Sperr-Schalter aus. Tippe auf „App-Sperrdienst aktivieren“, öffne „App-Info“, tippe auf das Menü und wähle „Eingeschränkte Einstellungen zulassen“. Aktiviere dann „Netlock App-Sperre“ in den Bedienungshilfen.</string>
+    <string name="restricted_title">Eingeschränkte Einstellungen zulassen</string>
+    <string name="restricted_body">Android blendet den App-Sperr-Schalter für Apps aus, die nicht aus dem Play Store installiert wurden.\n\n1. Tippe auf „App-Info öffnen“.\n2. Tippe auf das Menü mit drei Punkten und wähle „Eingeschränkte Einstellungen zulassen“.\n3. Komm zurück und aktiviere „Netlock App-Sperre“ in den Bedienungshilfen.</string>
+    <string name="restricted_open_info">App-Info öffnen</string>
+    <string name="restricted_open_accessibility">Bedienungshilfen</string>
     <string name="admin_open_error">Dieser Bildschirm lässt sich auf diesem Telefon nicht öffnen.</string>
     <string name="summary_fully_protected">Vollständig geschützt</string>
     <string name="summary_mostly_protected">Größtenteils geschützt</string>
@@ -441,6 +447,9 @@
     <string name="stop_uninstall_title">App-Deinstallation stoppen</string>
     <string name="stop_uninstall_sub">Apps können von diesem Telefon nicht gelöscht werden</string>
     <string name="stop_uninstall_needs_owner">Braucht Device Owner, um zu wirken</string>
+    <string name="stop_installs_title">Neue App-Installationen blockieren</string>
+    <string name="stop_installs_sub">Neue Apps können auf diesem Telefon nicht installiert werden</string>
+    <string name="stop_installs_needs_owner">Braucht Device Owner, um zu wirken</string>
 
     <!-- Setup permissions step -->
     <string name="onb_perms_title">Berechtigungen erlauben</string>
@@ -502,7 +511,7 @@
     <string name="switch_to_parent_mode">In den Elternmodus wechseln</string>
     <string name="app_mode_title">App-Modus</string>
     <string name="mode_choose_title">Wie nutzt du dieses Telefon?</string>
-    <string name="mode_choose_sub">Wähle Kind, um dieses Telefon zu filtern. Wähle Elternteil, um Kinder-Telefone zu verwalten. Du kannst den Modus später in den Einstellungen wechseln. Jeder Modus behält denselben Schutz, dieselben Verknüpfungen, dieselbe PIN und dieselben Einstellungen.</string>
+    <string name="mode_choose_sub">Wähle Kind, um dieses Telefon zu filtern. Wähle Elternteil, um Kinder-Telefone zu verwalten. Dieses Telefon bleibt im gewählten Modus. Um ihn später zu ändern, setze die App zurück.</string>
     <string name="mode_child">Kind</string>
     <string name="mode_child_desc">Dieses Telefon filtern, eine Eltern-PIN festlegen und optional mit einem Eltern-Telefon verknüpfen.</string>
     <string name="mode_parent">Elternteil</string>

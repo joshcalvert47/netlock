@@ -75,8 +75,7 @@ import com.joshc.netlock.vm.MainViewModel
 fun NetlockApp(
     model: MainViewModel,
     onTurnOn: () -> Unit,
-    onResume: () -> Unit,
-    onSwitchMode: (() -> Unit)? = null
+    onResume: () -> Unit
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     // "Only parent changes settings": a linked child phone shows only the
@@ -200,8 +199,7 @@ fun NetlockApp(
                             onRunSetup = {
                                 onboardingIncomplete = false
                                 showOnboarding = true
-                            },
-                            onSwitchMode = onSwitchMode
+                            }
                         )
                         }
                     }
@@ -233,6 +231,24 @@ fun NetlockApp(
                 )
             }
 
+        }
+
+        if (state.restrictedGuide && !settingsLocked) {
+            AlertDialog(
+                onDismissRequest = model::dismissRestrictedGuide,
+                confirmButton = {
+                    TextButton(onClick = model::openAppInfoFromGuide) {
+                        Text(stringResource(R.string.restricted_open_info))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = model::openAccessibilityFromGuide) {
+                        Text(stringResource(R.string.restricted_open_accessibility))
+                    }
+                },
+                title = { Text(stringResource(R.string.restricted_title)) },
+                text = { Text(stringResource(R.string.restricted_body)) }
+            )
         }
 
         if (state.appLockDialog && !settingsLocked) {
