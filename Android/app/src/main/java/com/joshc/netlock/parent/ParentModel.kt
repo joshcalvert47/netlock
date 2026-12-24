@@ -48,7 +48,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         val pushOn: Boolean = false,
         val isOffline: Boolean = false,
         val extraChildren: Int = 0,
-        val maxChildren: Int = 10,
+        val maxChildren: Int = 2,
         val childCount: Int = 0,
         val ownerToken: String? = null,
         val ownerExpiresAt: Long = 0L,

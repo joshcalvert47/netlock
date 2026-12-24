@@ -95,6 +95,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val lockChoice: Boolean = false,
         val appsLocked: Boolean = false,
         val uninstallBlocked: Boolean = false,
+        val appsUninstallBlocked: Boolean = false,
         val alwaysOn: Boolean = false,
         val onboardingDone: Boolean = false,
         val adultFilter: Boolean = true,
@@ -627,6 +628,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val serviceOn = AdminManager.isAppLockServiceOn()
         if (serviceOn) Prefs.appLockServiceWanted = true
         val owner = AdminManager.isOwner
+        if (owner) AdminManager.syncAppsUninstallBlock()
         _state.update {
             it.copy(
                 owner = owner,
@@ -637,6 +639,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 parentBlockedApps = AdminManager.effectiveParentBlockedApps(),
                 appsLocked = AdminManager.appsLocked(),
                 uninstallBlocked = AdminManager.isUninstallBlocked(),
+                appsUninstallBlocked = AdminManager.isAppsUninstallBlocked(),
                 alwaysOn = AdminManager.isAlwaysOn()
             )
         }
@@ -816,6 +819,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         AdminManager.setUninstallBlocked(blocked)
         EventLog.log("admin", if (blocked) "Uninstall blocked" else "Uninstall allowed")
         _state.update { it.copy(uninstallBlocked = blocked) }
+    }
+
+    /** Blocks or allows uninstalling the other apps on this phone. */
+    fun setAppsUninstallBlocked(blocked: Boolean) {
+        AdminManager.setAppsUninstallBlocked(blocked)
+        EventLog.log("admin", if (blocked) "App uninstall blocked" else "App uninstall allowed")
+        _state.update { it.copy(appsUninstallBlocked = AdminManager.isAppsUninstallBlocked()) }
     }
 
     fun completeOnboarding() {

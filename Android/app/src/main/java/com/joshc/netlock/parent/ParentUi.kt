@@ -1,12 +1,15 @@
 package com.joshc.netlock.parent
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,11 +33,8 @@ import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.People
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -47,18 +48,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.joshc.netlock.R
-import com.joshc.netlock.ui.CircleIconButton
+import com.joshc.netlock.ui.DetailTopBar
+import com.joshc.netlock.ui.Hairline
+import com.joshc.netlock.ui.NetlockBackdrop
 import com.joshc.netlock.ui.RadiusSmall
+import com.joshc.netlock.ui.ScreenScaffold
+import com.joshc.netlock.ui.TopBar
 import com.joshc.netlock.ui.palette
 import com.joshc.netlock.ui.pressable
 import com.joshc.netlock.ui.rememberHaptics
@@ -95,29 +98,19 @@ fun StaggeredEntrance(key: Any?, index: Int, content: @Composable () -> Unit) {
     }
 }
 
+/** The blue page wash, shared with the child app so every page sits on the same background. */
 @Composable
 fun ParentBackdrop(content: @Composable BoxScope.() -> Unit) {
-    val p = palette
-    Box(Modifier.fillMaxSize().background(p.background)) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(p.backgroundTop, p.accentSoft.copy(alpha = 0.45f))
-                    )
-                )
-        )
-        content()
-    }
+    NetlockBackdrop(content)
 }
 
+/** The hairline between rows, the same one the child app uses. */
 @Composable
 fun ParentDivider() {
-    val p = palette
-    Box(Modifier.fillMaxWidth().height(1.dp).background(p.hairline))
+    Hairline()
 }
 
+/** The pinned tab bar, the same bar the child app wears. */
 @Composable
 fun ParentTopBar(
     symbol: ImageVector,
@@ -126,29 +119,7 @@ fun ParentTopBar(
     isBusy: Boolean,
     onReload: () -> Unit
 ) {
-    val p = palette
-    Row(
-        modifier = Modifier
-            .widthIn(max = 560.dp)
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .background(p.accent.copy(alpha = 0.16f), androidx.compose.foundation.shape.RoundedCornerShape(RadiusSmall)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(symbol, contentDescription = null, tint = p.accent, modifier = Modifier.size(22.dp))
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, color = p.ink, fontSize = 25.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = p.body, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        CircleIconButton(stringResource(R.string.action_refresh), Icons.Rounded.Refresh, isBusy = isBusy, onClick = onReload)
-    }
+    TopBar(symbol = symbol, title = title, subtitle = subtitle, onReload = onReload, isBusy = isBusy)
 }
 
 @Composable
@@ -158,29 +129,25 @@ fun ParentScreen(
     subtitle: String,
     isBusy: Boolean,
     onReload: () -> Unit,
+    tint: Color = palette.accent,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    ParentBackdrop {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                ParentTopBar(symbol, title, subtitle, isBusy, onReload)
-            }
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 560.dp)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp)
-                        .padding(top = 16.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                    content = content
-                )
-            }
-        }
-    }
+    ScreenScaffold(
+        symbol = symbol,
+        title = title,
+        subtitle = subtitle,
+        onReload = onReload,
+        isBusy = isBusy,
+        tint = tint,
+        content = content
+    )
 }
 
+/**
+ * A pushed parent page with a back button in the same bar as the tabs.
+ * Dialogs cover the system bars, so they keep [insets]; pages that sit inside
+ * the host column already carry the status bar padding and pass `false`.
+ */
 @Composable
 fun ParentDetailScreen(
     symbol: ImageVector,
@@ -189,37 +156,26 @@ fun ParentDetailScreen(
     isBusy: Boolean,
     onBack: () -> Unit,
     onReload: (() -> Unit)? = null,
+    tint: Color = palette.accent,
+    insets: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val p = palette
     ParentBackdrop {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .then(if (insets) Modifier.statusBarsPadding().navigationBarsPadding() else Modifier)
+        ) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Row(
-                    modifier = Modifier
-                        .widthIn(max = 560.dp)
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    BackCircle(onClick = onBack)
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .background(p.accent.copy(alpha = 0.16f), androidx.compose.foundation.shape.RoundedCornerShape(RadiusSmall)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(symbol, contentDescription = null, tint = p.accent, modifier = Modifier.size(22.dp))
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(title, color = p.ink, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(subtitle, color = p.body, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (onReload != null) {
-                        CircleIconButton(stringResource(R.string.action_refresh), Icons.Rounded.Refresh, isBusy = isBusy, onClick = onReload)
-                    }
-                }
+                DetailTopBar(
+                    symbol = symbol,
+                    title = title,
+                    subtitle = subtitle,
+                    onBack = onBack,
+                    isBusy = isBusy,
+                    onRefresh = onReload,
+                    tint = tint
+                )
             }
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
                 Column(
@@ -253,7 +209,7 @@ fun ParentTabBar(
 ) {
     val p = palette
     val haptics = rememberHaptics()
-    Column(Modifier.fillMaxWidth().background(p.card)) {
+    Column(Modifier.fillMaxWidth().background(p.card).navigationBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.cardLine))
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)
@@ -279,12 +235,20 @@ fun ParentTabBar(
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Box {
-                        Icon(
-                            imageVector = if (selected) item.filled else item.outline,
-                            contentDescription = null,
-                            tint = tint,
-                            modifier = Modifier.size(21.dp)
-                        )
+                        AnimatedContent(
+                            targetState = selected,
+                            transitionSpec = {
+                                fadeIn(tween(200)) togetherWith fadeOut(tween(150))
+                            },
+                            label = "parentTabIcon"
+                        ) { isSelected ->
+                            Icon(
+                                imageVector = if (isSelected) item.filled else item.outline,
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
                         if (item == ParentTab.ALERTS && hasAlerts) {
                             Box(
                                 Modifier
@@ -300,25 +264,4 @@ fun ParentTabBar(
             }
         }
     }
-}
-
-@Composable
-fun BackCircle(onClick: () -> Unit) {
-    val p = palette
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(p.card.copy(alpha = if (p.dark) 0.55f else 0.72f))
-            .border(1.dp, p.cardLine.copy(alpha = 0.6f), CircleShape)
-            .pressable { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(Icons.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = p.accent, modifier = Modifier.size(20.dp))
-    }
-}
-
-@Composable
-fun CheckCircle(tint: Color = palette.accent) {
-    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
 }

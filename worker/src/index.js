@@ -1,7 +1,7 @@
 // Netlock family link API. Stores only link data and settings, never browsing history.
 // Bind a KV namespace named NETLOCK in wrangler.toml.
 //
-// One family has up to 5 parent phones and a base cap of 10 children. The owner
+// One family has up to 5 parent phones and a base cap of 2 children. The owner
 // can make one-time extra-child codes. A parent phone redeems a code to add
 // places to its family. Owner data and credits live in D1 (ADMIN_DB) so a code
 // cannot be redeemed twice at the same moment. Family data stays in KV, split
@@ -19,7 +19,7 @@ const CODE_LIFE_MS = 10 * 60 * 1000;
 const TOKEN_LIFE_MS = 400 * 24 * 60 * 60 * 1000;
 const TOKEN_RENEW_BEFORE_MS = 30 * 24 * 60 * 60 * 1000;
 const UNCLAIMED_LIFE_SECONDS = 24 * 60 * 60;
-const MAX_CHILDREN = 10;
+const MAX_CHILDREN = 2;
 const MAX_EXTRA_PER_CODE = 100;
 const MAX_EXTRA_TOTAL = 500;
 const MAX_PARENTS = 5;

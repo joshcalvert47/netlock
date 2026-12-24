@@ -168,7 +168,8 @@ const token = claimA.data.token;
 const reuse = await call("POST", "/pair/claim", { body: { code: childA.code }, ip: "2.2.2.2" });
 check("code works only once", reuse.status === 404);
 
-// 2. Add a second and third child to the same family.
+// 2. Add a second and third child to the same family. The default cap is two,
+// so the third place comes from an owner code.
 const childB = await startChild("Leo's iPhone");
 const claimB = await call("POST", "/pair/claim", {
   body: { code: childB.code, parentName: "Mum's iPhone" },
@@ -178,6 +179,27 @@ const claimB = await call("POST", "/pair/claim", {
 check("second claim keeps the same token and family", claimB.status === 200 && claimB.data.token === token && claimB.data.children.length === 2);
 
 const childC = await startChild("Ana's iPhone");
+const thirdAtCap = await call("POST", "/pair/claim", { body: { code: childC.code }, token, ip: "2.2.2.2" });
+check("third child is refused at the default cap of two", thirdAtCap.status === 409);
+const earlyOwnerLogin = await call("POST", "/owner/login", {
+  body: { password: OWNER_PASSWORD },
+  ip: "15.0.0.99",
+});
+const earlyCode = await call("POST", "/owner/codes", {
+  token: earlyOwnerLogin.data.token,
+  body: { extraChildren: 1, expiresInDays: 30, note: "Early place" },
+  ip: "15.0.0.99",
+});
+const earlyRedeem = await call("POST", "/family/redeem", {
+  token,
+  body: { code: earlyCode.data.code },
+  ip: "2.2.2.9",
+});
+check(
+  "one extra-child code adds a third place",
+  earlyRedeem.status === 200 && earlyRedeem.data.maxChildren === 3,
+  JSON.stringify(earlyRedeem.data)
+);
 const claimC = await call("POST", "/pair/claim", { body: { code: childC.code }, token, ip: "2.2.2.2" });
 check("third child joins the family", claimC.status === 200 && claimC.data.children.length === 3);
 
@@ -465,20 +487,20 @@ check("child push needs the child secret", childPushBad.status == 401);
 const childPushRemove = await childCall("DELETE", "/push", childA);
 check("child push device can be removed", childPushRemove.status === 200);
 
-// 13. Family cap: 10 children by default. Extra places come from owner codes.
-for (let i = 0; i < 9; i += 1) {
+// 13. Family cap: 2 children by default, plus one place from the early code.
+for (let i = 0; i < 2; i += 1) {
   const extra = await startChild(`Extra ${i}`);
   const res = await call("POST", "/pair/claim", { body: { code: extra.code }, token, ip: "4.4.4.4" });
   if (res.status !== 200) check(`extra child ${i} joins`, false, JSON.stringify(res.data));
 }
 const eleventh = await startChild("Eleventh");
 const full = await call("POST", "/pair/claim", { body: { code: eleventh.code }, token, ip: "4.4.4.4" });
-check("11th child is refused", full.status === 409);
+check("child above the cap is refused", full.status === 409);
 check("limit message points to extra-child codes", /extra-child code/i.test(full.data.error || ""));
 const cappedList = await call("GET", "/children", { token });
 check(
-  "family starts at 10 with no extra places",
-  cappedList.data.extraChildren === 0 && cappedList.data.maxChildren === 10 && cappedList.data.childCount === 10
+  "family is at its cap of 3 with one extra place",
+  cappedList.data.extraChildren === 1 && cappedList.data.maxChildren === 3 && cappedList.data.childCount === 3
 );
 check(
   "children list has no old admin fields",
@@ -588,9 +610,9 @@ check(
   "family redeems a code for its exact amount",
   redeem1.status === 200 &&
     redeem1.data.extraChildren === 2 &&
-    redeem1.data.totalExtraChildren === 2 &&
-    redeem1.data.maxChildren === 12 &&
-    redeem1.data.childCount === 10,
+    redeem1.data.totalExtraChildren === 3 &&
+    redeem1.data.maxChildren === 5 &&
+    redeem1.data.childCount === 3,
   JSON.stringify(redeem1.data)
 );
 const redeemAgain = await call("POST", "/family/redeem", {
@@ -602,20 +624,20 @@ check("a used code cannot be redeemed again", redeemAgain.status === 404);
 const extraList = await call("GET", "/children", { token });
 check(
   "children list shows extra places",
-  extraList.data.extraChildren === 2 && extraList.data.maxChildren === 12 && extraList.data.childCount === 10
+  extraList.data.extraChildren === 3 && extraList.data.maxChildren === 5 && extraList.data.childCount === 3
 );
 const eleventhAgain = await call("POST", "/pair/claim", { body: { code: eleventh.code }, token, ip: "4.4.4.4" });
 check(
-  "11th child is accepted after a redeemed code",
-  eleventhAgain.status === 200 && eleventhAgain.data.children.length === 11,
+  "refused child is accepted after a redeemed code",
+  eleventhAgain.status === 200 && eleventhAgain.data.children.length === 4,
   JSON.stringify(eleventhAgain.data)
 );
 const twelfth = await startChild("Twelfth");
 const twelfthClaim = await call("POST", "/pair/claim", { body: { code: twelfth.code }, token, ip: "4.4.4.4" });
-check("12th child is accepted after a redeemed code", twelfthClaim.status === 200);
+check("next child fits the new cap of 5", twelfthClaim.status === 200);
 const thirteenth = await startChild("Thirteenth");
 const thirteenthClaim = await call("POST", "/pair/claim", { body: { code: thirteenth.code }, token, ip: "4.4.4.4" });
-check("13th child is refused at the new cap", thirteenthClaim.status === 409);
+check("child above the new cap is refused", thirteenthClaim.status === 409);
 
 // A second parent phone shares the cap and can redeem, but cannot make codes.
 const inviteSecond = await call("POST", "/family/invite", { token });
@@ -625,7 +647,7 @@ const secondJoin = await call("POST", "/family/join", {
 });
 const secondToken = secondJoin.data.token;
 const secondList = await call("GET", "/children", { token: secondToken });
-check("second parent sees the same cap", secondList.status === 200 && secondList.data.maxChildren === 12);
+check("second parent sees the same cap", secondList.status === 200 && secondList.data.maxChildren === 5);
 const codeSecond = await call("POST", "/owner/codes", {
   token: ownerToken,
   body: { extraChildren: 1, expiresInDays: 7, note: "Second parent redeem" },
@@ -639,9 +661,9 @@ const secondRedeem = await call("POST", "/family/redeem", {
 check(
   "second parent can redeem a code",
   secondRedeem.status === 200 &&
-    secondRedeem.data.totalExtraChildren === 3 &&
-    secondRedeem.data.maxChildren === 13 &&
-    secondRedeem.data.childCount === 12
+    secondRedeem.data.totalExtraChildren === 4 &&
+    secondRedeem.data.maxChildren === 6 &&
+    secondRedeem.data.childCount === 5
 );
 const secondCreate = await call("POST", "/owner/codes", {
   token: secondToken,
@@ -714,7 +736,7 @@ check("one of two simultaneous redeems wins", raceStatuses[0] === 200 && raceSta
 const afterRace = await call("GET", "/children", { token });
 check(
   "a race adds only one credit",
-  afterRace.data.extraChildren === 7 && afterRace.data.maxChildren === 17,
+  afterRace.data.extraChildren === 8 && afterRace.data.maxChildren === 10,
   JSON.stringify({ extra: afterRace.data.extraChildren, max: afterRace.data.maxChildren })
 );
 
@@ -758,7 +780,7 @@ const overCap = await call("POST", "/family/redeem", {
 });
 check("a family cannot hold more than 500 extra places", overCap.status === 409);
 const capList = await call("GET", "/children", { token: capToken });
-check("cap stays at 500 after the refused code", capList.data.extraChildren === 500 && capList.data.maxChildren === 510);
+check("cap stays at 500 after the refused code", capList.data.extraChildren === 500 && capList.data.maxChildren === 502);
 const capDelete = await call("POST", "/family/delete", { token: capToken });
 check("family delete works for a family with credits", capDelete.status === 200);
 const orphanCredit = env.ADMIN_DB.db.prepare("SELECT extra_children FROM family_credits WHERE family_id = ?").get(capFamily);
@@ -798,7 +820,7 @@ const featureFirst = await startChild("Feature first");
 const featureClaim = await call("POST", "/pair/claim", { body: { code: featureFirst.code }, ip: "16.16.16.16" });
 const featureToken = featureClaim.data.token;
 const featureChild = featureFirst;
-for (let i = 0; i < 9; i += 1) {
+for (let i = 0; i < 1; i += 1) {
   const extra = await startChild(`Feature ${i}`);
   const res = await call("POST", "/pair/claim", { body: { code: extra.code }, token: featureToken, ip: "16.16.16.16" });
   if (res.status !== 200) check(`feature child ${i} joins`, false, JSON.stringify(res.data));
@@ -818,14 +840,14 @@ const featureRedeem = await call("POST", "/family/redeem", {
 });
 check(
   "feature family redeems two extra places",
-  featureRedeem.status === 200 && featureRedeem.data.maxChildren === 12 && featureRedeem.data.childCount === 10
+  featureRedeem.status === 200 && featureRedeem.data.maxChildren === 4 && featureRedeem.data.childCount === 2
 );
 const claimEleven = await call("POST", "/pair/claim", { body: { code: featureEleventh.code }, token: featureToken, ip: "16.16.16.16" });
-check("11th child fits the new cap of 12", claimEleven.status === 200);
+check("next child fits the new cap of 4", claimEleven.status === 200);
 const claimTwelve = await call("POST", "/pair/claim", { body: { code: featureTwelfth.code }, token: featureToken, ip: "16.16.16.16" });
-check("12th child fits the new cap of 12", claimTwelve.status === 200);
+check("last child fits the new cap of 4", claimTwelve.status === 200);
 const overTwelve = await call("POST", "/pair/claim", { body: { code: featureThirteenth.code }, token: featureToken, ip: "16.16.16.16" });
-check("13th child is refused at the new cap", overTwelve.status === 409);
+check("child above the new cap is refused", overTwelve.status === 409);
 
 // Changing the owner password hash ends existing owner sessions. Signing out
 // ends only the current session.

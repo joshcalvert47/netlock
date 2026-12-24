@@ -30,6 +30,8 @@ object AdminManager {
     private const val KEY_PARENT_DISMISSED = "adminParentDismissedApps"
     private const val KEY_PARENT_PAUSED = "adminParentPaused"
     private const val KEY_INSTALLS = "adminInstallsBlocked"
+    private const val KEY_APPS_UNINSTALL = "adminAppsUninstallBlocked"
+    private const val KEY_APPS_UNINSTALL_DONE = "adminAppsUninstallBlockedPackages"
 
     private var context: Context? = null
     private var prefs: SharedPreferences? = null
@@ -300,6 +302,49 @@ object AdminManager {
     }
 
     fun isInstallsBlocked(): Boolean = prefs?.getBoolean(KEY_INSTALLS, false) ?: false
+
+    /**
+     * Blocks uninstalling every other app on the phone. Only Device Owner can
+     * do this. On a normal phone the switch stays stored, and the UI says why
+     * it has no effect.
+     */
+    fun setAppsUninstallBlocked(blocked: Boolean) {
+        prefs?.edit()?.putBoolean(KEY_APPS_UNINSTALL, blocked)?.apply()
+        syncAppsUninstallBlock()
+    }
+
+    fun isAppsUninstallBlocked(): Boolean = prefs?.getBoolean(KEY_APPS_UNINSTALL, false) ?: false
+
+    /** Applies the uninstall block to the launchable apps, or clears it. */
+    fun syncAppsUninstallBlock() {
+        val wanted = isAppsUninstallBlocked()
+        val previous = readList(KEY_APPS_UNINSTALL_DONE)
+        if (!wanted && previous.isEmpty()) return
+        val deviceManager = manager()
+        val component = admin()
+        val app = context
+        if (!isOwner || deviceManager == null || component == null || app == null) return
+        val desired = if (wanted) {
+            launchableApps().map { it.packageName }.filter { it != app.packageName }
+        } else {
+            emptyList()
+        }
+        for (pkg in previous.filter { it !in desired }) {
+            try {
+                deviceManager.setUninstallBlocked(component, pkg, false)
+            } catch (error: Exception) {
+                // A package that is gone or cannot be blocked.
+            }
+        }
+        for (pkg in desired.filter { it !in previous }) {
+            try {
+                deviceManager.setUninstallBlocked(component, pkg, true)
+            } catch (error: Exception) {
+                // A system app that cannot be blocked.
+            }
+        }
+        save(KEY_APPS_UNINSTALL_DONE, JSONArray(desired).toString())
+    }
 
     /**
      * Makes Netlock the always-on VPN. Lockdown is left off on purpose: the

@@ -27,6 +27,8 @@ struct ParentSettingsView: View {
     @State private var redeemError: String?
     @State private var redeemSuccess: String?
     @State private var showOwner = false
+    @State private var ownerTapCount = 0
+    @State private var lastOwnerTap = Date.distantPast
 
     private var authText: String {
         switch authStatus {
@@ -253,97 +255,124 @@ struct ParentSettingsView: View {
                         title: "Extra children",
                         footer: "An extra-child code adds places to this family for new children. It works once. It is not an owner password."
                     ) {
-                        ParentStatusRow(
-                            symbol: "person.3.fill",
-                            title: "Children",
-                            value: "\(model.childCount) of \(model.maxChildren) children"
-                        )
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text("Child places")
+                                    .font(.system(.callout, weight: .bold))
+                                    .foregroundStyle(ParentTheme.ink)
+                                Spacer(minLength: 8)
+                                Text("\(model.childCount) of \(model.maxChildren)")
+                                    .font(.system(.subheadline, weight: .bold))
+                                    .foregroundStyle(model.childCount >= model.maxChildren ? ParentTheme.orange : ParentTheme.accent)
+                                    .monospacedDigit()
+                                    .contentTransition(.numericText())
+                            }
+                            GeometryReader { proxy in
+                                let fraction = model.maxChildren > 0
+                                    ? min(1, Double(model.childCount) / Double(model.maxChildren))
+                                    : 0
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(ParentTheme.track)
+                                    Capsule()
+                                        .fill(model.childCount >= model.maxChildren ? ParentTheme.orange : ParentTheme.accent)
+                                        .frame(width: max(8, proxy.size.width * fraction))
+                                        .animation(.spring(duration: 0.5, bounce: 0.15), value: model.childCount)
+                                }
+                            }
+                            .frame(height: 8)
+                            .accessibilityHidden(true)
+                            Text("\(model.maxChildren - model.childCount) places left\(model.extraChildren > 0 ? " · \(model.extraChildren) extra" : "")")
+                                .font(.system(.footnote, weight: .semibold))
+                                .foregroundStyle(ParentTheme.body)
+                        }
+                        .animation(.snappy, value: model.maxChildren)
+
                         Divider()
-                        ParentStatusRow(
-                            symbol: "plus.circle.fill",
-                            title: "Extra places",
-                            value: "\(model.extraChildren)"
-                        )
-                        Divider()
-                        TextField("XXXX-XXXX-XXXX-XXXX", text: $redeemCode)
-                            .font(.system(.callout, design: .monospaced, weight: .bold))
-                            .foregroundStyle(ParentTheme.ink)
-                            .textInputAutocapitalization(.characters)
-                            .autocorrectionDisabled()
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Redeem a code")
+                                .font(.system(.footnote, weight: .bold))
+                                .foregroundStyle(ParentTheme.body)
+                            HStack(spacing: 12) {
+                                ParentSymbolTile(symbol: "ticket.fill", tint: ParentTheme.accent)
+                                TextField("XXXX-XXXX-XXXX-XXXX", text: $redeemCode)
+                                    .font(.system(.callout, design: .monospaced, weight: .bold))
+                                    .foregroundStyle(ParentTheme.ink)
+                                    .textInputAutocapitalization(.characters)
+                                    .autocorrectionDisabled()
+                                    .submitLabel(.done)
+                                    .onChange(of: redeemCode) { _, value in
+                                        let cleaned = value.uppercased().filter { $0.isLetter || $0.isNumber }
+                                        let trimmed = String(cleaned.prefix(16))
+                                        if trimmed != value { redeemCode = trimmed }
+                                    }
+                            }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 10)
                             .background(
                                 ParentTheme.track.opacity(0.6),
                                 in: RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
                             )
-                            .onChange(of: redeemCode) { _, value in
-                                let cleaned = value.uppercased().filter { $0.isLetter || $0.isNumber }
-                                let trimmed = String(cleaned.prefix(16))
-                                if trimmed != value { redeemCode = trimmed }
-                            }
-                        Button {
-                            guard !redeemWorking else { return }
-                            redeemWorking = true
-                            redeemError = nil
-                            redeemSuccess = nil
-                            Task {
-                                let result = await model.redeemCode(redeemCode)
-                                redeemWorking = false
-                                if result.ok {
-                                    redeemCode = ""
-                                    let places = result.added == 1
-                                        ? "1 extra child place"
-                                        : "\(result.added) extra child places"
-                                    redeemSuccess = "Added \(places). This family can now link up to \(model.maxChildren) children."
-                                    await model.refresh(silent: true)
-                                } else if let error = result.error {
-                                    redeemError = error
+                            .overlay(
+                                RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
+                                    .strokeBorder(ParentTheme.accent.opacity(redeemCode.count == 16 ? 0.55 : 0), lineWidth: 1.5)
+                            )
+                            .animation(.snappy, value: redeemCode.count)
+
+                            Button {
+                                guard !redeemWorking else { return }
+                                redeemWorking = true
+                                redeemError = nil
+                                redeemSuccess = nil
+                                Task {
+                                    let result = await model.redeemCode(redeemCode)
+                                    redeemWorking = false
+                                    if result.ok {
+                                        redeemCode = ""
+                                        let places = result.added == 1
+                                            ? "1 extra child place"
+                                            : "\(result.added) extra child places"
+                                        redeemSuccess = "Added \(places). This family can now link up to \(model.maxChildren) children."
+                                        await model.refresh(silent: true)
+                                    } else if let error = result.error {
+                                        redeemError = error
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if redeemWorking {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                            .tint(.white)
+                                    } else {
+                                        Image(systemName: "ticket.fill")
+                                    }
+                                    Text(redeemWorking ? "Redeeming…" : "Redeem Code")
                                 }
                             }
-                        } label: {
-                            HStack(spacing: 8) {
-                                if redeemWorking {
-                                    ProgressView()
-                                        .controlSize(.small)
-                                } else {
-                                    Image(systemName: "ticket.fill")
-                                }
-                                Text(redeemWorking ? "Redeeming…" : "Redeem")
-                            }
+                            .buttonStyle(ParentGlassButtonStyle())
+                            .disabled(redeemWorking || redeemCode.count != 16)
                         }
-                        .buttonStyle(ParentGlassButtonStyle(prominent: false))
-                        .disabled(redeemWorking || redeemCode.count != 16)
+
                         if let redeemError {
-                            Text(redeemError)
-                                .font(.system(.footnote, weight: .semibold))
-                                .foregroundStyle(ParentTheme.red)
-                                .fixedSize(horizontal: false, vertical: true)
+                            HStack(alignment: .top, spacing: 10) {
+                                ParentSymbolTile(symbol: "exclamationmark.triangle.fill", tint: ParentTheme.red)
+                                Text(redeemError)
+                                    .font(.system(.footnote, weight: .semibold))
+                                    .foregroundStyle(ParentTheme.red)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                         if let redeemSuccess {
-                            Text(redeemSuccess)
-                                .font(.system(.footnote, weight: .semibold))
-                                .foregroundStyle(ParentTheme.accent)
-                                .fixedSize(horizontal: false, vertical: true)
+                            HStack(alignment: .top, spacing: 10) {
+                                ParentSymbolTile(symbol: "checkmark.circle.fill", tint: ParentTheme.accent)
+                                Text(redeemSuccess)
+                                    .font(.system(.footnote, weight: .semibold))
+                                    .foregroundStyle(ParentTheme.accent)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
-                }
-
-                // MARK: Owner
-                ParentCardGroup(
-                    title: "Owner",
-                    footer: "Owner tools are only for the person who knows the owner password. Extra-child codes are not owner passwords."
-                ) {
-                    Button {
-                        showOwner = true
-                    } label: {
-                        ParentCardRow(
-                            symbol: "key.fill",
-                            title: "Owner",
-                            value: "Make extra-child codes"
-                        )
-                    }
-                    .buttonStyle(ParentPressableStyle())
-                    .tint(.primary)
                 }
 
                 // MARK: App mode
@@ -376,6 +405,8 @@ struct ParentSettingsView: View {
                         value: model.isOffline ? "Offline — last data" : "Connected",
                         isOn: !model.isOffline
                     )
+                    .contentShape(Rectangle())
+                    .onTapGesture { ownerTap() }
                 }
 
                 ParentCardGroup(title: "What the server stores") {
@@ -448,6 +479,7 @@ struct ParentSettingsView: View {
             .pinGate($resetPINRequest)
             .sheet(isPresented: $showOwner) {
                 ParentOwnerView(workerURL: model.workerURL)
+                    .presentationDetents([.large])
             }
             .confirmationDialog(
                 "Reset other parent links?",
@@ -522,6 +554,19 @@ struct ParentSettingsView: View {
             } message: {
                 Text("Every child phone stops syncing and every parent phone in this family is signed out. Child phones keep filtering with the settings they already have. This cannot be undone.")
             }
+        }
+    }
+
+    /// The owner screen stays out of sight: tap the Server row seven times to
+    /// open it. The count resets after a short pause between taps.
+    private func ownerTap() {
+        let now = Date()
+        ownerTapCount = now.timeIntervalSince(lastOwnerTap) > 1.5 ? 1 : ownerTapCount + 1
+        lastOwnerTap = now
+        if ownerTapCount >= 7 {
+            ownerTapCount = 0
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            showOwner = true
         }
     }
 

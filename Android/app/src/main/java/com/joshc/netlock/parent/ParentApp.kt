@@ -108,6 +108,7 @@ import kotlinx.coroutines.delay
 import com.joshc.netlock.data.PinStore
 import com.joshc.netlock.ui.CardGroup
 import com.joshc.netlock.ui.CardRow
+import com.joshc.netlock.ui.DetailTopBar
 import com.joshc.netlock.ui.CardToggle
 import com.joshc.netlock.ui.GlassButton
 import com.joshc.netlock.ui.NoticeCard
@@ -362,33 +363,14 @@ private fun ConnectScreen(
 ) {
     var code by remember { mutableStateOf("") }
     var joinCode by remember { mutableStateOf("") }
-    ParentBackdrop {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            verticalArrangement = Arrangement.Top,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Column(
-                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    BackCircle(onClick = onBack)
-                    Column {
-                        Text("Connect a family", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = palette.ink)
-                        Text("Add a child phone or join another parent's family.", fontSize = 13.sp, color = palette.body)
-                    }
-                }
-
+    ParentDetailScreen(
+        symbol = Icons.Rounded.Link,
+        title = "Connect a family",
+        subtitle = "Add a child phone or join another parent's family.",
+        isBusy = state.isSaving,
+        onBack = onBack,
+        insets = false
+    ) {
                 CardGroup(
                     title = "Code from the child phone",
                     footer = "On the child's phone, open Netlock, go to Settings, then Family link, then Link to a Parent. Tap Get Link Code. Type that code here."
@@ -466,8 +448,6 @@ private fun ConnectScreen(
                     fontSize = 12.sp,
                     color = palette.body
                 )
-            }
-        }
     }
 }
 
@@ -843,6 +823,8 @@ private fun SettingsPage(
     var redeemError by remember { mutableStateOf<String?>(null) }
     var redeemMessage by remember { mutableStateOf<String?>(null) }
     var showOwner by remember { mutableStateOf(false) }
+    var ownerTaps by remember { mutableStateOf(0) }
+    var lastOwnerTap by remember { mutableStateOf(0L) }
     var confirmResetParents by remember { mutableStateOf(false) }
     var resetParentsBusy by remember { mutableStateOf(false) }
     var resetParentsError by remember { mutableStateOf<String?>(null) }
@@ -1076,82 +1058,126 @@ private fun SettingsPage(
         }
 
         if (state.token != null) {
+            val full = state.childCount >= state.maxChildren
+            val capacity = if (state.maxChildren > 0) {
+                (state.childCount.toFloat() / state.maxChildren.toFloat()).coerceIn(0f, 1f)
+            } else 0f
             CardGroup(
                 title = "Extra children",
-                footer = "A code adds child places to this family. Each code works once."
+                footer = "An extra-child code adds places to this family for new children. It works once. It is not an owner password."
             ) {
-                Text(
-                    "${state.childCount} of ${state.maxChildren} children",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.ink
-                )
-                Text(
-                    "Extra places: ${state.extraChildren}",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.body
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Child places",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.ink,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            "${state.childCount} of ${state.maxChildren}",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (full) palette.orange else palette.accent
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .background(palette.track, RoundedCornerShape(50))
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(capacity)
+                                .height(8.dp)
+                                .background(if (full) palette.orange else palette.accent, RoundedCornerShape(50))
+                        )
+                    }
+                    Text(
+                        "${(state.maxChildren - state.childCount).coerceAtLeast(0)} places left" +
+                            if (state.extraChildren > 0) " · ${state.extraChildren} extra" else "",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.body
+                    )
+                }
                 ParentDivider()
-                OutlinedTextField(
-                    value = redeemCode,
-                    onValueChange = {
-                        redeemCode = it.uppercase(Locale.US)
-                            .filter { c -> c in 'A'..'Z' || c in '0'..'9' }
-                            .take(16)
-                        redeemError = null
-                        redeemMessage = null
-                    },
-                    label = { Text("Extra-child code") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                    enabled = !redeemBusy,
-                    isError = redeemError != null,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                GlassButton(
-                    text = if (redeemBusy) "Redeeming…" else "Redeem Code",
-                    onClick = {
-                        if (!redeemBusy) {
-                            redeemBusy = true
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Redeem a code",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.body
+                    )
+                    OutlinedTextField(
+                        value = redeemCode,
+                        onValueChange = {
+                            redeemCode = it.uppercase(Locale.US)
+                                .filter { c -> c in 'A'..'Z' || c in '0'..'9' }
+                                .take(16)
                             redeemError = null
                             redeemMessage = null
-                            onRedeemCode(redeemCode) { ok, message ->
-                                redeemBusy = false
-                                if (ok) {
-                                    redeemCode = ""
-                                    redeemMessage = message
-                                } else {
-                                    redeemError = message ?: "Could not redeem the extra-child code."
+                        },
+                        placeholder = { Text("XXXX-XXXX-XXXX-XXXX") },
+                        leadingIcon = { Icon(Icons.Rounded.VpnKey, contentDescription = null) },
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.Start,
+                            color = palette.ink
+                        ),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                        enabled = !redeemBusy,
+                        isError = redeemError != null,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    GlassButton(
+                        text = if (redeemBusy) "Redeeming…" else "Redeem Code",
+                        onClick = {
+                            if (!redeemBusy) {
+                                redeemBusy = true
+                                redeemError = null
+                                redeemMessage = null
+                                onRedeemCode(redeemCode) { ok, message ->
+                                    redeemBusy = false
+                                    if (ok) {
+                                        redeemCode = ""
+                                        redeemMessage = message
+                                    } else {
+                                        redeemError = message ?: "Could not redeem the extra-child code."
+                                    }
                                 }
                             }
-                        }
-                    },
-                    enabled = redeemCode.isNotBlank() && !redeemBusy,
-                    busy = redeemBusy,
-                    icon = Icons.Rounded.VpnKey
-                )
+                        },
+                        enabled = redeemCode.length == 16 && !redeemBusy,
+                        busy = redeemBusy,
+                        icon = Icons.Rounded.VpnKey
+                    )
+                }
                 redeemError?.let { message ->
-                    Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.red)
+                    NoticeCard(
+                        symbol = Icons.Rounded.Warning,
+                        title = "Code not accepted",
+                        message = message,
+                        tint = palette.red
+                    )
                 }
                 redeemMessage?.let { message ->
-                    Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
+                    NoticeCard(
+                        symbol = Icons.Rounded.CheckCircle,
+                        title = "Code redeemed",
+                        message = message,
+                        tint = palette.accent
+                    )
                 }
             }
-        }
-
-        CardGroup(
-            title = "Owner",
-            footer = "Owner tools are separate from this family link."
-        ) {
-            CardRow(
-                symbol = Icons.Rounded.Key,
-                title = "Owner Console",
-                onClick = {
-                    onOwnerClose()
-                    showOwner = true
-                }
-            )
         }
 
         if (onSwitchToChild != null) {
@@ -1172,12 +1198,25 @@ private fun SettingsPage(
             title = "Server",
             footer = "Both apps use the same public server. Each family can only read and change its own children."
         ) {
-            StatusRow(
-                symbol = Icons.Rounded.Dns,
-                title = "Server",
-                value = "Connected",
-                isOn = true
-            )
+            Box(
+                Modifier.fillMaxWidth().pressable {
+                    val now = System.currentTimeMillis()
+                    ownerTaps = if (now - lastOwnerTap > 1500) 1 else ownerTaps + 1
+                    lastOwnerTap = now
+                    if (ownerTaps >= 7) {
+                        ownerTaps = 0
+                        onOwnerClose()
+                        showOwner = true
+                    }
+                }
+            ) {
+                StatusRow(
+                    symbol = Icons.Rounded.Dns,
+                    title = "Server",
+                    value = "Connected",
+                    isOn = true
+                )
+            }
         }
 
         CardGroup(title = "What the server stores") {
@@ -1403,30 +1442,13 @@ private fun AddChildSheet(
         onDismissRequest = onCancel,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        ParentBackdrop {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                Row(
-                    modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    BackCircle(onClick = onCancel)
-                    Text("Add a Child", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = palette.ink)
-                }
-
-                Column(
-                    modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().align(Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
-                ) {
+        ParentDetailScreen(
+            symbol = Icons.Rounded.Person,
+            title = "Add a Child",
+            subtitle = "Type the 8-character code from the child phone",
+            isBusy = state.isSaving,
+            onBack = onCancel
+        ) {
                     CardGroup(title = "Code from the child phone") {
                         Text(
                             "On the child's phone, open Netlock, go to Settings, then Family link, then Link to a Parent. Type the 8-character code here.",
@@ -1483,8 +1505,6 @@ private fun AddChildSheet(
                         busy = state.isSaving,
                         icon = Icons.Rounded.CheckCircle
                     )
-                }
-            }
         }
     }
 }
@@ -2925,31 +2945,6 @@ private fun BlockedAppsScreen(
         onChange(draft.copy(blockedApps = next.toList()))
     }
 
-    val header: @Composable () -> Unit = {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Row(
-                modifier = Modifier
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                BackCircle(onClick = onBack)
-                SymbolTile(Icons.Rounded.Apps, size = 46.dp)
-                Column(Modifier.weight(1f)) {
-                    Text("Blocked apps", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        if (blocked.isEmpty()) "None selected" else "${blocked.size} selected",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = p.body
-                    )
-                }
-            }
-        }
-    }
-
     ParentBackdrop {
         Column(
             Modifier
@@ -2957,7 +2952,14 @@ private fun BlockedAppsScreen(
                 .statusBarsPadding()
                 .imePadding()
         ) {
-            header()
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                DetailTopBar(
+                    symbol = Icons.Rounded.Apps,
+                    title = "Blocked apps",
+                    subtitle = if (blocked.isEmpty()) "None selected" else "${blocked.size} selected",
+                    onBack = onBack
+                )
+            }
             if (apps.isEmpty()) {
                 Column(
                     modifier = Modifier
@@ -3188,34 +3190,62 @@ private fun OwnerConsoleDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         ParentDetailScreen(
-            symbol = Icons.Rounded.VerifiedUser,
-            title = "Owner",
-            subtitle = "Owner-only console",
+            symbol = Icons.Rounded.Lock,
+            title = "Owner access",
+            subtitle = if (signedIn) "Signed in" else "Restricted",
             isBusy = state.ownerBusy,
             onBack = { if (!state.ownerBusy) onClose() }
         ) {
             if (!signedIn) {
-                CardGroup(
-                    title = "Owner sign in",
-                    footer = "The owner password is not an extra-child code. Only the owner can make codes. If the owner password is lost, set a new OWNER_PASSWORD_HASH in Cloudflare."
-                ) {
-                    Text(
-                        "Sign in with the owner password to make extra-child codes. This works even when this phone is not linked to a family.",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = p.body
-                    )
-                    OutlinedTextField(
-                        value = ownerPassword,
-                        onValueChange = { ownerPassword = it },
-                        label = { Text("Owner password") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        enabled = !state.ownerBusy,
-                        isError = state.ownerError != null,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                SectionCard {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .background(p.accent.copy(alpha = 0.12f), RoundedCornerShape(50)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Lock, contentDescription = null, tint = p.accent, modifier = Modifier.size(28.dp))
+                        }
+                        Text(
+                            "Owner sign-in",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.ink
+                        )
+                        Text(
+                            "This area is for the app owner. Sign in with the owner password to manage extra-child codes.",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.body,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                SectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SymbolTile(Icons.Rounded.Key, p.accent)
+                        OutlinedTextField(
+                            value = ownerPassword,
+                            onValueChange = { ownerPassword = it },
+                            placeholder = { Text("Owner password") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            enabled = !state.ownerBusy,
+                            isError = state.ownerError != null,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     state.ownerError?.let { message ->
                         Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.red)
                     }
@@ -3229,6 +3259,12 @@ private fun OwnerConsoleDialog(
                         enabled = ownerPassword.isNotEmpty() && !state.ownerBusy,
                         busy = state.ownerBusy,
                         icon = Icons.Rounded.Key
+                    )
+                    Text(
+                        "The password is sent only to the server. It is never saved on this phone. Extra-child codes do not work here.",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.body
                     )
                 }
             } else {

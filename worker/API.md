@@ -52,7 +52,7 @@ login returns 503.
 - `GET /children` -> `{ familyId, expiresAt, renewSoon, alertFilters, extraChildren, maxChildren, childCount, children }`.
   `expiresAt` = ms since 1970. `renewSoon` true when under 30 days are left.
   `extraChildren` is the total of redeemed codes for this family.
-  `maxChildren` is `10 + extraChildren`. `childCount` is the number of linked
+  `maxChildren` is `2 + extraChildren`. `childCount` is the number of linked
   children. `alertFilters` holds booleans for `request`, `setting`, `pin`,
   `tamper`, `unlink` and `parent`.
 - `POST /family/redeem` body `{ code }` -> `{ extraChildren, totalExtraChildren, maxChildren, childCount }`.

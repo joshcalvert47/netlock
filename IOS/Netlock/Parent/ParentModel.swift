@@ -57,7 +57,7 @@ final class ParentModel {
     private(set) var isOffline = false
     /// Child capacity for this family. Extra places come from redeemed
     /// extra-child codes and belong to the family.
-    static let baseChildLimit = 10
+    static let baseChildLimit = 2
     private(set) var extraChildren = 0
     private(set) var maxChildren = ParentModel.baseChildLimit
     private(set) var childCount = 0

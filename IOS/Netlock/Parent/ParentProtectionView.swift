@@ -136,6 +136,16 @@ struct ParentProtectionView: View {
                 isOn: appsLockedBinding,
                 isEnabled: model.isAuthorized
             )
+
+            Divider()
+
+            ParentCardToggle(
+                symbol: "trash.slash",
+                title: "Stop app uninstalling",
+                subtitle: "Apps cannot be deleted from this phone",
+                isOn: appUninstallBlockedBinding,
+                isEnabled: model.isAuthorized
+            )
         }
     }
 
@@ -191,6 +201,15 @@ struct ParentProtectionView: View {
             get: { model.appsShielded },
             set: { value in
                 Task { await model.setAppsLocked(value) }
+            }
+        )
+    }
+
+    private var appUninstallBlockedBinding: Binding<Bool> {
+        Binding(
+            get: { model.appRemovalBlocked },
+            set: { value in
+                Task { await model.setAppRemovalBlocked(value) }
             }
         )
     }

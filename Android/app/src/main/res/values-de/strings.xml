@@ -438,6 +438,9 @@
     <!-- Uninstall protection -->
     <string name="managed_uninstall_sub">Braucht Device Admin; Deinstallieren fragt nach der PIN</string>
     <string name="uninstall_needs_admin">Aktiviere zuerst Device Admin, um die Deinstallation zu sperren.</string>
+    <string name="stop_uninstall_title">App-Deinstallation stoppen</string>
+    <string name="stop_uninstall_sub">Apps können von diesem Telefon nicht gelöscht werden</string>
+    <string name="stop_uninstall_needs_owner">Braucht Device Owner, um zu wirken</string>
 
     <!-- Setup permissions step -->
     <string name="onb_perms_title">Berechtigungen erlauben</string>

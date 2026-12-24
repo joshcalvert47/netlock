@@ -324,7 +324,7 @@ data class ChildrenPage(
     val expiresAt: Long = 0,
     val renewSoon: Boolean = false,
     val extraChildren: Int = 0,
-    val maxChildren: Int = 10,
+    val maxChildren: Int = 2,
     val childCount: Int = children.size,
     val alertFilters: ParentAlertFilters = ParentAlertFilters()
 )
@@ -383,7 +383,7 @@ object ParentAPI {
             expiresAt = data.optLong("expiresAt", 0),
             renewSoon = data.optBoolean("renewSoon", false),
             extraChildren = data.optInt("extraChildren", 0),
-            maxChildren = data.optInt("maxChildren", 10),
+            maxChildren = data.optInt("maxChildren", 2),
             childCount = data.optInt("childCount", children.size),
             alertFilters = ParentAlertFilters.fromJson(data.optJSONObject("alertFilters"))
         )
@@ -395,7 +395,7 @@ object ParentAPI {
         return RedeemResult(
             extraChildren = data.optInt("extraChildren", 0),
             totalExtraChildren = data.optInt("totalExtraChildren", 0),
-            maxChildren = data.optInt("maxChildren", 10),
+            maxChildren = data.optInt("maxChildren", 2),
             childCount = data.optInt("childCount", 0)
         )
     }

@@ -49,48 +49,12 @@ struct BlockedAppsView: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(spacing: 12) {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(.callout, weight: .bold))
-                    .foregroundStyle(ParentTheme.accent)
-                    .frame(width: 44, height: 44)
-                    .parentGlassControl(cornerRadius: 22)
-            }
-            .buttonStyle(ParentPressableStyle())
-            .accessibilityLabel("Back")
-
-            ZStack {
-                RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
-                    .fill(ParentTheme.accent.opacity(0.16))
-                Image(systemName: "app.badge.fill")
-                    .font(.system(.title3, weight: .semibold))
-                    .foregroundStyle(ParentTheme.accent)
-            }
-            .frame(width: 46, height: 46)
-            .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Blocked apps")
-                    .font(.system(.title2, weight: .bold))
-                    .foregroundStyle(ParentTheme.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Text(blockedCount == 0 ? "None selected" : "\(blockedCount) selected")
-                    .font(.system(.footnote, weight: .semibold))
-                    .foregroundStyle(ParentTheme.body)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 8)
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
-        .padding(.bottom, 12)
-        .frame(maxWidth: 560)
-        .frame(maxWidth: .infinity)
+        ParentDetailHeader(
+            symbol: "app.badge.fill",
+            title: "Blocked apps",
+            subtitle: blockedCount == 0 ? "None selected" : "\(blockedCount) selected",
+            onBack: { dismiss() }
+        )
     }
 
     private var searchField: some View {

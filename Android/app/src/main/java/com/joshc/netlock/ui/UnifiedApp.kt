@@ -7,10 +7,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -211,56 +218,65 @@ fun UnifiedApp(
 @Composable
 private fun ModeChoiceScreen(onChild: () -> Unit, onParent: () -> Unit) {
     val p = palette
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(p.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Spacer(Modifier.padding(top = 16.dp))
-        Text(
-            stringResource(R.string.mode_choose_title),
-            color = p.ink,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            stringResource(R.string.mode_choose_sub),
-            color = p.body,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        ModeCard(
-            title = stringResource(R.string.mode_child),
-            detail = stringResource(R.string.mode_child_desc),
-            onClick = onChild
-        )
-        ModeCard(
-            title = stringResource(R.string.mode_parent),
-            detail = stringResource(R.string.mode_parent_desc),
-            onClick = onParent
-        )
+    NetlockBackdrop {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    stringResource(R.string.mode_choose_title),
+                    color = p.ink,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    stringResource(R.string.mode_choose_sub),
+                    color = p.body,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                ModeCard(
+                    symbol = Icons.Rounded.People,
+                    title = stringResource(R.string.mode_child),
+                    detail = stringResource(R.string.mode_child_desc),
+                    onClick = onChild
+                )
+                ModeCard(
+                    symbol = Icons.Rounded.Security,
+                    title = stringResource(R.string.mode_parent),
+                    detail = stringResource(R.string.mode_parent_desc),
+                    onClick = onParent
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun ModeCard(title: String, detail: String, onClick: () -> Unit) {
+private fun ModeCard(symbol: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String, onClick: () -> Unit) {
     val p = palette
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(p.card, RoundedCornerShape(18.dp))
-            .pressable(onClick = onClick)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Text(title, color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-        Text(detail, color = p.body, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    SectionCard(modifier = Modifier.pressable(onClick = onClick)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SymbolTile(symbol)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(detail, color = p.body, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
@@ -275,99 +291,74 @@ private fun ParentOnboardingScreen(
     var notificationsOn by remember {
         mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
     }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(p.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text(
-            stringResource(R.string.parent_setup_title),
-            color = p.ink,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        SectionCard {
-            Text(
-                stringResource(R.string.parent_setup_notifications),
-                color = p.ink,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                if (notificationsOn) "Notifications are on" else "Notifications are off",
-                color = if (notificationsOn) p.accent else p.red,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
-            if (!notificationsOn) {
-                GlassButton(
-                    text = stringResource(R.string.parent_setup_open_settings),
-                    onClick = {
-                        notificationsOn = NotificationManagerCompat.from(context).areNotificationsEnabled()
-                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        context.startActivity(intent)
-                    },
-                    prominent = false
-                )
-            }
-        }
-
-        SectionCard {
-            androidx.compose.foundation.layout.Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+    NetlockBackdrop {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.parent_setup_protect),
-                        color = p.ink,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                Text(
+                    stringResource(R.string.parent_setup_title),
+                    color = p.ink,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+
+                CardGroup(title = stringResource(R.string.parent_setup_notifications)) {
+                    NoticeCard(
+                        symbol = Icons.Rounded.PhoneAndroid,
+                        title = if (notificationsOn) "Notifications are on" else "Notifications are off",
+                        message = stringResource(R.string.parent_setup_notifications),
+                        tint = if (notificationsOn) p.accent else p.red
                     )
-                    Text(
-                        stringResource(R.string.parent_setup_protect_desc),
-                        color = p.body,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
+                    if (!notificationsOn) {
+                        GlassButton(
+                            text = stringResource(R.string.parent_setup_open_settings),
+                            onClick = {
+                                notificationsOn = NotificationManagerCompat.from(context).areNotificationsEnabled()
+                                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(intent)
+                            },
+                            prominent = false
+                        )
+                    }
+                }
+
+                CardGroup(title = stringResource(R.string.parent_setup_link)) {
+                    CardToggle(
+                        symbol = Icons.Rounded.Security,
+                        title = stringResource(R.string.parent_setup_protect),
+                        subtitle = stringResource(R.string.parent_setup_protect_desc),
+                        isOn = protectPhone,
+                        onChange = onProtectPhone
+                    )
+                    NoticeCard(
+                        symbol = Icons.Rounded.PhoneAndroid,
+                        title = stringResource(R.string.parent_setup_link),
+                        message = stringResource(R.string.parent_setup_link_desc),
+                        tint = p.accent
                     )
                 }
-                Switch(
-                    checked = protectPhone,
-                    onCheckedChange = onProtectPhone,
-                    colors = SwitchDefaults.colors(checkedTrackColor = p.accent)
+
+                GlassButton(
+                    text = stringResource(R.string.parent_setup_continue),
+                    onClick = onContinue
                 )
             }
         }
-
-        SectionCard {
-            Text(
-                stringResource(R.string.parent_setup_link),
-                color = p.ink,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                stringResource(R.string.parent_setup_link_desc),
-                color = p.body,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        GlassButton(
-            text = stringResource(R.string.parent_setup_continue),
-            onClick = onContinue
-        )
     }
 }
 

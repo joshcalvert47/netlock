@@ -646,18 +646,7 @@ struct AddChildView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                HStack(spacing: 12) {
-                    Button("Cancel") { dismiss() }
-                        .font(.system(.callout, weight: .semibold))
-                    Spacer(minLength: 0)
-                }
-
-                HStack(spacing: 12) {
-                    ParentSymbolTile(symbol: "person.badge.plus", tint: ParentTheme.accent)
-                    Text("Add a Child")
-                        .font(.system(.title2, weight: .bold))
-                        .foregroundStyle(ParentTheme.ink)
-                }
+                ParentSheetHeader(symbol: "person.badge.plus", title: "Add a Child") { dismiss() }
 
                 ParentCardGroup(title: "Code from the child phone") {
                     Text("On the child's phone, open Netlock, go to Settings, then Family link, then Link to a Parent. Type the 8-character code here.")
@@ -734,6 +723,29 @@ struct AddChildView: View {
     }
 }
 
+/// The header every parent sheet wears: Cancel on the left, then the icon tile
+/// and the sheet title, so Add a Child and Join a Family start the same way.
+private struct ParentSheetHeader: View {
+    let symbol: String
+    let title: String
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 12) {
+                Button("Cancel", action: onCancel)
+                    .font(.system(.callout, weight: .semibold))
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 12) {
+                ParentSymbolTile(symbol: symbol, tint: ParentTheme.accent)
+                Text(title)
+                    .font(.system(.title2, weight: .bold))
+                    .foregroundStyle(ParentTheme.ink)
+            }
+        }
+    }
+}
 
 // MARK: - Join a family
 
@@ -748,18 +760,7 @@ struct JoinFamilyView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                HStack(spacing: 12) {
-                    Button("Cancel") { dismiss() }
-                        .font(.system(.callout, weight: .semibold))
-                    Spacer(minLength: 0)
-                }
-
-                HStack(spacing: 12) {
-                    ParentSymbolTile(symbol: "person.2.badge.gearshape", tint: ParentTheme.accent)
-                    Text("Join a Family")
-                        .font(.system(.title2, weight: .bold))
-                        .foregroundStyle(ParentTheme.ink)
-                }
+                ParentSheetHeader(symbol: "person.2.badge.gearshape", title: "Join a Family") { dismiss() }
 
                 ParentCardGroup(title: "Invite code from the other parent phone") {
                     Text("On the parent phone that is already linked, open Settings, tap Add Another Parent, and type the 8-character code here.")

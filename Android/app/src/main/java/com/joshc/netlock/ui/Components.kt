@@ -51,6 +51,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -268,7 +269,8 @@ fun TopBar(
     title: String,
     subtitle: String,
     onReload: () -> Unit,
-    isBusy: Boolean
+    isBusy: Boolean,
+    tint: Color = palette.accent
 ) {
     val p = palette
     val bounce = remember { Animatable(1f) }
@@ -291,10 +293,10 @@ fun TopBar(
             modifier = Modifier
                 .size(46.dp)
                 .scale(bounce.value)
-                .background(p.accent.copy(alpha = 0.16f), RoundedCornerShape(RadiusSmall)),
+                .background(tint.copy(alpha = 0.16f), RoundedCornerShape(RadiusSmall)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(symbol, contentDescription = null, tint = p.accent, modifier = Modifier.size(22.dp))
+            Icon(symbol, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             AnimatedContent(
@@ -347,12 +349,13 @@ fun ScreenScaffold(
     subtitle: String,
     onReload: () -> Unit,
     isBusy: Boolean,
+    tint: Color = palette.accent,
     content: @Composable ColumnScope.() -> Unit
 ) {
     NetlockBackdrop {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                TopBar(symbol, title, subtitle, onReload, isBusy)
+                TopBar(symbol, title, subtitle, onReload, isBusy, tint)
             }
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
                 Column(
@@ -381,12 +384,13 @@ fun LazyScreenScaffold(
     subtitle: String,
     onReload: () -> Unit,
     isBusy: Boolean,
+    tint: Color = palette.accent,
     content: LazyListScope.() -> Unit
 ) {
     NetlockBackdrop {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                TopBar(symbol, title, subtitle, onReload, isBusy)
+                TopBar(symbol, title, subtitle, onReload, isBusy, tint)
             }
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
@@ -399,6 +403,90 @@ fun LazyScreenScaffold(
                     content = content
                 )
             }
+        }
+    }
+}
+
+/** The round back control every detail page puts at the left of its bar. */
+@Composable
+fun BackCircle(onClick: () -> Unit) {
+    val p = palette
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(p.card.copy(alpha = if (p.dark) 0.55f else 0.72f))
+            .border(1.dp, p.cardLine.copy(alpha = 0.6f), CircleShape)
+            .pressable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.Rounded.ArrowBack,
+            contentDescription = stringResource(R.string.action_back),
+            tint = p.accent,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+/**
+ * The bar every detail page wears: back control, icon tile, title, subtitle and
+ * an optional refresh control. Same type sizes as [TopBar], so a pushed page
+ * and a tab page look like the same app.
+ */
+@Composable
+fun DetailTopBar(
+    symbol: ImageVector,
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit,
+    isBusy: Boolean = false,
+    onRefresh: (() -> Unit)? = null,
+    tint: Color = palette.accent
+) {
+    val p = palette
+    Row(
+        modifier = Modifier
+            .widthIn(max = 560.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        BackCircle(onClick = onBack)
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .background(tint.copy(alpha = 0.16f), RoundedCornerShape(RadiusSmall)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(symbol, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                title,
+                color = p.ink,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                subtitle,
+                color = p.body,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (onRefresh != null) {
+            CircleIconButton(
+                symbol = stringResource(R.string.action_refresh),
+                icon = Icons.Rounded.Refresh,
+                isBusy = isBusy,
+                onClick = onRefresh
+            )
         }
     }
 }

@@ -367,6 +367,9 @@
     <!-- Parent own-phone protection -->
     <string name="own_controls">Controls</string>
     <string name="own_protection_footer">These switches apply to this phone right away.</string>
+    <string name="stop_uninstall_title">Stop app uninstalling</string>
+    <string name="stop_uninstall_sub">Apps cannot be deleted from this phone</string>
+    <string name="stop_uninstall_needs_owner">Needs Device Owner to take effect</string>
 
     <!-- Weekly report -->
     <string name="weekly_title">Last 7 days</string>

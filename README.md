@@ -244,8 +244,7 @@ The parent phone uses the same unified app in parent mode (its views live under
 `IOS/Netlock/Parent`, and the Android build is the `:parent` module under
 `Android/parent`). In parent mode it has no VPN, no Screen Time and no
 extensions. It talks to a small Cloudflare Worker (`worker/`) that keeps one
-family per parent phone with up to 5 parent phones and 10 children. The owner
-can sign in to the owner console with the owner password and make one-time
+family per parent phone with up to 5 parent phones and 2 children by default. Extra children need owner codes. A parent redeems a code in Settings > Extra children. The owner opens Owner access by tapping the Server row in Settings seven times, then signs in with the owner password and makes one-time
 extra-child codes. A parent phone redeems a code in Settings to add 1 to 100
 places to its family. Codes never give owner access. Parent tools include
 alert filters, a 7-day report, settings backups, extra schedule windows, app

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Security
@@ -162,6 +163,19 @@ fun ParentOwnProtection(
                 isOn = lockedOn,
                 onChange = model::parentSetAppsLock,
                 isEnabled = state.owner || state.appLockService || state.parentBlockedApps.isNotEmpty()
+            )
+            Hairline()
+            CardToggle(
+                symbol = Icons.Rounded.Delete,
+                title = stringResource(R.string.stop_uninstall_title),
+                subtitle = if (state.owner) {
+                    stringResource(R.string.stop_uninstall_sub)
+                } else {
+                    stringResource(R.string.stop_uninstall_needs_owner)
+                },
+                isOn = state.appsUninstallBlocked,
+                onChange = model::setAppsUninstallBlocked,
+                isEnabled = state.owner
             )
         }
     }

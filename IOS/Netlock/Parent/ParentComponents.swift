@@ -227,7 +227,7 @@ struct ParentCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 14) {
             content
         }
-        .padding(16)
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .parentSectionCard()
     }
@@ -504,6 +504,69 @@ struct ParentScreenScaffold<Content: View>: View {
     }
 }
 
+/// The bar every pushed parent screen wears: back control, icon tile, title and
+/// subtitle. Shared by the detail scaffold and the blocked apps screen, so both
+/// pages have the same header.
+struct ParentDetailHeader: View {
+    let symbol: String
+    let title: String
+    var subtitle: String
+    var tint: Color = ParentTheme.accent
+    var isRefreshing = false
+    var onBack: () -> Void
+    var onRefresh: (() -> Void)? = nil
+    var refreshLabel = "Reload child"
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: onBack) {
+                Image(systemName: "chevron.left")
+                    .font(.system(.callout, weight: .bold))
+                    .foregroundStyle(ParentTheme.accent)
+                    .frame(width: 44, height: 44)
+                    .parentGlassControl(cornerRadius: 22)
+            }
+            .buttonStyle(ParentPressableStyle())
+            .accessibilityLabel("Back")
+
+            ZStack {
+                RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
+                    .fill(tint.opacity(0.16))
+                Image(systemName: symbol)
+                    .font(.system(.title3, weight: .semibold))
+                    .foregroundStyle(tint)
+            }
+            .frame(width: 46, height: 46)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(.title2, weight: .bold))
+                    .foregroundStyle(ParentTheme.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Text(subtitle)
+                    .font(.system(.footnote, weight: .semibold))
+                    .foregroundStyle(ParentTheme.body)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            if let onRefresh {
+                ParentCircleIconButton(symbol: "arrow.clockwise", isBusy: isRefreshing, action: onRefresh)
+                    .disabled(isRefreshing)
+                    .accessibilityLabel(refreshLabel)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+    }
+}
+
 /// A pushed screen with a back button in the same bar as the tabs.
 struct ParentDetailScaffold<Content: View>: View {
     let symbol: String
@@ -517,54 +580,15 @@ struct ParentDetailScaffold<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(.callout, weight: .bold))
-                        .foregroundStyle(ParentTheme.accent)
-                        .frame(width: 44, height: 44)
-                        .parentGlassControl(cornerRadius: 22)
-                }
-                .buttonStyle(ParentPressableStyle())
-                .accessibilityLabel("Back")
-
-                ZStack {
-                    RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
-                        .fill(tint.opacity(0.16))
-                    Image(systemName: symbol)
-                        .font(.system(.title3, weight: .semibold))
-                        .foregroundStyle(tint)
-                }
-                .frame(width: 46, height: 46)
-                .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(.title2, weight: .bold))
-                        .foregroundStyle(ParentTheme.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                    Text(subtitle)
-                        .font(.system(.footnote, weight: .semibold))
-                        .foregroundStyle(ParentTheme.body)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 8)
-
-                if let onRefresh {
-                    ParentCircleIconButton(symbol: "arrow.clockwise", isBusy: isRefreshing, action: onRefresh)
-                        .disabled(isRefreshing)
-                        .accessibilityLabel("Reload child")
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 12)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
+            ParentDetailHeader(
+                symbol: symbol,
+                title: title,
+                subtitle: subtitle,
+                tint: tint,
+                isRefreshing: isRefreshing,
+                onBack: { dismiss() },
+                onRefresh: onRefresh
+            )
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {

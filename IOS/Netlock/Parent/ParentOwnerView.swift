@@ -247,9 +247,9 @@ struct ParentOwnerView: View {
     var body: some View {
         NavigationStack {
             ParentDetailScaffold(
-                symbol: "key.fill",
-                title: "Owner",
-                subtitle: owner.isSignedIn ? "Owner tools" : "Owner sign-in",
+                symbol: "lock.shield.fill",
+                title: "Owner access",
+                subtitle: owner.isSignedIn ? "Signed in" : "Restricted",
                 isRefreshing: owner.isLoading,
                 onRefresh: owner.isSignedIn
                     ? { Task { await owner.loadCodes(serverURL: workerURL) } }
@@ -294,32 +294,53 @@ struct ParentOwnerView: View {
 
     @ViewBuilder
     private var signedOutContent: some View {
-        ParentNoticeCard(
-            symbol: "key.fill",
-            tint: ParentTheme.accent,
-            title: "Owner only",
-            message: "The owner password makes and revokes extra-child codes. It is separate from the parent link and from extra-child codes. Only the owner should know it."
-        )
+        ParentCard {
+            VStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(ParentTheme.accent.opacity(0.12))
+                    Circle()
+                        .strokeBorder(ParentTheme.accent.opacity(0.25), lineWidth: 1)
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 26, weight: .semibold))
+                        .foregroundStyle(ParentTheme.accent)
+                }
+                .frame(width: 64, height: 64)
+                .accessibilityHidden(true)
 
-        errorCard
+                Text("Owner sign-in")
+                    .font(.system(.title3, weight: .bold))
+                    .foregroundStyle(ParentTheme.ink)
+                Text("This area is for the app owner. Sign in with the owner password to manage extra-child codes.")
+                    .font(.system(.footnote, weight: .semibold))
+                    .foregroundStyle(ParentTheme.body)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4)
+        }
 
-        ParentCardGroup(
-            title: "Owner sign-in",
-            footer: "The owner password is sent only to the server. It is never saved on this phone. An extra-child code does not work here."
-        ) {
-            SecureField("Owner password", text: $password)
-                .font(.system(.callout, weight: .bold))
-                .foregroundStyle(ParentTheme.ink)
-                .textContentType(.password)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .padding(.horizontal, 12)
-                .padding(.vertical, 12)
-                .background(
-                    ParentTheme.track.opacity(0.6),
-                    in: RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
-                )
-                .onSubmit(signIn)
+        ParentCard {
+            HStack(spacing: 12) {
+                ParentSymbolTile(symbol: "key.fill", tint: ParentTheme.accent)
+                SecureField("Owner password", text: $password)
+                    .font(.system(.callout, design: .rounded, weight: .semibold))
+                    .foregroundStyle(ParentTheme.ink)
+                    .textContentType(.password)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .onSubmit(signIn)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(
+                ParentTheme.track.opacity(0.6),
+                in: RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
+            )
+
+            errorCard
 
             Button(action: signIn) {
                 HStack(spacing: 8) {
@@ -335,6 +356,11 @@ struct ParentOwnerView: View {
             }
             .buttonStyle(ParentGlassButtonStyle())
             .disabled(password.isEmpty || owner.isSubmitting)
+
+            Text("The password is sent only to the server. It is never saved on this phone. Extra-child codes do not work here.")
+                .font(.system(.footnote, weight: .semibold))
+                .foregroundStyle(ParentTheme.body)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

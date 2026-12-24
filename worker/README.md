@@ -1,7 +1,7 @@
 # Netlock parent API (Cloudflare Worker)
 
 Small API for linking parent phones to child phones and syncing settings and
-status. A family has a base limit of 10 children. The owner can make one-time
+status. A family has a base limit of 2 children. The owner can make one-time
 extra-child codes, and a parent phone redeems a code to add places to its
 family. It stores link data, settings, child status, owner codes and family
 credits. It never stores browsing history.
@@ -189,7 +189,7 @@ refused with 401. Request bodies over 64 KB get 413.
   5 guesses per code, 20 wrong codes per IP per hour, 409 if another claim holds the code.
 - `GET /children` - parent lists every linked child, also returns `expiresAt`,
   `renewSoon`, `extraChildren`, `maxChildren`, `childCount` and this phone's
-  alert filters. `maxChildren` is `10 + extraChildren`.
+  alert filters. `maxChildren` is `2 + extraChildren`.
 - `POST /family/redeem` - parent redeems an extra-child code. Body `{ code }`.
   Returns `{ extraChildren, totalExtraChildren, maxChildren, childCount }`.
   404 for a wrong, used, revoked, or expired code. 409 when the family would
@@ -298,7 +298,7 @@ refused with 401. Request bodies over 64 KB get 413.
   parent tokens. A parent can only list, read and change the children in its
   own family. A child phone can only read and write its own record with its
   own `childId` and `secret`. Parent tokens and child secrets are stored hashed.
-- One family has up to 5 parent phones and a base cap of 10 children. Extra places come only from one-time codes made by the owner. Each code adds 1 to 100 places, and a family can hold at most 500 extra places. Codes belong to the family and can only be redeemed once.
+- One family has up to 5 parent phones and a base cap of 2 children. Extra places come only from one-time codes made by the owner. Each code adds 1 to 100 places, and a family can hold at most 500 extra places. Codes belong to the family and can only be redeemed once.
 - Only the owner knows the owner password. The Worker stores its salted PBKDF2 hash in the `OWNER_PASSWORD_HASH` secret. There is no default or fallback. If that secret is missing, owner login is off.
 - An owner session cannot read family children or settings. A parent token cannot call owner routes.
 - A code that is redeemed is final. Only an unused code can be revoked. Codes are shown once when made; only their SHA-256 hash is stored.
