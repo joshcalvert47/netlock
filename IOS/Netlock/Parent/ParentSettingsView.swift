@@ -21,6 +21,20 @@ struct ParentSettingsView: View {
     @State private var resetWorking = false
     @State private var showResetParents = false
     @State private var redeemCode = ""
+
+    private static func cleanRedeemCode(_ raw: String) -> String {
+        String(raw.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(16))
+    }
+
+    private static func formatRedeemCode(_ raw: String) -> String {
+        let clean = cleanRedeemCode(raw)
+        var out = ""
+        for (index, char) in clean.enumerated() {
+            if index > 0 && index % 4 == 0 { out.append("-") }
+            out.append(char)
+        }
+        return out
+    }
     @State private var redeemWorking = false
     @State private var redeemError: String?
     @State private var redeemSuccess: String?
@@ -300,9 +314,8 @@ struct ParentSettingsView: View {
                                     .autocorrectionDisabled()
                                     .submitLabel(.done)
                                     .onChange(of: redeemCode) { _, value in
-                                        let cleaned = value.uppercased().filter { $0.isLetter || $0.isNumber }
-                                        let trimmed = String(cleaned.prefix(16))
-                                        if trimmed != value { redeemCode = trimmed }
+                                        let formatted = Self.formatRedeemCode(value)
+                                        if formatted != value { redeemCode = formatted }
                                     }
                             }
                             .padding(.horizontal, 12)
@@ -313,9 +326,9 @@ struct ParentSettingsView: View {
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
-                                    .strokeBorder(ParentTheme.accent.opacity(redeemCode.count == 16 ? 0.55 : 0), lineWidth: 1.5)
+                                    .strokeBorder(ParentTheme.accent.opacity(Self.cleanRedeemCode(redeemCode).count == 16 ? 0.55 : 0), lineWidth: 1.5)
                             )
-                            .animation(.snappy, value: redeemCode.count)
+                            .animation(.snappy, value: Self.cleanRedeemCode(redeemCode).count)
 
                             Button {
                                 guard !redeemWorking else { return }
@@ -327,10 +340,14 @@ struct ParentSettingsView: View {
                                     redeemWorking = false
                                     if result.ok {
                                         redeemCode = ""
-                                        let places = result.added == 1
-                                            ? "1 extra child place"
-                                            : "\(result.added) extra child places"
-                                        redeemSuccess = "Added \(places). This family can now link up to \(model.maxChildren) children."
+                                        if result.alreadyUsed {
+                                            redeemSuccess = "This code was already used for this family. This family can now link up to \(model.maxChildren) children."
+                                        } else {
+                                            let places = result.added == 1
+                                                ? "1 extra child place"
+                                                : "\(result.added) extra child places"
+                                            redeemSuccess = "Added \(places). This family can now link up to \(model.maxChildren) children."
+                                        }
                                         await model.refresh(silent: true)
                                     } else if let error = result.error {
                                         redeemError = error
@@ -349,7 +366,7 @@ struct ParentSettingsView: View {
                                 }
                             }
                             .buttonStyle(ParentGlassButtonStyle())
-                            .disabled(redeemWorking || redeemCode.count != 16)
+                            .disabled(redeemWorking || Self.cleanRedeemCode(redeemCode).count != 16)
                         }
 
                         if let redeemError {

@@ -620,7 +620,15 @@ const redeemAgain = await call("POST", "/family/redeem", {
   body: { code: code1 },
   ip: "15.0.0.6",
 });
-check("a used code cannot be redeemed again", redeemAgain.status === 404);
+check(
+  "a used code answers ok for the same family and adds no places twice",
+  redeemAgain.status === 200 &&
+    redeemAgain.data.alreadyRedeemed === true &&
+    redeemAgain.data.extraChildren === 2 &&
+    redeemAgain.data.totalExtraChildren === 3 &&
+    redeemAgain.data.maxChildren === 5,
+  JSON.stringify(redeemAgain.data)
+);
 const extraList = await call("GET", "/children", { token });
 check(
   "children list shows extra places",
@@ -732,7 +740,12 @@ const [raceRedeemA, raceRedeemB] = await Promise.all([
   call("POST", "/family/redeem", { token, body: { code: codeRace.data.code }, ip: "15.0.0.11" }),
 ]);
 const raceStatuses = [raceRedeemA.status, raceRedeemB.status].sort();
-check("one of two simultaneous redeems wins", raceStatuses[0] === 200 && raceStatuses[1] === 404, JSON.stringify(raceStatuses));
+const raceFlags = [raceRedeemA.data.alreadyRedeemed === true, raceRedeemB.data.alreadyRedeemed === true].sort();
+check(
+  "two simultaneous redeems from one family both answer ok, with one real redeem",
+  raceStatuses[0] === 200 && raceStatuses[1] === 200 && raceFlags[0] === false && raceFlags[1] === true,
+  JSON.stringify({ statuses: raceStatuses, already: raceFlags })
+);
 const afterRace = await call("GET", "/children", { token });
 check(
   "a race adds only one credit",

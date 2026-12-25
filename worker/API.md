@@ -55,12 +55,14 @@ login returns 503.
   `maxChildren` is `2 + extraChildren`. `childCount` is the number of linked
   children. `alertFilters` holds booleans for `request`, `setting`, `pin`,
   `tamper`, `unlink` and `parent`.
-- `POST /family/redeem` body `{ code }` -> `{ extraChildren, totalExtraChildren, maxChildren, childCount }`.
+- `POST /family/redeem` body `{ code }` -> `{ extraChildren, totalExtraChildren, maxChildren, childCount, alreadyRedeemed? }`.
   The code is trimmed to letters and digits and capitalised. It works once for
-  one family. 404 means wrong, used, revoked or expired. 409 means the family
-  would hold more than 500 extra places. 429 is the try limit (5 per family and
-  10 per IP per 15 minutes). 503 means the database is not available. A code
-  only adds child places; it never gives owner access.
+  one family. A retry by the same family answers 200 with the current totals and
+  `alreadyRedeemed: true`, and adds no places twice. 404 means wrong, used by
+  another family, revoked or expired. 409 means the family would hold more than
+  500 extra places. 429 is the try limit (5 per family and 10 per IP per 15
+  minutes). 503 means the database is not available. A code only adds child
+  places; it never gives owner access.
 - `GET /child/{childId}` -> `{ child }`. The child includes `report` (last 7 days)
   and `backups` (up to 5 saved settings copies).
 - `POST /child/{childId}/backup` body `{ name }` -> `{ backup, backups }`.

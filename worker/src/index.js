@@ -1504,14 +1504,14 @@ async function route(request, env, ctx) {
       }
       const body = await readJson(request);
       const code = normaliseExtraChildCode(body.code);
-      const badAnswer = async () => {
+      const wrongAnswer = async () => {
         await Promise.all([
           bumpCounter(env, familyFailKey, REDEEM_FAMILY_TRIES, REDEEM_WINDOW_SECONDS * 1000),
           bumpCounter(env, ipFailKey, REDEEM_IP_TRIES, REDEEM_WINDOW_SECONDS * 1000),
         ]);
-        return fail("That code is wrong, used, revoked, or expired.", 404);
+        return fail("That code is wrong. Check the 16 characters and try again.", 404);
       };
-      if (!isExtraChildCode(code)) return badAnswer();
+      if (!isExtraChildCode(code)) return wrongAnswer();
       const codeHash = await sha256(code);
       const now = Date.now();
       let changes = 0;
@@ -1528,7 +1528,35 @@ async function route(request, env, ctx) {
         console.warn("Extra-child code redemption failed.");
         return fail("Extra-child codes are not available. Try again.", 503);
       }
-      if (changes !== 1) return badAnswer();
+      if (changes !== 1) {
+        const existing = await env.ADMIN_DB.prepare(
+          "SELECT extra_children, redeemed_at, redeemed_by_family_id, revoked_at, expires_at FROM extra_child_codes WHERE code_hash = ?"
+        ).bind(codeHash).first();
+        if (!existing) return wrongAnswer();
+        if (existing.redeemed_at != null) {
+          // A retry from the family that used the code is not an error. The
+          // first request added the places, so answer with the current totals.
+          if (existing.redeemed_by_family_id === session.familyId) {
+            const [credit, childIds] = await Promise.all([
+              env.ADMIN_DB.prepare("SELECT extra_children FROM family_credits WHERE family_id = ?").bind(session.familyId).first(),
+              familyChildIds(env, session.familyId),
+            ]);
+            const totalExtraChildren = Number(credit?.extra_children) || 0;
+            await Promise.all([env.NETLOCK.delete(familyFailKey), env.NETLOCK.delete(ipFailKey)]);
+            return ok({
+              extraChildren: Number(existing.extra_children),
+              totalExtraChildren,
+              maxChildren: MAX_CHILDREN + totalExtraChildren,
+              childCount: childIds.length,
+              alreadyRedeemed: true,
+            });
+          }
+          return fail("That code was already used by another family.", 404);
+        }
+        if (existing.revoked_at != null) return fail("That code was revoked by the owner.", 404);
+        if (Number(existing.expires_at) <= now) return fail("That code has expired. Ask the owner for a new code.", 404);
+        return wrongAnswer();
+      }
       try {
         const [row, credit, childIds] = await Promise.all([
           env.ADMIN_DB.prepare("SELECT extra_children FROM extra_child_codes WHERE code_hash = ?").bind(codeHash).first(),

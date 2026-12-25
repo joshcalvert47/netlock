@@ -192,8 +192,10 @@ refused with 401. Request bodies over 64 KB get 413.
   alert filters. `maxChildren` is `2 + extraChildren`.
 - `POST /family/redeem` - parent redeems an extra-child code. Body `{ code }`.
   Returns `{ extraChildren, totalExtraChildren, maxChildren, childCount }`.
-  404 for a wrong, used, revoked, or expired code. 409 when the family would
-  hold more than 500 extra places. 429 after too many wrong codes.
+  A retry by the family that already used the code returns 200 with
+  `alreadyRedeemed: true` and the current totals. 404 for a wrong code, a code
+  used by another family, a revoked code or an expired code. 409 when the
+  family would hold more than 500 extra places. 429 after too many wrong codes.
 - `GET /child/{childId}` - parent reads one child.
 - `POST /child/{childId}/settings` - parent writes settings. The server bumps
   `version`. If the body carries a `version` older than the stored one it answers

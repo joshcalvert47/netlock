@@ -341,6 +341,22 @@ struct ParentChildrenPage: View {
                         Divider()
                     }
                 }
+                Divider()
+                if model.childCount >= model.maxChildren {
+                    ParentNoticeCard(
+                        symbol: "lock.fill",
+                        tint: ParentTheme.orange,
+                        title: "Family is full",
+                        message: "This family has \(model.childCount) of \(model.maxChildren) children. Redeem an extra-child code in Settings to add more places."
+                    )
+                } else {
+                    Button {
+                        showAdd = true
+                    } label: {
+                        Text("Add a Child")
+                    }
+                    .buttonStyle(ParentGlassButtonStyle())
+                }
             }
         }
     }

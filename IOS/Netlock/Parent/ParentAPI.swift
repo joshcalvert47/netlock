@@ -539,6 +539,7 @@ struct RedeemCodeResponse: Codable {
     let totalExtraChildren: Int
     let maxChildren: Int
     let childCount: Int
+    let alreadyRedeemed: Bool?
 }
 
 struct OwnerLoginResponse: Codable {

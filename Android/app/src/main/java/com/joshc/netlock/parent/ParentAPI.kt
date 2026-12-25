@@ -265,7 +265,8 @@ data class RedeemResult(
     val extraChildren: Int,
     val totalExtraChildren: Int,
     val maxChildren: Int,
-    val childCount: Int
+    val childCount: Int,
+    val alreadyRedeemed: Boolean = false
 )
 
 data class OwnerSession(val token: String, val expiresAt: Long)
@@ -398,7 +399,8 @@ object ParentAPI {
             extraChildren = data.optInt("extraChildren", 0),
             totalExtraChildren = totalExtra,
             maxChildren = 2 + totalExtra,
-            childCount = data.optInt("childCount", 0)
+            childCount = data.optInt("childCount", 0),
+            alreadyRedeemed = data.optBoolean("alreadyRedeemed", false)
         )
     }
 

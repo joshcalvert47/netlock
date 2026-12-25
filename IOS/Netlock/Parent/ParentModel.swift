@@ -287,13 +287,13 @@ final class ParentModel {
 
     /// Redeems a one-time extra-child code for this family. Returns the amount
     /// added, or the server's plain error text. A 401 ends the parent link.
-    func redeemCode(_ rawCode: String) async -> (ok: Bool, added: Int, error: String?) {
+    func redeemCode(_ rawCode: String) async -> (ok: Bool, added: Int, alreadyUsed: Bool, error: String?) {
         guard let api, let token else {
-            return (false, 0, "Link this parent phone first.")
+            return (false, 0, false, "Link this parent phone first.")
         }
         let code = rawCode.uppercased().filter { $0.isLetter || $0.isNumber }
         guard code.count == 16 else {
-            return (false, 0, "Enter the 16-character extra-child code.")
+            return (false, 0, false, "Enter the 16-character extra-child code.")
         }
         do {
             let response = try await api.redeemCode(token: token, code: code)
@@ -301,14 +301,14 @@ final class ParentModel {
             maxChildren = Self.baseChildLimit + extraChildren
             childCount = response.childCount
             saveCapacity()
-            return (true, response.extraChildren, nil)
+            return (true, response.extraChildren, response.alreadyRedeemed ?? false, nil)
         } catch is CancellationError {
-            return (false, 0, nil)
+            return (false, 0, false, nil)
         } catch let error as ParentAPIError where error.status == 401 {
             disconnect()
-            return (false, 0, "The parent link expired. Add a child again to get a new link.")
+            return (false, 0, false, "The parent link expired. Add a child again to get a new link.")
         } catch {
-            return (false, 0, error.localizedDescription)
+            return (false, 0, false, error.localizedDescription)
         }
     }
 

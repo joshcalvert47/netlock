@@ -245,6 +245,7 @@ struct ParentOwnerView: View {
     @State private var revokingId: String?
 
     var body: some View {
+        ZStack {
         NavigationStack {
             ParentDetailScaffold(
                 symbol: "lock.shield.fill",
@@ -287,6 +288,72 @@ struct ParentOwnerView: View {
             .onDisappear {
                 password = ""
             }
+        }
+        if let code = oneTimeCode {
+            newCodeOverlay(code)
+        }
+        }
+    }
+
+    // MARK: - New code overlay
+
+    /// Shows the one-time code in the centre of the screen, so it is not lost
+    /// above the scroll position of the form that made it.
+    private func newCodeOverlay(_ code: String) -> some View {
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture {}
+            VStack(spacing: 14) {
+                Text("New extra-child code")
+                    .font(.system(.title3, weight: .bold))
+                    .foregroundStyle(ParentTheme.ink)
+                Text(code)
+                    .font(.system(.title2, design: .monospaced, weight: .bold))
+                    .foregroundStyle(ParentTheme.accent)
+                    .multilineTextAlignment(.center)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(
+                        ParentTheme.accent.opacity(0.12),
+                        in: RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
+                    )
+                Text("Copy this code now. It cannot be shown again after you close this window. A code never gives owner access.")
+                    .font(.system(.footnote, weight: .semibold))
+                    .foregroundStyle(ParentTheme.body)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    UIPasteboard.general.string = code
+                    copied = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        Text(copied ? "Copied" : "Copy Code")
+                    }
+                }
+                .buttonStyle(ParentGlassButtonStyle())
+                if copied {
+                    Text("Copied to the clipboard.")
+                        .font(.system(.footnote, weight: .semibold))
+                        .foregroundStyle(ParentTheme.body)
+                }
+                Button {
+                    copied = false
+                    oneTimeCode = nil
+                } label: {
+                    Text("Done")
+                }
+                .buttonStyle(ParentGlassButtonStyle(prominent: false))
+            }
+            .padding(20)
+            .frame(maxWidth: 420)
+            .background(
+                ParentTheme.card,
+                in: RoundedRectangle(cornerRadius: ParentTheme.corner, style: .continuous)
+            )
+            .padding(24)
         }
     }
 
@@ -406,41 +473,6 @@ struct ParentOwnerView: View {
         }
 
         errorCard
-
-        if let code = oneTimeCode {
-            ParentCardGroup(
-                title: "New extra-child code",
-                footer: "Copy this code now. It cannot be shown again after you close this screen or make another code."
-            ) {
-                Text(code)
-                    .font(.system(.title2, design: .monospaced, weight: .bold))
-                    .foregroundStyle(ParentTheme.accent)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(
-                        ParentTheme.accent.opacity(0.12),
-                        in: RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
-                    )
-                    .textSelection(.enabled)
-                Button {
-                    UIPasteboard.general.string = code
-                    copied = true
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                        Text(copied ? "Copied" : "Copy Code")
-                    }
-                }
-                .buttonStyle(ParentGlassButtonStyle(prominent: false))
-                if copied {
-                    Text("Copied to the clipboard. Treat this code like cash until a family uses it.")
-                        .font(.system(.footnote, weight: .semibold))
-                        .foregroundStyle(ParentTheme.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
 
         ParentCardGroup(
             title: "Make an extra-child code",

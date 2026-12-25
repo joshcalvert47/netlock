@@ -518,6 +518,7 @@ private fun ChildrenPage(
                 }
             }
         } else {
+            val full = state.childCount >= state.maxChildren
             CardGroup(
                 title = "Children",
                 footer = "Tap a child to see its state and change its settings."
@@ -525,6 +526,17 @@ private fun ChildrenPage(
                 state.children.forEachIndexed { index, child ->
                     ChildRow(child = child, hasAlert = state.hasUnseen(child)) { onOpenChild(child.childId) }
                     if (index != state.children.lastIndex) ParentDivider()
+                }
+                ParentDivider()
+                if (full) {
+                    NoticeCard(
+                        symbol = Icons.Rounded.Info,
+                        title = "Family is full",
+                        message = "This family has ${state.childCount} of ${state.maxChildren} children. Redeem an extra-child code in Settings to add more places.",
+                        tint = palette.orange
+                    )
+                } else {
+                    GlassButton(text = "Add a Child", onClick = onAddChild, icon = Icons.Rounded.Add)
                 }
             }
         }
@@ -777,6 +789,12 @@ private fun AlertRow(
         }
     }
 }
+
+private fun parentRedeemClean(raw: String): String =
+    raw.uppercase(Locale.US).filter { c -> c in 'A'..'Z' || c in '0'..'9' }.take(16)
+
+private fun parentRedeemFormat(raw: String): String =
+    parentRedeemClean(raw).chunked(4).joinToString("-")
 
 // MARK: - Settings
 
@@ -1114,9 +1132,7 @@ private fun SettingsPage(
                     OutlinedTextField(
                         value = redeemCode,
                         onValueChange = {
-                            redeemCode = it.uppercase(Locale.US)
-                                .filter { c -> c in 'A'..'Z' || c in '0'..'9' }
-                                .take(16)
+                            redeemCode = parentRedeemFormat(it)
                             redeemError = null
                             redeemMessage = null
                         },
@@ -1153,7 +1169,7 @@ private fun SettingsPage(
                                 }
                             }
                         },
-                        enabled = redeemCode.length == 16 && !redeemBusy,
+                        enabled = parentRedeemClean(redeemCode).length == 16 && !redeemBusy,
                         busy = redeemBusy,
                         icon = Icons.Rounded.VpnKey
                     )
@@ -3266,39 +3282,6 @@ private fun OwnerConsoleDialog(
                     )
                 }
 
-                state.lastCreatedOwnerCode?.let { code ->
-                    CardGroup(
-                        title = "New extra-child code",
-                        footer = "Copy this code now. It cannot be shown again after you close this screen. Treat it like cash until it is redeemed."
-                    ) {
-                        Text(
-                            code,
-                            color = p.accent,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(p.accent.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
-                                .padding(vertical = 14.dp)
-                        )
-                        GlassButton(
-                            text = if (copied) "Copied" else "Copy Code",
-                            onClick = {
-                                clipboard.setText(AnnotatedString(code))
-                                copied = true
-                            },
-                            icon = Icons.Rounded.ContentCopy
-                        )
-                        GlassButton(
-                            text = "I Have Saved It",
-                            onClick = onDismissCode,
-                            prominent = false
-                        )
-                    }
-                }
-
                 state.ownerMessage?.let { message ->
                     NoticeCard(
                         symbol = Icons.Rounded.CheckCircle,
@@ -3451,6 +3434,60 @@ private fun OwnerConsoleDialog(
                 }
             }
         }
+    }
+
+    // The new code opens in its own dialog, so it cannot be lost above the
+    // scroll position of the form that made it.
+    state.lastCreatedOwnerCode?.let { code ->
+        AlertDialog(
+            onDismissRequest = onDismissCode,
+            title = { Text("New extra-child code") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        code,
+                        color = p.accent,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(p.accent.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                            .padding(vertical = 14.dp)
+                    )
+                    Text(
+                        "Copy this code now. It cannot be shown again after you close this window. A code never gives owner access.",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.body
+                    )
+                    if (copied) {
+                        Text(
+                            "Copied to the clipboard.",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.body
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(code))
+                        copied = true
+                    }
+                ) {
+                    Text(if (copied) "Copied" else "Copy Code", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissCode) {
+                    Text("Done", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 }
 

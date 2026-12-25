@@ -361,10 +361,13 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                         childCount = result.childCount
                     )
                 }
-                val message = if (result.extraChildren == 1) {
-                    "Added 1 extra place. This family can now add up to ${result.maxChildren} children."
-                } else {
-                    "Added ${result.extraChildren} extra places. This family can now add up to ${result.maxChildren} children."
+                val message = when {
+                    result.alreadyRedeemed ->
+                        "This code was already used for this family. This family can now add up to ${result.maxChildren} children."
+                    result.extraChildren == 1 ->
+                        "Added 1 extra place. This family can now add up to ${result.maxChildren} children."
+                    else ->
+                        "Added ${result.extraChildren} extra places. This family can now add up to ${result.maxChildren} children."
                 }
                 onResult(true, message)
             } catch (error: CancellationException) {
