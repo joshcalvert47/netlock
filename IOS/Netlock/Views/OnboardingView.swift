@@ -89,7 +89,7 @@ struct OnboardingView: View {
             case .safari: "First up, let's switch on the Safari blocker."
             case .screenTime: "This is what lets Netlock do its job."
             case .adult: "Let's keep adult sites out of reach."
-            case .filterVPN: "Now let's switch on DNS filtering."
+            case .filterVPN: "Now let's switch on the shield."
             case .apps: "Anything you'd rather lock away? Pick it here."
             case .schedule: "Pick quiet hours or a daily limit if you want them."
             case .link: "Almost done: set a PIN, and link a parent phone if you want one."
@@ -563,7 +563,7 @@ struct OnboardingView: View {
                 Divider()
 
                 statusLine(
-                    "DNS filter",
+                    "Shield",
                     value: dnsFilterValue,
                     isOn: model.dnsEnabled
                 )
@@ -741,7 +741,7 @@ struct OnboardingView: View {
                 Divider()
                 checkLine("Adult content filter", model.isAuthorized && model.adultFilterOn)
                 Divider()
-                checkLine("DNS filter", model.dnsProtected)
+                checkLine("Shield", model.dnsProtected)
                 Divider()
                 checkLine("Parent PIN", model.pinSet)
                 Divider()

@@ -4,6 +4,7 @@ import SwiftUI
 /// controls it instead of leaving the parent to guess.
 enum AppTab: Hashable {
     case protection
+    /// The shield tab: the filter VPN that carries every app's lookups.
     case dns
     case blockers
     case settings
@@ -170,7 +171,7 @@ struct RootView: View {
     private var tabBar: some View {
         HStack(spacing: 0) {
             tabButton(.protection, "Protection", filled: "shield.lefthalf.filled", outline: "shield")
-            tabButton(.dns, "DNS", filled: "lock.shield.fill", outline: "lock.shield")
+            tabButton(.dns, "Shield", filled: "lock.shield.fill", outline: "lock.shield")
             tabButton(.blockers, "Blockers", filled: "hand.raised.fill", outline: "hand.raised")
             tabButton(.settings, "Settings", filled: "gearshape.fill", outline: "gearshape")
         }

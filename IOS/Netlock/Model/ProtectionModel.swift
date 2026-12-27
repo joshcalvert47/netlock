@@ -23,6 +23,7 @@ final class ProtectionModel {
         static let paused = "filterVPNPaused"
         static let screenTimePasscode = "screenTimePasscodeConfirmed"
         static let allowOtherVPN = "allowOtherVPN"
+        static let otherVPNBorrow = "otherVPNBorrowUntil"
         static let parentOnlySettings = "parentOnlySettings"
         static let parentBlockedApps = "parentBlockedAppBundleIDs"
         static let dismissedParentBlockedApps = "dismissedParentBlockedAppBundleIDs"
@@ -113,7 +114,13 @@ final class ProtectionModel {
     /// Off by default. When on, another VPN can run for one hour before Netlock
     /// reconnects. When off, Netlock reconnects right away.
     var allowOtherVPN: Bool
+    /// When the borrowed hour ends. The shield is off until then, and Netlock
+    /// turns its own filter back on at that moment.
+    var otherVPNBorrowUntil: Date?
+    /// True while another VPN holds the one VPN slot: either the parent allowed
+    /// it, or someone borrowed it for an hour on this phone.
     var otherVPNAllowed: Bool {
+        if let until = otherVPNBorrowUntil, until > .now { return true }
         guard allowOtherVPN, let otherVPNUntil else { return false }
         return otherVPNUntil > .now
     }
@@ -192,6 +199,9 @@ final class ProtectionModel {
     @ObservationIgnored private var tunnelDownSince: Date?
     @ObservationIgnored private var tunnelHeartbeat: Task<Void, Never>?
     @ObservationIgnored private var canaryTask: Task<Void, Never>?
+    @ObservationIgnored private var otherVPNTimer: Task<Void, Never>?
+    @ObservationIgnored private var lastAutoRestore: Date?
+    @ObservationIgnored private var autoRestoreAttempts = 0
     var isWorking = false
     var isRefreshing = false
 
@@ -218,6 +228,7 @@ final class ProtectionModel {
         allowOtherVPN = allowOther
         if !allowOther { NetlockShared.clearOtherVPNWindow() }
         otherVPNUntil = NetlockShared.otherVPNUntil
+        otherVPNBorrowUntil = defaults.object(forKey: Key.otherVPNBorrow) as? Date
         // "shieldSelection" is the key used before apps and browsers were split.
         appSelection = Self.decodeSelection(
             defaults.data(forKey: Key.apps) ?? defaults.data(forKey: "shieldSelection")
@@ -471,6 +482,7 @@ final class ProtectionModel {
         screenTimePasscodeConfirmed = false
         filterPaused = false
         otherVPNUntil = nil
+        otherVPNBorrowUntil = nil
         parentOnlySettings = false
         allowOtherVPN = NetlockShared.allowOtherVPN
         weekly = NetlockShared.weeklyStats()
@@ -775,6 +787,8 @@ final class ProtectionModel {
             tunnelDownSince = .now
         }
         otherVPNUntil = NetlockShared.otherVPNUntil
+        expireOtherVPNBorrowIfNeeded()
+        restoreFilterVPNIfMissing()
         updateWidget()
 
         // The on-demand rule is what brings the tunnel back after a reboot or a
@@ -1101,6 +1115,12 @@ final class ProtectionModel {
     /// through Netlock's tunnel, and iOS allows no second VPN beside it.
     func installDNS() async {
         filterPaused = false
+        // Turning the shield on by hand also ends a borrowed hour.
+        otherVPNTimer?.cancel()
+        otherVPNTimer = nil
+        otherVPNBorrowUntil = nil
+        defaults.removeObject(forKey: Key.otherVPNBorrow)
+        autoRestoreAttempts = 0
         defaults.set(false, forKey: Key.paused)
         NetlockShared.setPaused(false)
         NetlockShared.clearOtherVPNWindow()
@@ -1140,6 +1160,10 @@ final class ProtectionModel {
         await refreshDNS()
         vpnConnected = !filterPaused && VPNMonitor.isConnected() && !dnsEnabled && !tunnelConnecting
         otherVPNUntil = nil
+        otherVPNBorrowUntil = nil
+        otherVPNTimer?.cancel()
+        otherVPNTimer = nil
+        defaults.removeObject(forKey: Key.otherVPNBorrow)
         NetlockShared.clearOtherVPNWindow()
         // A PIN-approved shutdown is the one case where the lock comes off
         // without the tunnel being back.
@@ -1195,6 +1219,121 @@ final class ProtectionModel {
     func resumeFilter() async {
         reportChildChange("The filter VPN was resumed on the child phone.")
         await installDNS()
+    }
+
+    // MARK: - Borrowed VPN hour
+
+    /// Hands the one VPN slot to another app for a set number of hours, with
+    /// the parent PIN. The shield turns itself back on when the time is over,
+    /// so a borrowed slot never becomes a permanent hole.
+    func borrowVPNForOtherApp(hours: Int = 1) async {
+        let until = Date().addingTimeInterval(TimeInterval(max(1, hours) * 3600))
+        otherVPNBorrowUntil = until
+        defaults.set(until, forKey: Key.otherVPNBorrow)
+        reportChildChange("The shield was turned off for \(hours) hour(s) on the child phone to allow another VPN.")
+        recordTamper("The shield was turned off for \(hours) hour(s) to allow another VPN.")
+        isWorking = true
+        // Set before the stop: the extension reads this in `stopTunnel`, and the
+        // stop can land before this method resumes.
+        NetlockShared.setPaused(true)
+        NetlockShared.clearOtherVPNWindow()
+        otherVPNUntil = nil
+        do {
+            try await tunnel.pause()
+            filterPaused = true
+            defaults.set(true, forKey: Key.paused)
+            tunnelDownSince = nil
+        } catch {
+            // The tunnel never stopped, so there is no borrowed hour to keep.
+            message = error.localizedDescription
+            otherVPNBorrowUntil = nil
+            defaults.removeObject(forKey: Key.otherVPNBorrow)
+            NetlockShared.setPaused(false)
+            otherVPNTimer?.cancel()
+            otherVPNTimer = nil
+        }
+        isWorking = false
+        // A borrowed slot is a PIN decision, so the dead-man switch comes off
+        // with it and comes back when the shield does.
+        shields.clearLockdown()
+        NetlockShared.clearLockdownMark()
+        lockdownOn = shields.isLockdownOn
+        startOtherVPNTimer()
+        // Best effort while the app is closed: iOS decides when this runs, but
+        // it is the only code that can put the shield back without the app open.
+        BackgroundRefresh.schedule(at: until)
+        await refreshDNS()
+    }
+
+    /// Ends a borrowed hour early and puts the shield back on.
+    func endOtherVPNBorrow() async {
+        await closeOtherVPNBorrow(automatic: false)
+    }
+
+    private func closeOtherVPNBorrow(automatic: Bool) async {
+        otherVPNTimer?.cancel()
+        otherVPNTimer = nil
+        otherVPNBorrowUntil = nil
+        defaults.removeObject(forKey: Key.otherVPNBorrow)
+        NetlockShared.clearOtherVPNWindow()
+        NetlockShared.setPaused(false)
+        otherVPNUntil = nil
+        filterPaused = false
+        defaults.set(false, forKey: Key.paused)
+        if automatic {
+            NetlockShared.log("shield", "The borrowed hour ended. The shield turned back on.")
+            Notifier.post(
+                title: "Netlock is back on",
+                body: "The hour for the other VPN is over, so the shield is on again."
+            )
+        }
+        await installDNS()
+    }
+
+    /// Wakes up at the end of the borrowed hour while the app runs. A relaunch
+    /// or a scene change catches it too, through `expireOtherVPNBorrowIfNeeded`.
+    private func startOtherVPNTimer() {
+        otherVPNTimer?.cancel()
+        guard let until = otherVPNBorrowUntil else { return }
+        otherVPNTimer = Task { [weak self] in
+            let wait = until.timeIntervalSinceNow
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard let self, !Task.isCancelled else { return }
+            await self.closeOtherVPNBorrow(automatic: true)
+        }
+    }
+
+    /// Closes a borrowed hour that ran out while the app was asleep or closed.
+    private func expireOtherVPNBorrowIfNeeded() {
+        guard let until = otherVPNBorrowUntil else { return }
+        guard until <= .now else {
+            startOtherVPNTimer()
+            return
+        }
+        otherVPNBorrowUntil = nil
+        Task { await closeOtherVPNBorrow(automatic: true) }
+    }
+
+    /// The shield is meant to be on. If its configuration went away — removed in
+    /// Settings, or dropped by iOS — put it back without waiting for anyone to
+    /// notice. Netlock's own off switch sets the wanted flag first, so this
+    /// never fights a deliberate stop.
+    private func restoreFilterVPNIfMissing() {
+        guard defaults.bool(forKey: "didCompleteOnboarding"),
+              defaults.bool(forKey: Key.filterVPN),
+              !filterPaused,
+              !otherVPNAllowed,
+              !isWorking,
+              !dnsInstalled
+        else { return }
+        if let lastAutoRestore, Date.now.timeIntervalSince(lastAutoRestore) < 60 { return }
+        guard autoRestoreAttempts < 3 else { return }
+        autoRestoreAttempts += 1
+        lastAutoRestore = .now
+        if autoRestoreAttempts == 1 {
+            recordTamper("The filter VPN was removed. Netlock is putting it back on.")
+        }
+        Task { await installDNS() }
     }
 
     /// Watches the VPN status the system reports. Another VPN app can take the
@@ -1534,6 +1673,30 @@ final class ProtectionModel {
             let entries = tunnelAllowedSites
             Task { try? await tunnel.updateAllowedSites(entries) }
         }
+    }
+
+    /// Adds a site the child may open. When `hours` is set, the entry wins only
+    /// for that long and then falls back to the normal rules.
+    func addAllowedSite(_ raw: String, hours: Int? = nil) {
+        guard let domain = Self.normaliseDomain(raw) else {
+            message = "Enter a site like example.com."
+            return
+        }
+        guard allowedSites.count < 50 else {
+            message = "You can allow up to 50 sites."
+            return
+        }
+        let until = hours.map { Date.now.addingTimeInterval(TimeInterval($0 * 3600)) }
+        var next = allowedSites.filter { $0.domain != domain }
+        next.append(AllowedSite(domain: domain, until: until))
+        setAllowedSites(next)
+        reportChildChange("An allowed site was added on the child phone.")
+    }
+
+    func removeAllowedSite(_ domain: String) {
+        guard allowedSites.contains(where: { $0.domain == domain }) else { return }
+        setAllowedSites(allowedSites.filter { $0.domain != domain })
+        reportChildChange("An allowed site was removed on the child phone.")
     }
 
     /// Drops allowed sites whose end time has passed, so the list on screen and

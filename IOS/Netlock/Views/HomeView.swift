@@ -429,7 +429,7 @@ struct HomeView: View {
             layerRow(
                 .dns,
                 symbol: "lock.shield.fill",
-                title: "DNS filter",
+                title: "Shield",
                 status: dnsStatus,
                 isOn: model.dnsProtected
             )
@@ -453,7 +453,7 @@ struct HomeView: View {
             layerRow(
                 .blockers,
                 symbol: "nosign",
-                title: "Blocked sites and words",
+                title: "Sites and words",
                 status: sitesWordsStatus,
                 isOn: !model.blockedDomains.isEmpty || !model.userKeywords.isEmpty
             )
@@ -605,7 +605,7 @@ struct HomeView: View {
                 Divider()
                 StatusRow(
                     symbol: "lock.shield.fill",
-                    title: "DNS filter",
+                    title: "Shield",
                     value: model.dnsProtected ? "On" : "Off",
                     isOn: model.dnsProtected
                 )

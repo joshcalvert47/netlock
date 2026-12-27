@@ -20,10 +20,26 @@ struct ScreenTimeView: View {
     @State private var showLimitMinutes = false
     @State private var limitMinutesText = "60"
     @State private var showSchedulePicker = false
-    @State private var newDomain = ""
-    @State private var newKeyword = ""
-    @State private var siteSearch = ""
-    @State private var keywordSearch = ""
+    @State private var newEntry = ""
+    @State private var listSearch = ""
+    @State private var entryTab: EntryTab = .block
+
+    /// Which list the sites card shows. One card, three lists, one field.
+    private enum EntryTab: String, CaseIterable, Identifiable {
+        case block = "Block"
+        case allow = "Allow"
+        case words = "Words"
+
+        var id: String { rawValue }
+
+        var placeholder: String {
+            switch self {
+            case .block: "Add a site to block"
+            case .allow: "Add a site to allow"
+            case .words: "Add a word to block"
+            }
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -77,8 +93,8 @@ struct ScreenTimeView: View {
                 .cardEntrance(index: 1)
 
                 CardGroup(
-                    title: "Filters",
-                    footer: "Adult content blocks adult sites. Skin filter greys out skin. Keywords are always on."
+                    title: "Content filters",
+                    footer: "Adult content blocks adult sites. The skin filter greys out skin in Safari images. Blocked sites and words are in Sites and words below."
                 ) {
                     CardToggle(
                         symbol: "hand.raised.fill",
@@ -97,15 +113,6 @@ struct ScreenTimeView: View {
                         isOn: skinFilterBinding,
                         isEnabled: model.isAuthorized
                     )
-
-                    Divider()
-
-                    StatusRow(
-                        symbol: "text.magnifyingglass",
-                        title: "Keyword filter",
-                        value: "On",
-                        isOn: true
-                    )
                 }
                 .cardEntrance(index: 2)
 
@@ -114,9 +121,11 @@ struct ScreenTimeView: View {
                 }
                 .cardEntrance(index: 3)
 
-                CardGroup(title: "Blocked sites and words") {
-                    blockedSitesBlock
-                    blockedWordsBlock
+                CardGroup(
+                    title: "Sites and words",
+                    footer: "A blocked site or word fails in every app. An allowed site wins over both, for one hour or until you remove it."
+                ) {
+                    sitesAndWordsBlock
                 }
                 .cardEntrance(index: 4)
 
@@ -425,155 +434,183 @@ struct ScreenTimeView: View {
         }
     }
 
-    private var filteredDomains: [String] {
-        let query = siteSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return model.blockedDomains }
-        return model.blockedDomains.filter { $0.localizedCaseInsensitiveContains(query) }
+    /// One card for every site and word rule: a segmented picker on top, one
+    /// search field, the matching list, then one add field that follows the tab.
+    @ViewBuilder
+    private var sitesAndWordsBlock: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Picker("List", selection: $entryTab) {
+                ForEach(EntryTab.allCases) { tab in
+                    Text(tab.rawValue).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: entryTab) { _, _ in
+                listSearch = ""
+                newEntry = ""
+            }
+
+            switch entryTab {
+            case .block:
+                blockSiteList
+            case .allow:
+                allowSiteList
+            case .words:
+                wordList
+            }
+
+            addEntryRow
+
+            if entryTab == .allow {
+                Button("Add for 1 hour only") {
+                    addEntryForHour()
+                }
+                .font(.footnote.weight(.semibold))
+                .buttonStyle(.borderless)
+                .disabled(newEntry.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
     }
 
-    /// Blocked sites: a search field when the list has entries, then the add row.
     @ViewBuilder
-    private var blockedSitesBlock: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Blocked sites")
-                .font(.system(.subheadline, weight: .bold))
-                .foregroundStyle(Theme.ink)
-                .padding(.vertical, 2)
-
-            if model.blockedDomains.isEmpty {
-                EmptyListLine(symbol: "globe", text: "No blocked sites yet. Add a site below.")
+    private var blockSiteList: some View {
+        if model.blockedDomains.isEmpty {
+            EmptyListLine(symbol: "globe", text: "No blocked sites yet. Add a site below.")
+        } else {
+            SearchField(placeholder: "Search blocked sites", text: $listSearch)
+            let matches = filterList(model.blockedDomains)
+            if matches.isEmpty {
+                EmptyListLine(symbol: "magnifyingglass", text: "No sites match your search.")
             } else {
-                SearchField(placeholder: "Search blocked sites", text: $siteSearch)
-
-                let matches = filteredDomains
-                if matches.isEmpty {
-                    EmptyListLine(symbol: "magnifyingglass", text: "No sites match your search.")
-                } else {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        ForEach(matches, id: \.self) { domain in
-                            domainRow(domain)
-                            if domain != matches.last {
-                                Divider()
-                            }
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(matches, id: \.self) { domain in
+                        entryRow(symbol: "globe", title: domain) {
+                            removeBlockedDomain(domain)
                         }
+                        if domain != matches.last { Divider() }
                     }
                 }
             }
-
-            HStack(spacing: 12) {
-                SymbolTile(symbol: "plus", tint: .secondary)
-                TextField("Add a site", text: $newDomain)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .submitLabel(.done)
-                    .onSubmit(addDomain)
-                Button("Add", action: addDomain)
-                    .buttonStyle(.borderless)
-                    .fontWeight(.semibold)
-                    .disabled(newDomain.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
         }
     }
 
-    private func domainRow(_ domain: String) -> some View {
-        HStack(spacing: 12) {
-            SymbolTile(symbol: "globe", tint: .secondary)
-            Text(domain)
-                .font(.subheadline)
-            Spacer(minLength: 8)
-            Button {
-                removeDomain(domain)
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.body)
-                    .foregroundStyle(.tertiary)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Remove \(domain)")
-        }
-        .padding(.vertical, 2)
-    }
-
-    private var filteredKeywords: [String] {
-        let query = keywordSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return model.userKeywords }
-        return model.userKeywords.filter { $0.localizedCaseInsensitiveContains(query) }
-    }
-
-    /// Blocked words: built-in count, custom words with search, then the add row.
     @ViewBuilder
-    private var blockedWordsBlock: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Blocked words")
-                .font(.system(.subheadline, weight: .bold))
-                .foregroundStyle(Theme.ink)
-                .padding(.vertical, 2)
+    private var allowSiteList: some View {
+        if model.allowedSites.isEmpty {
+            EmptyListLine(symbol: "checkmark.circle", text: "No allowed sites. Add a site below to let it through.")
+        } else {
+            SearchField(placeholder: "Search allowed sites", text: $listSearch)
+            let matches = filterList(model.allowedSites.map(\.domain))
+            if matches.isEmpty {
+                EmptyListLine(symbol: "magnifyingglass", text: "No sites match your search.")
+            } else {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(matches, id: \.self) { domain in
+                        let site = model.allowedSites.first { $0.domain == domain }
+                        entryRow(
+                            symbol: "checkmark.circle",
+                            title: domain,
+                            detail: allowedDetail(site?.until)
+                        ) {
+                            removeAllowedSite(domain)
+                        }
+                        if domain != matches.last { Divider() }
+                    }
+                }
+            }
+        }
+    }
 
-            HStack {
-                Text("Built-in words")
-                    .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 8)
-                Text("\(NetlockShared.defaultKeywords.count) built in")
+    @ViewBuilder
+    private var wordList: some View {
+        HStack {
+            Text("Built-in words")
+                .font(.subheadline.weight(.semibold))
+            Spacer(minLength: 8)
+            Text("\(NetlockShared.defaultKeywords.count) always on")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+
+        if model.userKeywords.isEmpty {
+            EmptyListLine(
+                symbol: "text.magnifyingglass",
+                text: "No extra words yet. Built-in words are always on."
+            )
+        } else {
+            SearchField(placeholder: "Search blocked words", text: $listSearch)
+            let matches = filterList(model.userKeywords)
+            if matches.isEmpty {
+                EmptyListLine(symbol: "magnifyingglass", text: "No words match your search.")
+            } else {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(matches, id: \.self) { keyword in
+                        entryRow(symbol: "text.magnifyingglass", title: keyword) {
+                            removeKeyword(keyword)
+                        }
+                        if keyword != matches.last { Divider() }
+                    }
+                }
+            }
+        }
+    }
+
+    private var addEntryRow: some View {
+        HStack(spacing: 12) {
+            SymbolTile(symbol: "plus", tint: .secondary)
+            TextField(entryTab.placeholder, text: $newEntry)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(entryTab == .words ? .default : .URL)
+                .submitLabel(.done)
+                .onSubmit(addEntry)
+            Button("Add", action: addEntry)
+                .buttonStyle(.borderless)
+                .fontWeight(.semibold)
+                .disabled(newEntry.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+    }
+
+    /// One row shape for every entry, so the three lists read the same.
+    private func entryRow(
+        symbol: String,
+        title: String,
+        detail: String? = nil,
+        onRemove: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 12) {
+            SymbolTile(symbol: symbol, tint: .secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-
-            if model.userKeywords.isEmpty {
-                EmptyListLine(
-                    symbol: "text.magnifyingglass",
-                    text: "No extra words yet. Built-in words are always on."
-                )
-            } else {
-                SearchField(placeholder: "Search blocked words", text: $keywordSearch)
-
-                let matches = filteredKeywords
-                if matches.isEmpty {
-                    EmptyListLine(symbol: "magnifyingglass", text: "No words match your search.")
-                } else {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        ForEach(matches, id: \.self) { keyword in
-                            keywordRow(keyword)
-                            if keyword != matches.last {
-                                Divider()
-                            }
-                        }
-                    }
+                if let detail {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
-
-            HStack(spacing: 12) {
-                SymbolTile(symbol: "plus", tint: .secondary)
-                TextField("Add a word", text: $newKeyword)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .onSubmit(addKeyword)
-                Button("Add", action: addKeyword)
-                    .buttonStyle(.borderless)
-                    .fontWeight(.semibold)
-                    .disabled(newKeyword.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-        }
-    }
-
-    private func keywordRow(_ keyword: String) -> some View {
-        HStack(spacing: 12) {
-            SymbolTile(symbol: "text.magnifyingglass", tint: .secondary)
-            Text(keyword)
-                .font(.subheadline)
             Spacer(minLength: 8)
-            Button {
-                removeKeyword(keyword)
-            } label: {
+            Button(action: onRemove) {
                 Image(systemName: "xmark.circle.fill")
                     .font(.body)
                     .foregroundStyle(.tertiary)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Remove \(keyword)")
+            .accessibilityLabel("Remove \(title)")
         }
         .padding(.vertical, 2)
+    }
+
+    private func filterList(_ items: [String]) -> [String] {
+        let query = listSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return items }
+        return items.filter { $0.localizedCaseInsensitiveContains(query) }
+    }
+
+    /// "Until 15:30 today" for a timed allow, or "Always on" for one with no end.
+    private func allowedDetail(_ until: Date?) -> String {
+        guard let until else { return "Until you remove it" }
+        return "Until " + until.formatted(date: .omitted, time: .shortened)
     }
 
     private var headerSubtitle: String {
@@ -702,21 +739,38 @@ struct ScreenTimeView: View {
         pinRequest = PINRequest(title: title) { action() }
     }
 
-    private func addDomain() {
-        guard !newDomain.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        model.addBlockedDomain(newDomain)
-        newDomain = ""
+    /// The add button follows the tab: a blocked site, an allowed site or a
+    /// blocked word.
+    private func addEntry() {
+        let text = newEntry.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        switch entryTab {
+        case .block:
+            model.addBlockedDomain(text)
+        case .allow:
+            model.addAllowedSite(text)
+        case .words:
+            model.addKeyword(text)
+        }
+        newEntry = ""
     }
 
-    private func addKeyword() {
-        guard !newKeyword.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        model.addKeyword(newKeyword)
-        newKeyword = ""
+    private func addEntryForHour() {
+        let text = newEntry.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        model.addAllowedSite(text, hours: 1)
+        newEntry = ""
     }
 
-    private func removeDomain(_ domain: String) {
+    private func removeBlockedDomain(_ domain: String) {
         gate("Enter your parent PIN to remove a blocked site.") {
             model.removeBlockedDomain(domain)
+        }
+    }
+
+    private func removeAllowedSite(_ domain: String) {
+        gate("Enter your parent PIN to remove an allowed site.") {
+            model.removeAllowedSite(domain)
         }
     }
 

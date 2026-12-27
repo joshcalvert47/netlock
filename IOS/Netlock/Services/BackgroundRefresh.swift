@@ -27,8 +27,14 @@ enum BackgroundRefresh {
     }
 
     static func schedule() {
+        schedule(at: Date(timeIntervalSinceNow: 15 * 60))
+    }
+
+    /// Asks iOS for a wake-up at a chosen time, such as the end of a borrowed
+    /// VPN hour, so the shield can come back while the app is closed.
+    static func schedule(at date: Date) {
         let request = BGAppRefreshTaskRequest(identifier: identifier)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        request.earliestBeginDate = date
         try? BGTaskScheduler.shared.submit(request)
     }
 }
