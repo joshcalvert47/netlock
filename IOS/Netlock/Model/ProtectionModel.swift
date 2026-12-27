@@ -700,6 +700,7 @@ final class ProtectionModel {
     func reload() async {
         isRefreshing = true
         await refresh()
+        syncProfileRules()
         isRefreshing = false
     }
 
@@ -1516,6 +1517,7 @@ final class ProtectionModel {
     /// A new keyword has to reach three places: the tunnel's own filter, the
     /// Safari blocker, and the App Group copy the extensions read.
     private func keywordsChanged() {
+        syncProfileRules()
         if dnsInstalled {
             let words = NetlockShared.allKeywords
             Task { try? await tunnel.updateKeywords(words) }
@@ -1595,11 +1597,36 @@ final class ProtectionModel {
     }
 
     /// Extra sites live in the tunnel's configuration too, so they are refused
-    /// for every app and not just in Safari.
+    /// for every app and not just in Safari. They also go to the Worker that
+    /// the DNS profile uses, so the profile blocks them without the VPN.
     private func syncTunnelDomains() {
+        syncProfileRules()
         guard dnsInstalled else { return }
         let domains = blockedDomains
         Task { try? await tunnel.updateDomains(domains) }
+    }
+
+    /// Sends the custom rules to the Worker for the DNS profile. The profile's
+    /// DNS endpoint applies the same blocked sites, words and allowed sites the
+    /// filter VPN does.
+    func syncProfileRules() {
+        let allowed: [[String: Any]] = allowedSites.compactMap { site in
+            guard site.until == nil || site.until! > .now else { return nil }
+            var entry: [String: Any] = ["domain": site.domain]
+            if let until = site.until { entry["until"] = until.timeIntervalSince1970 * 1000 }
+            return entry
+        }
+        let domains = blockedDomains
+        let keywords = userKeywords
+        let url = family.workerURL
+        Task {
+            await ProfileInstaller.syncRules(
+                workerURL: url,
+                domains: domains,
+                keywords: keywords,
+                allowedSites: allowed
+            )
+        }
     }
 
     // MARK: - Allowed sites (parent link)
@@ -1643,6 +1670,7 @@ final class ProtectionModel {
         if adultFilterOn {
             shields.applyAdultFilter(blocked: blockedDomains, allowed: activeAllowedDomains)
         }
+        syncProfileRules()
         if dnsInstalled {
             let entries = tunnelAllowedSites
             Task { try? await tunnel.updateAllowedSites(entries) }
@@ -1662,6 +1690,7 @@ final class ProtectionModel {
         if adultFilterOn {
             shields.applyAdultFilter(blocked: blockedDomains, allowed: activeAllowedDomains)
         }
+        syncProfileRules()
         if dnsInstalled {
             let entries = tunnelAllowedSites
             Task { try? await tunnel.updateAllowedSites(entries) }

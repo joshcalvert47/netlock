@@ -75,7 +75,7 @@ struct OnboardingView: View {
             case .profile:
                 "The DNS profile keeps encrypted, filtered DNS on when the filter VPN is off. It also works beside another VPN, as long as that VPN does not set its own DNS server. Parents can use it on their own phone too."
             case .dns:
-                "Netlock can run a VPN that filters DNS inside it. This step is optional when the DNS profile is already active; the VPN adds Netlock's own blocklist and CNAME checks."
+                "Netlock can run a VPN that filters DNS inside it. This step is optional when the DNS profile is already active; the VPN adds Netlock's full built-in blocklist and the dead-man switch."
             case .apps:
                 "Selected apps can't be opened while protection is on. This step is optional."
             case .schedule:
@@ -586,7 +586,7 @@ struct OnboardingView: View {
                         Text(model.profileDNSActive ? "DNS is already filtered" : "Netlock becomes the VPN")
                             .font(.subheadline.weight(.semibold))
                         Text(model.profileDNSActive
-                            ? "The DNS profile covers every app. The filter VPN is optional and adds Netlock's own blocklist. Turn it on now or later in the VPN tab."
+                            ? "The DNS profile covers every app, and applies your blocked sites and words. The filter VPN is optional and adds the full built-in blocklist."
                             : "Every app's DNS goes through it, so blocked sites fail everywhere. With the DNS profile on, the filter VPN is optional.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -645,6 +645,7 @@ struct OnboardingView: View {
             } else {
                 primaryButton("Install DNS Profile", systemImage: "arrow.down.circle") {
                     model.noteDNSProfileInstallRequested()
+                    model.syncProfileRules()
                     if let url = ProfileInstaller.installURL(workerURL: model.family.workerURL) {
                         openURL(url)
                     }

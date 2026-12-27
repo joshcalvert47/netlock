@@ -58,11 +58,95 @@ const REQUEST_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 // Largest request body the API accepts. Every valid body is a few kilobytes.
 const MAX_BODY_BYTES = 64 * 1024;
 
-// DNS Settings profile for unsupervised iOS devices. It points system DNS at
-// Cloudflare for Families over DNS over HTTPS. Same content as
-// NetlockDNS.mobileconfig in the repository root.
+// DNS Settings profile for unsupervised iOS devices. Without a token it points
+// system DNS at Cloudflare for Families over DNS over HTTPS (same content as
+// NetlockDNS.mobileconfig in the repository root). With a phone's rule token it
+// points at this Worker's own filtered resolver, which forwards to Cloudflare
+// for Families and also blocks the phone's custom sites, keywords and DNS
+// bypass hosts. The Worker never logs query names.
 const DNS_PROFILE_PATH = "/profile/netlock-dns.mobileconfig";
-const DNS_PROFILE = `<?xml version="1.0" encoding="UTF-8"?>
+const DNS_PROFILE_RULES_PATH = "/profile/rules";
+const DNS_QUERY_PATH = "/dns-query";
+const DNS_UPSTREAM_URL = "https://family.cloudflare-dns.com/dns-query";
+const DNS_PROFILE_TOKEN = /^[a-f0-9]{32,64}$/;
+const DNS_MAX_RULES = 50;
+const DNS_INSTALL_DOMAINS = [
+  "apps.apple.com",
+  "itunes.apple.com",
+  "mzstatic.com",
+  "appstore.apple.com",
+  "storekit.apple.com",
+  "aaplimg.com",
+];
+// Same list as DomainFilter.bypassDomains in IOS/NetlockVPN/DomainFilter.swift.
+const DNS_BYPASS_DOMAINS = [
+  "dns.google",
+  "dns.google.com",
+  "dns64.dns.google",
+  "cloudflare-dns.com",
+  "mozilla.cloudflare-dns.com",
+  "one.one.one.one",
+  "1dot1dot1dot1.cloudflare-dns.com",
+  "dns.quad9.net",
+  "dns9.quad9.net",
+  "doh.quad9.net",
+  "doh.opendns.com",
+  "doh.cleanbrowsing.org",
+  "dns.cleanbrowsing.org",
+  "dns.adguard.com",
+  "dns.adguard-dns.com",
+  "doh.adguard-dns.com",
+  "dns.nextdns.io",
+  "doh.nextdns.io",
+  "doh.mullvad.net",
+  "dns.mullvad.net",
+  "doh.controld.com",
+  "dns.controld.com",
+  "doh.libredns.gr",
+  "doh.dns.sb",
+  "doh.applied-privacy.net",
+  "doh.ffmuc.net",
+  "doh.digitale-gesellschaft.ch",
+  "dnsforge.de",
+  "doh.dnsforge.de",
+  "dns.alidns.com",
+  "doh.alidns.com",
+  "doh.pub",
+  "dot.pub",
+  "doh.360.cn",
+  "doh.bunny.net",
+  "dns0.eu",
+  "zero.dns0.eu",
+  "public.dns.iij.jp",
+];
+// Same list as NetlockShared.defaultKeywords in IOS/NetlockShared.
+const DNS_DEFAULT_KEYWORDS = [
+  "bdsm", "blowjob", "bongacams", "brazzers", "camgirl", "camwhores",
+  "chaturbate", "childporn", "daftsex", "e621", "eporner", "erotic",
+  "fansly", "fapello", "fetish", "handjob", "hentai", "hqporner",
+  "jailbait", "livejasmin", "lolicon", "milf", "motherless", "nhentai",
+  "nude", "nudes", "nudity", "onlyfans", "playboy", "porn", "porno",
+  "pornhub", "redtube", "rule34", "sexcam", "sexchat", "sexting",
+  "sextube", "sexy", "shotacon", "spankbang", "stripchat", "threesome",
+  "upskirt", "voyeur", "xhamster", "xnxx", "xvideo", "xvideos", "xxx",
+  "youporn",
+];
+
+function xmlEscape(text) {
+  return String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function dnsProfileXml(serverURL, custom) {
+  const resolverNote = custom
+    ? "Sends all DNS queries to Netlock's encrypted resolver. It blocks adult sites through Cloudflare for Families and also blocks this phone's custom sites and words, and public DNS bypass hosts."
+    : "Sends all DNS queries to Cloudflare for Families over DNS over HTTPS. This is the same resolver the Netlock filter VPN uses.";
+  const payloadNote = custom
+    ? "Keeps encrypted, filtered DNS on an unsupervised iPhone or iPad and applies this phone's custom rules. Works beside the Netlock filter VPN: the VPN answers DNS itself while it is connected, and this profile covers the DNS when the VPN is off or paused."
+    : "Keeps encrypted, filtered DNS (Cloudflare for Families) on an unsupervised iPhone or iPad. Works beside the Netlock filter VPN: the VPN answers DNS itself while it is connected, and this profile covers the DNS when the VPN is off or paused.";
+  return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -83,10 +167,10 @@ const DNS_PROFILE = `<?xml version="1.0" encoding="UTF-8"?>
           <string>2606:4700:4700::1003</string>
         </array>
         <key>ServerURL</key>
-        <string>https://family.cloudflare-dns.com/dns-query</string>
+        <string>${xmlEscape(serverURL)}</string>
       </dict>
       <key>PayloadDescription</key>
-      <string>Sends all DNS queries to Cloudflare for Families over DNS over HTTPS. This is the same resolver the Netlock filter VPN uses. It stays active when the VPN tunnel is off or paused, and it cannot silently fall back to the network's DNS server.</string>
+      <string>${xmlEscape(resolverNote)} It stays active when the VPN tunnel is off or paused, and it cannot silently fall back to the network's DNS server.</string>
       <key>PayloadDisplayName</key>
       <string>Netlock DNS</string>
       <key>PayloadIdentifier</key>
@@ -100,7 +184,7 @@ const DNS_PROFILE = `<?xml version="1.0" encoding="UTF-8"?>
     </dict>
   </array>
   <key>PayloadDescription</key>
-  <string>Keeps encrypted, filtered DNS (Cloudflare for Families) on an unsupervised iPhone or iPad. Works beside the Netlock filter VPN: the VPN answers DNS itself while it is connected, and this profile covers the DNS when the VPN is off or paused.</string>
+  <string>${xmlEscape(payloadNote)}</string>
   <key>PayloadDisplayName</key>
   <string>Netlock DNS</string>
   <key>PayloadIdentifier</key>
@@ -116,6 +200,252 @@ const DNS_PROFILE = `<?xml version="1.0" encoding="UTF-8"?>
 </dict>
 </plist>
 `;
+}
+
+// MARK: - Netlock DNS over HTTPS
+
+function keyProfileRules(token) {
+  return `profile:rules:${token}`;
+}
+
+function dnsNormaliseDomain(raw) {
+  let name = String(raw ?? "").trim().toLowerCase();
+  for (const prefix of ["https://", "http://"]) {
+    if (name.startsWith(prefix)) name = name.slice(prefix.length);
+  }
+  const slash = name.indexOf("/");
+  if (slash >= 0) name = name.slice(0, slash);
+  if (name.endsWith(".")) name = name.slice(0, -1);
+  if (!name.includes(".") || name.includes(" ") || name.length > 253) return null;
+  if (!/^[a-z0-9.-]+$/.test(name)) return null;
+  return name;
+}
+
+function dnsNormaliseKeyword(raw) {
+  const word = String(raw ?? "").trim().toLowerCase();
+  if (word.length < 3 || word.length > 30) return null;
+  if (!/^[a-z0-9][a-z0-9-]*[a-z0-9]$/.test(word)) return null;
+  return word;
+}
+
+function sanitiseProfileRules(body) {
+  if (!body || typeof body !== "object") return null;
+  const domains = [];
+  for (const raw of Array.isArray(body.domains) ? body.domains : []) {
+    const domain = dnsNormaliseDomain(raw);
+    if (domain && !domains.includes(domain)) domains.push(domain);
+    if (domains.length >= DNS_MAX_RULES) break;
+  }
+  const keywords = [];
+  for (const raw of Array.isArray(body.keywords) ? body.keywords : []) {
+    const word = dnsNormaliseKeyword(raw);
+    if (word && !keywords.includes(word)) keywords.push(word);
+    if (keywords.length >= DNS_MAX_RULES) break;
+  }
+  const allowedSites = [];
+  for (const raw of Array.isArray(body.allowedSites) ? body.allowedSites : []) {
+    const entry = typeof raw === "string" ? { domain: raw } : raw;
+    const domain = entry ? dnsNormaliseDomain(entry.domain) : null;
+    if (!domain) continue;
+    const until = Number(entry.until);
+    allowedSites.push({ domain, until: Number.isFinite(until) && until > 0 ? until : null });
+    if (allowedSites.length >= DNS_MAX_RULES) break;
+  }
+  return { domains, keywords, allowedSites };
+}
+
+async function dnsRulesFor(env, token) {
+  const domains = new Set(DNS_BYPASS_DOMAINS);
+  const rules = { domains, keywords: [], allowedSites: [] };
+  if (!token) return rules;
+  const stored = await env.NETLOCK.get(keyProfileRules(token), "json");
+  if (stored) {
+    for (const domain of Array.isArray(stored.domains) ? stored.domains : []) {
+      if (typeof domain === "string" && domain) domains.add(domain);
+    }
+    rules.keywords = (Array.isArray(stored.keywords) ? stored.keywords : []).filter((w) => typeof w === "string" && w);
+    rules.allowedSites = (Array.isArray(stored.allowedSites) ? stored.allowedSites : []).filter((e) => e && typeof e.domain === "string");
+  }
+  return rules;
+}
+
+function dnsRulesBlock(host, rules, now = Date.now()) {
+  let name = String(host || "").toLowerCase();
+  if (name.endsWith(".")) name = name.slice(0, -1);
+  if (!name) return false;
+  const suffixes = [];
+  let cursor = name;
+  while (cursor) {
+    suffixes.push(cursor);
+    const dot = cursor.indexOf(".");
+    if (dot < 0) break;
+    cursor = cursor.slice(dot + 1);
+  }
+  const allowed = rules.allowedSites.filter((e) => e.until == null || e.until > now).map((e) => e.domain);
+  for (const suffix of suffixes) {
+    if (DNS_INSTALL_DOMAINS.includes(suffix)) return false;
+    if (allowed.includes(suffix)) return false;
+  }
+  for (const word of DNS_DEFAULT_KEYWORDS) {
+    if (word && name.includes(word)) return true;
+  }
+  for (const word of rules.keywords) {
+    if (name.includes(word)) return true;
+  }
+  for (const suffix of suffixes) {
+    if (rules.domains.has(suffix)) return true;
+  }
+  return false;
+}
+
+function dnsReadName(bytes, offset) {
+  const labels = [];
+  let pos = offset;
+  let next = -1;
+  let steps = 0;
+  while (pos < bytes.length && steps < 128) {
+    steps += 1;
+    const length = bytes[pos];
+    if (length === 0) {
+      pos += 1;
+      if (next < 0) next = pos;
+      break;
+    }
+    if ((length & 0xc0) === 0xc0) {
+      if (pos + 1 >= bytes.length) return null;
+      const pointer = ((length & 0x3f) << 8) | bytes[pos + 1];
+      if (next < 0) next = pos + 2;
+      if (pointer >= bytes.length) return null;
+      pos = pointer;
+      continue;
+    }
+    if (length > 63 || pos + 1 + length > bytes.length) return null;
+    labels.push(String.fromCharCode(...bytes.slice(pos + 1, pos + 1 + length)));
+    pos += 1 + length;
+  }
+  if (next < 0) next = pos;
+  return { name: labels.join(".").toLowerCase(), next };
+}
+
+function dnsParseQuery(bytes) {
+  if (!bytes || bytes.length < 12) return null;
+  const questions = (bytes[4] << 8) | bytes[5];
+  if (questions < 1) return null;
+  const question = dnsReadName(bytes, 12);
+  if (!question || question.next + 4 > bytes.length) return null;
+  return {
+    name: question.name,
+    questionEnd: question.next + 4,
+    rd: (bytes[2] & 0x01) === 1,
+  };
+}
+
+function dnsReply(queryBytes, question, rcode) {
+  const out = new Uint8Array(question.questionEnd);
+  out.set(queryBytes.slice(0, question.questionEnd), 0);
+  out[2] = 0x80 | (question.rd ? 0x01 : 0x00);
+  out[3] = 0x80 | (rcode & 0x0f);
+  out[6] = 0;
+  out[7] = 0;
+  out[8] = 0;
+  out[9] = 0;
+  out[10] = 0;
+  out[11] = 0;
+  return out;
+}
+
+function dnsHasBlockedCname(bytes, isBlocked) {
+  if (!bytes || bytes.length < 12) return false;
+  const questions = (bytes[4] << 8) | bytes[5];
+  const answers = (bytes[6] << 8) | bytes[7];
+  let pos = 12;
+  for (let i = 0; i < questions; i += 1) {
+    const name = dnsReadName(bytes, pos);
+    if (!name) return false;
+    pos = name.next + 4;
+  }
+  for (let i = 0; i < answers; i += 1) {
+    const owner = dnsReadName(bytes, pos);
+    if (!owner) return false;
+    pos = owner.next;
+    if (pos + 10 > bytes.length) return false;
+    const type = (bytes[pos] << 8) | bytes[pos + 1];
+    const length = (bytes[pos + 8] << 8) | bytes[pos + 9];
+    const dataStart = pos + 10;
+    if (dataStart + length > bytes.length) return false;
+    if (type === 5) {
+      const target = dnsReadName(bytes, dataStart);
+      if (target && isBlocked(target.name)) return true;
+    }
+    pos = dataStart + length;
+  }
+  return false;
+}
+
+function base64UrlToBytes(value) {
+  const clean = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+  const padded = clean + "=".repeat((4 - (clean.length % 4)) % 4);
+  try {
+    const binary = atob(padded);
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function dnsResponse(bytes, status = 200) {
+  return new Response(bytes, {
+    status,
+    headers: {
+      "content-type": "application/dns-message",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+async function handleDnsQuery(request, env, url) {
+  const rawToken = url.searchParams.get("t") || "";
+  const token = DNS_PROFILE_TOKEN.test(rawToken) ? rawToken.toLowerCase() : "";
+  let queryBytes;
+  if (request.method === "GET") {
+    queryBytes = base64UrlToBytes(url.searchParams.get("dns"));
+  } else if (request.method === "POST") {
+    queryBytes = new Uint8Array(await request.arrayBuffer());
+  } else {
+    return new Response(null, { status: 405 });
+  }
+  if (!queryBytes || queryBytes.length < 12 || queryBytes.length > 4096) {
+    return new Response(null, { status: 400 });
+  }
+  const question = dnsParseQuery(queryBytes);
+  if (!question) return new Response(null, { status: 400 });
+
+  const rules = await dnsRulesFor(env, token);
+  // NXDOMAIN, the same answer the filter VPN gives for a blocked name.
+  if (dnsRulesBlock(question.name, rules)) return dnsResponse(dnsReply(queryBytes, question, 3));
+
+  let upstream;
+  try {
+    upstream = await fetch(DNS_UPSTREAM_URL, {
+      method: "POST",
+      headers: { "content-type": "application/dns-message", "accept": "application/dns-message" },
+      body: queryBytes,
+    });
+  } catch {
+    return dnsResponse(dnsReply(queryBytes, question, 2));
+  }
+  if (!upstream.ok) return dnsResponse(dnsReply(queryBytes, question, 2));
+  const answer = new Uint8Array(await upstream.arrayBuffer());
+  // The query name was clean, but the answer can point at a blocked host
+  // through a CNAME. Refuse it instead of leaking the address.
+  if (dnsHasBlockedCname(answer, (host) => dnsRulesBlock(host, rules))) {
+    return dnsResponse(dnsReply(queryBytes, question, 3));
+  }
+  return dnsResponse(answer);
+}
 
 // MARK: - Small helpers
 
@@ -1217,17 +1547,48 @@ async function route(request, env, ctx) {
     }
 
     // Public DNS profile. Safari downloads it and the user approves the
-    // install in Settings. It holds no secrets and needs no auth.
+    // install in Settings. It holds no secrets and needs no auth. With a
+    // phone's rule token (`?t=`) it points at this Worker's own filtered
+    // resolver, so the profile blocks that phone's custom sites and words.
     if (path === DNS_PROFILE_PATH && method === "GET") {
-      return new Response(DNS_PROFILE, {
+      const rawToken = url.searchParams.get("t") || "";
+      const token = DNS_PROFILE_TOKEN.test(rawToken) ? rawToken.toLowerCase() : "";
+      const serverURL = token
+        ? `https://${url.host}${DNS_QUERY_PATH}?t=${token}`
+        : DNS_UPSTREAM_URL;
+      return new Response(dnsProfileXml(serverURL, !!token), {
         status: 200,
         headers: {
           "content-type": "application/x-apple-aspen-config",
           "content-disposition": 'inline; filename="NetlockDNS.mobileconfig"',
-          "cache-control": "public, max-age=300",
+          "cache-control": token ? "no-store" : "public, max-age=300",
           "x-content-type-options": "nosniff",
         },
       });
+    }
+
+    // A phone uploads its custom rules under a random token. The profile URL
+    // carries the same token, so this Worker's DNS endpoint applies the rules.
+    if (path === DNS_PROFILE_RULES_PATH && method === "POST") {
+      const body = await readJson(request);
+      const rawToken = typeof body.token === "string" ? body.token.toLowerCase() : "";
+      if (!DNS_PROFILE_TOKEN.test(rawToken)) return fail("Invalid profile token.", 400);
+      const rules = sanitiseProfileRules(body);
+      if (!rules) return fail("Invalid rules.", 400);
+      await env.NETLOCK.put(keyProfileRules(rawToken), JSON.stringify(rules));
+      return ok({
+        ok: true,
+        domains: rules.domains.length,
+        keywords: rules.keywords.length,
+        allowedSites: rules.allowedSites.length,
+      });
+    }
+
+    // Filtered DNS over HTTPS for the installed profile. The Worker checks the
+    // phone's rules, forwards clean queries to Cloudflare for Families, and
+    // refuses blocked names with NXDOMAIN. Query names are never stored.
+    if (path === DNS_QUERY_PATH) {
+      return handleDnsQuery(request, env, url);
     }
 
     // MARK: Owner console (owner password only; never a parent token)

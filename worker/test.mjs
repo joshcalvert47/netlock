@@ -165,6 +165,147 @@ check(
     profileText.includes("https://family.cloudflare-dns.com/dns-query")
 );
 
+// The DNS profile with a phone token uses Netlock's filtered resolver and
+// blocks that phone's custom sites, words, bypass hosts and blocked CNAMEs.
+{
+  const PROFILE_TOKEN = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+  const queryFor = (name, type = 1) => {
+    const labels = [];
+    for (const label of name.split(".")) {
+      labels.push(label.length, ...[...label].map((c) => c.charCodeAt(0)));
+    }
+    labels.push(0);
+    const bytes = new Uint8Array(12 + labels.length + 4);
+    bytes[0] = 0x12;
+    bytes[1] = 0x34;
+    bytes[2] = 0x01;
+    bytes[5] = 1;
+    bytes.set(labels, 12);
+    const off = 12 + labels.length;
+    bytes[off] = type >> 8;
+    bytes[off + 1] = type & 0xff;
+    bytes[off + 3] = 1;
+    return bytes;
+  };
+  const toBase64Url = (bytes) => Buffer.from(bytes).toString("base64url");
+  const questionEnd = (bytes) => {
+    let pos = 12;
+    while (bytes[pos] !== 0) pos += 1 + bytes[pos];
+    return pos + 1 + 4;
+  };
+  const answerResponse = (query, answers = []) => {
+    const qend = questionEnd(query);
+    const total = qend + answers.reduce((sum, a) => sum + a.length, 0);
+    const out = new Uint8Array(total);
+    out.set(query.slice(0, qend), 0);
+    out[2] = 0x81;
+    out[3] = 0x80;
+    out[6] = 0;
+    out[7] = answers.length;
+    let pos = qend;
+    for (const answer of answers) {
+      out.set(answer, pos);
+      pos += answer.length;
+    }
+    return out;
+  };
+  const cnameAnswer = (target) => {
+    const rdata = [];
+    for (const label of target.split(".")) rdata.push(label.length, ...[...label].map((c) => c.charCodeAt(0)));
+    rdata.push(0);
+    const bytes = new Uint8Array(12 + rdata.length);
+    bytes[0] = 0xc0;
+    bytes[1] = 0x0c;
+    bytes[3] = 5;
+    bytes[5] = 1;
+    bytes[9] = 60;
+    bytes[11] = rdata.length;
+    bytes.set(rdata, 12);
+    return bytes;
+  };
+  const rcodeOf = (bytes) => bytes[3] & 0x0f;
+
+  const badRules = await call("POST", "/profile/rules", { body: { token: "short", domains: [] } });
+  check("profile rules need a valid token", badRules.status === 400);
+
+  const storedRules = await call("POST", "/profile/rules", {
+    body: {
+      token: PROFILE_TOKEN,
+      domains: ["blocksite.example", "https://www.dup.example/path"],
+      keywords: ["customword"],
+      allowedSites: [{ domain: "oksite.example", until: null }, { domain: "expired.example", until: 1 }],
+    },
+  });
+  check("profile rules upload without auth", storedRules.status === 200 && storedRules.data.domains === 2);
+
+  const tokenProfile = await worker.fetch(
+    new Request(`https://worker.test/profile/netlock-dns.mobileconfig?t=${PROFILE_TOKEN}`),
+    env,
+    ctx
+  );
+  const tokenProfileText = await tokenProfile.text();
+  check(
+    "profile with token points at the Worker DNS endpoint",
+    tokenProfile.status === 200 &&
+      tokenProfileText.includes(`https://worker.test/dns-query?t=${PROFILE_TOKEN}`) &&
+      !tokenProfileText.includes("<string>https://family.cloudflare-dns.com/dns-query</string>")
+  );
+
+  const doh = (name, token = PROFILE_TOKEN) => {
+    const query = queryFor(name);
+    const qs = `dns=${encodeURIComponent(toBase64Url(query))}${token ? `&t=${token}` : ""}`;
+    return worker.fetch(new Request(`https://worker.test/dns-query?${qs}`), env, ctx);
+  };
+  const answerBytes = async (response) => new Uint8Array(await response.arrayBuffer());
+
+  const blockedSite = await doh("blocksite.example");
+  check(
+    "DoH blocks a custom site",
+    blockedSite.headers.get("content-type") === "application/dns-message" &&
+      rcodeOf(await answerBytes(blockedSite)) === 3
+  );
+  const blockedSub = await doh("a.b.blocksite.example");
+  check("DoH blocks a subdomain of a custom site", rcodeOf(await answerBytes(blockedSub)) === 3);
+  const blockedWord = await doh("mycustomword.example");
+  check("DoH blocks a custom keyword host", rcodeOf(await answerBytes(blockedWord)) === 3);
+  const blockedDefault = await doh("somepornsite.example");
+  check("DoH blocks a built-in keyword host", rcodeOf(await answerBytes(blockedDefault)) === 3);
+  const blockedBypass = await doh("dns.google", "");
+  check("DoH blocks a DNS bypass host without a token", rcodeOf(await answerBytes(blockedBypass)) === 3);
+
+  const realFetch = globalThis.fetch;
+  let upstreamAnswers = [];
+  const seenUpstream = [];
+  globalThis.fetch = async (input, init) => {
+    const bytes = new Uint8Array(init.body);
+    seenUpstream.push(Buffer.from(bytes).toString("base64url"));
+    return new Response(answerResponse(bytes, upstreamAnswers), {
+      status: 200,
+      headers: { "content-type": "application/dns-message" },
+    });
+  };
+  try {
+    upstreamAnswers = [];
+    const clean = await doh("example.com");
+    const cleanBytes = await answerBytes(clean);
+    check("DoH forwards a clean name to Cloudflare for Families", clean.status === 200 && rcodeOf(cleanBytes) === 0 && seenUpstream.length === 1);
+
+    const allowedSite = await doh("oksite.example");
+    check("DoH lets an allowed site pass", rcodeOf(await answerBytes(allowedSite)) === 0);
+    const beforePass = seenUpstream.length;
+    const keywordAllowed = await doh("oksite.example");
+    check("DoH re-checks allowed sites on every query", seenUpstream.length === beforePass + 1 && rcodeOf(await answerBytes(keywordAllowed)) === 0);
+    const appStore = await doh("mzstatic.com");
+    check("DoH keeps the App Store install hosts open", rcodeOf(await answerBytes(appStore)) === 0);
+
+    upstreamAnswers = [cnameAnswer("blocksite.example")];
+    const hidden = await doh("tracker.example");
+    check("DoH refuses a clean name that points at a blocked host", rcodeOf(await answerBytes(hidden)) === 3);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
 // 1. Pair first child and create the family.
 const childA = await startChild("Mia's iPhone");
 check("pair start returns code and secret", childA.code?.length === 8 && !!childA.secret && !!childA.childId);

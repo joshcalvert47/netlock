@@ -83,6 +83,7 @@ struct DNSView: View {
 
                     Button {
                         model.noteDNSProfileInstallRequested()
+                        model.syncProfileRules()
                         if let url = ProfileInstaller.installURL(workerURL: model.family.workerURL) {
                             openURL(url)
                         }
