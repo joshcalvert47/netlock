@@ -60,6 +60,15 @@ final class ProtectionModel {
     /// a read of what the tunnel claims.
     var canaryResult: CanaryCheck.Result?
     var lastCanaryCheck: Date?
+    /// True when system lookups are answered by a filtering resolver (like the
+    /// installed DNS profile) and not by the tunnel.
+    var filteredDNSActive = false
+    /// True when the DNS profile is the layer filtering lookups right now. It
+    /// gets priority over a stopped tunnel: filtering is proven to be on, so
+    /// it counts in the score, the layer count and the dead-man switch.
+    var profileDNSActive: Bool { filteredDNSActive && !dnsEnabled }
+    /// DNS protection is on through either the tunnel or the DNS profile.
+    var dnsProtected: Bool { dnsEnabled || profileDNSActive }
     /// Phone, FaceTime and Messages stay usable while protection is down.
     var keepEssentialsOn = NetlockShared.essentialsOn
     /// Covers images with a skin-toned area in Safari (web extension).
@@ -189,6 +198,8 @@ final class ProtectionModel {
     @ObservationIgnored private var tunnelDownSince: Date?
     @ObservationIgnored private var tunnelHeartbeat: Task<Void, Never>?
     @ObservationIgnored private var canaryTask: Task<Void, Never>?
+    @ObservationIgnored private var profileProbeTask: Task<Void, Never>?
+    @ObservationIgnored private var lastProfileProbe: Date?
     var isWorking = false
     var isRefreshing = false
 
@@ -448,6 +459,8 @@ final class ProtectionModel {
         sharedEvents = NetlockShared.events()
         canaryResult = nil
         lastCanaryCheck = nil
+        filteredDNSActive = false
+        lastProfileProbe = nil
         keepEssentialsOn = NetlockShared.essentialsOn
         skinFilterOn = NetlockShared.skinFilterOn
         appRemovalBlocked = false
@@ -547,6 +560,10 @@ final class ProtectionModel {
         // Another VPN is allowed to run for up to an hour. Do not lock while
         // it holds the slot; Netlock reconnects when the hour is over.
         if vpnConnected || otherVPNAllowed { return false }
+        // The DNS profile is proven to be filtering lookups, so a stopped
+        // tunnel does not take the phone down. Turn the tunnel back on as soon
+        // as the system lets it have the VPN slot again.
+        if profileDNSActive { return false }
         guard !dnsEnabled, !tunnelConnecting else { return false }
         // The configuration itself was taken away.
         if !dnsInstalled { return true }
@@ -562,7 +579,7 @@ final class ProtectionModel {
     var score: Int {
         var value = 0
         if isAuthorized && adultFilterOn { value += 30 }
-        if dnsEnabled { value += 30 }
+        if dnsProtected { value += 30 }
         if safariEnabled == true { value += 20 }
         if appsShielded { value += 10 }
         if browsersCovered { value += 10 }
@@ -572,7 +589,7 @@ final class ProtectionModel {
     var activeLayers: Int {
         var count = 0
         if isAuthorized && adultFilterOn { count += 1 }
-        if dnsEnabled { count += 1 }
+        if dnsProtected { count += 1 }
         if safariEnabled == true { count += 1 }
         if appsShielded { count += 1 }
         if browsersCovered { count += 1 }
@@ -592,7 +609,7 @@ final class ProtectionModel {
     /// Another VPN is running. Lookups leave through it and never reach the
     /// filter, and Netlock's own tunnel reports itself disconnected at the same
     /// time, so this is the one case where the DNS layer is bypassed.
-    var isDNSBypassed: Bool { vpnConnected }
+    var isDNSBypassed: Bool { vpnConnected && !profileDNSActive }
 
     var lockedAppsCount: Int {
         var count = appSelection.applicationTokens.count + appSelection.categoryTokens.count
@@ -610,7 +627,7 @@ final class ProtectionModel {
     /// reach their pages without locking the app. Safari gets the same two
     /// layers plus its own content blocker.
     var browsersFiltered: Bool {
-        isAuthorized && adultFilterOn && dnsEnabled
+        isAuthorized && adultFilterOn && dnsProtected
     }
 
     /// A browser found on the phone is covered when it is shielded or when its
@@ -700,6 +717,7 @@ final class ProtectionModel {
         lastRefresh = .now
 
         trackAuthorization()
+        await runProfileProbeIfDue()
         await runCanaryIfDue()
         sharedEvents = NetlockShared.events()
         weekly = NetlockShared.weeklyStats()
@@ -726,7 +744,7 @@ final class ProtectionModel {
             status = "Access off"
         } else if isProtectionDown {
             status = "Protection off"
-        } else if dnsEnabled {
+        } else if dnsProtected {
             status = "Protected"
         } else if defaults.bool(forKey: Key.filterVPN) {
             status = "Connecting"
@@ -796,9 +814,10 @@ final class ProtectionModel {
                 // since when — and who — armed the lock.
                 NetlockShared.markLockdownArmed(reason: "The filter VPN was not connected.")
             }
-        } else if dnsEnabled, shields.isLockdownOn {
-            // Only a connected filter tunnel lifts the lock. Anything else — a
-            // reconnect, a launch that has not read the tunnel yet, a revoked
+        } else if dnsProtected, shields.isLockdownOn {
+            // Only proven DNS filtering lifts the lock: a connected filter
+            // tunnel, or the DNS profile confirmed as active. Anything else —
+            // a reconnect, a launch that has not read the tunnel yet, a revoked
             // configuration — leaves it in place, so force-quitting the app is
             // not a way out.
             shields.clearLockdown()
@@ -1118,6 +1137,7 @@ final class ProtectionModel {
         isWorking = false
         await refreshDNS()
         vpnConnected = !filterPaused && VPNMonitor.isConnected() && !dnsEnabled && !tunnelConnecting
+        await runProfileProbeIfDue()
     }
 
     func removeDNS() async {
@@ -1142,6 +1162,8 @@ final class ProtectionModel {
         shields.clearLockdown()
         NetlockShared.clearLockdownMark()
         lockdownOn = shields.isLockdownOn
+        lastProfileProbe = nil
+        await runProfileProbeIfDue()
     }
 
     /// Backs the switch on the VPN screen, which doubles as the DNS layer.
@@ -1184,6 +1206,8 @@ final class ProtectionModel {
         shields.clearLockdown()
         NetlockShared.clearLockdownMark()
         lockdownOn = shields.isLockdownOn
+        lastProfileProbe = nil
+        await runProfileProbeIfDue()
     }
 
     /// Puts the filter back and clears the pause. The parent PIN is not needed:
@@ -1228,6 +1252,7 @@ final class ProtectionModel {
                     && !self.tunnelConnecting
                 self.reportTakeoverIfNeeded()
                 self.recoverFilterVPN()
+                await self.runProfileProbeIfDue()
                 await self.runCanaryIfDue()
                 self.sharedEvents = NetlockShared.events()
                 await self.family.tick(model: self)
@@ -1280,11 +1305,37 @@ final class ProtectionModel {
         }
     }
 
+    /// Looks up test hosts in the background to see whether the DNS profile is
+    /// the one filtering. Throttled, so a screen refresh does not run it again.
+    private func runProfileProbeIfDue() async {
+        if let lastProfileProbe, Date.now.timeIntervalSince(lastProfileProbe) < 30 { return }
+        guard profileProbeTask == nil else { return }
+        lastProfileProbe = .now
+        profileProbeTask = Task { [weak self] in
+            let result = await ProfileDNSProbe.run()
+            guard let self else { return }
+            self.profileProbeTask = nil
+            let active = result == .active
+            guard active != self.filteredDNSActive else { return }
+            self.filteredDNSActive = active
+            // The dead-man switch and the score read this value.
+            self.updateLockdown()
+            self.updateWidget()
+        }
+    }
+
     /// The canary is the only layer that checks the result instead of the
     /// switch: it looks up hosts only Netlock's own blocklist refuses. If they
     /// resolve, filtering is not happening whatever `NEVPNStatus` says.
     private func runCanaryIfDue() async {
         guard defaults.bool(forKey: Key.filterVPN), !filterPaused else {
+            canaryResult = nil
+            return
+        }
+        // While the DNS profile answers lookups instead of the tunnel, the
+        // Netlock-only canary hosts resolve there, so a "leak" would be a false
+        // alarm. The profile probe reports that layer instead.
+        guard !(profileDNSActive && !dnsEnabled) else {
             canaryResult = nil
             return
         }

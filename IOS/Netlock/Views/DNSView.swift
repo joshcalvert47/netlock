@@ -3,6 +3,7 @@ import SwiftUI
 
 struct DNSView: View {
     @Environment(ProtectionModel.self) private var model
+    @Environment(\.openURL) private var openURL
     @State private var pinRequest: PINRequest?
 
     var body: some View {
@@ -51,12 +52,43 @@ struct DNSView: View {
                         isOn: model.dnsEnabled
                     )
 
+                    Divider()
+
+                    StatusRow(
+                        symbol: "checkmark.shield",
+                        title: "DNS profile",
+                        value: profileDNSValue,
+                        isOn: model.profileDNSActive
+                    )
+
+                    Divider()
+
                     StatusRow(
                         symbol: "checkmark.seal",
                         title: "Leak check",
                         value: canaryValue,
                         isOn: model.canaryResult == .filtered
                     )
+
+                    Divider()
+
+                    Button {
+                        if let url = ProfileInstaller.installURL(workerURL: model.family.workerURL) {
+                            openURL(url)
+                        }
+                    } label: {
+                        CardRow(
+                            symbol: "arrow.down.circle",
+                            title: model.profileDNSActive ? "Reinstall DNS Profile" : "Install DNS Profile"
+                        )
+                    }
+                    .buttonStyle(PressableStyle())
+                    .tint(.primary)
+
+                    Text("Opens Safari to download the profile. Then open Settings and tap Install.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
                 }
 
@@ -65,9 +97,7 @@ struct DNSView: View {
                         NoticeCard(
                             symbol: "exclamationmark.triangle.fill",
                             title: "Another VPN is on",
-                            message: model.allowOtherVPN
-                                ? "It can run for 1 hour. Traffic skips the filter until then."
-                                : "Traffic skips the filter until Netlock reconnects."
+                            message: otherVPNMessage
                         )
 
                         Divider()
@@ -198,7 +228,26 @@ struct DNSView: View {
 
     // MARK: - Copy
 
+    private var profileDNSValue: String {
+        if model.profileDNSActive { return "Active" }
+        if model.filteredDNSActive { return "Tunnel in use" }
+        return "Not detected"
+    }
+
+    private var otherVPNMessage: String {
+        let base = model.allowOtherVPN
+            ? "It can run for 1 hour."
+            : "Netlock reconnects when the slot is free."
+        if model.profileDNSActive {
+            return base + " DNS lookups stay filtered by the DNS profile."
+        }
+        return base + " Traffic skips the filter until Netlock reconnects."
+    }
+
     private var headerSubtitle: String {
+        if model.profileDNSActive {
+            return model.filterPaused ? "Paused · DNS profile on" : "DNS profile on"
+        }
         if model.filterPaused {
             return "Paused"
         }
@@ -220,6 +269,7 @@ struct DNSView: View {
     private var tunnelValue: String {
         if model.filterPaused { return "Paused" }
         if model.dnsEnabled { return "Connected" }
+        if model.profileDNSActive { return "DNS profile" }
         if model.otherVPNAllowed { return "Other VPN (1 h)" }
         if model.vpnConnected { return "Other VPN" }
         if model.tunnelConnecting { return "Connecting" }

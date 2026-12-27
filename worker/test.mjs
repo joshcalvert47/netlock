@@ -150,6 +150,21 @@ async function startChild(name) {
   return res.data;
 }
 
+// DNS profile route is public and serves an installable profile.
+const profileRes = await worker.fetch(
+  new Request("https://worker.test/profile/netlock-dns.mobileconfig"),
+  env,
+  ctx
+);
+const profileText = await profileRes.text();
+check(
+  "DNS profile downloads without auth",
+  profileRes.status === 200 &&
+    (profileRes.headers.get("content-type") || "").includes("x-apple-aspen-config") &&
+    profileText.includes("com.apple.dnsSettings.managed") &&
+    profileText.includes("https://family.cloudflare-dns.com/dns-query")
+);
+
 // 1. Pair first child and create the family.
 const childA = await startChild("Mia's iPhone");
 check("pair start returns code and secret", childA.code?.length === 8 && !!childA.secret && !!childA.childId);

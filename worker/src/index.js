@@ -58,6 +58,65 @@ const REQUEST_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 // Largest request body the API accepts. Every valid body is a few kilobytes.
 const MAX_BODY_BYTES = 64 * 1024;
 
+// DNS Settings profile for unsupervised iOS devices. It points system DNS at
+// Cloudflare for Families over DNS over HTTPS. Same content as
+// NetlockDNS.mobileconfig in the repository root.
+const DNS_PROFILE_PATH = "/profile/netlock-dns.mobileconfig";
+const DNS_PROFILE = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>DNSSettings</key>
+      <dict>
+        <key>AllowFailover</key>
+        <false/>
+        <key>DNSProtocol</key>
+        <string>HTTPS</string>
+        <key>ServerAddresses</key>
+        <array>
+          <string>1.1.1.3</string>
+          <string>1.0.0.3</string>
+          <string>2606:4700:4700::1113</string>
+          <string>2606:4700:4700::1003</string>
+        </array>
+        <key>ServerURL</key>
+        <string>https://family.cloudflare-dns.com/dns-query</string>
+      </dict>
+      <key>PayloadDescription</key>
+      <string>Sends all DNS queries to Cloudflare for Families over DNS over HTTPS. This is the same resolver the Netlock filter VPN uses. It stays active when the VPN tunnel is off or paused, and it cannot silently fall back to the network's DNS server.</string>
+      <key>PayloadDisplayName</key>
+      <string>Netlock DNS</string>
+      <key>PayloadIdentifier</key>
+      <string>com.joshc.Netlock.dns</string>
+      <key>PayloadType</key>
+      <string>com.apple.dnsSettings.managed</string>
+      <key>PayloadUUID</key>
+      <string>AAE81B4F-8014-4F60-AC0C-9A060D0DCA21</string>
+      <key>PayloadVersion</key>
+      <integer>1</integer>
+    </dict>
+  </array>
+  <key>PayloadDescription</key>
+  <string>Keeps encrypted, filtered DNS (Cloudflare for Families) on an unsupervised iPhone or iPad. Works beside the Netlock filter VPN: the VPN answers DNS itself while it is connected, and this profile covers the DNS when the VPN is off or paused.</string>
+  <key>PayloadDisplayName</key>
+  <string>Netlock DNS</string>
+  <key>PayloadIdentifier</key>
+  <string>com.joshc.Netlock.profile</string>
+  <key>PayloadOrganization</key>
+  <string>Netlock</string>
+  <key>PayloadType</key>
+  <string>Configuration</string>
+  <key>PayloadUUID</key>
+  <string>91354B6E-3224-48A7-836D-F12C6CDBD07D</string>
+  <key>PayloadVersion</key>
+  <integer>1</integer>
+</dict>
+</plist>
+`;
+
 // MARK: - Small helpers
 
 function securityHeaders(env, request) {
@@ -1155,6 +1214,20 @@ async function route(request, env, ctx) {
     // Simple health check before any auth.
     if (path === "/health" && method === "GET") {
       return ok({ ok: true });
+    }
+
+    // Public DNS profile. Safari downloads it and the user approves the
+    // install in Settings. It holds no secrets and needs no auth.
+    if (path === DNS_PROFILE_PATH && method === "GET") {
+      return new Response(DNS_PROFILE, {
+        status: 200,
+        headers: {
+          "content-type": "application/x-apple-aspen-config",
+          "content-disposition": 'inline; filename="NetlockDNS.mobileconfig"',
+          "cache-control": "public, max-age=300",
+          "x-content-type-options": "nosniff",
+        },
+      });
     }
 
     // MARK: Owner console (owner password only; never a parent token)
