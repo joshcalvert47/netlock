@@ -41,8 +41,8 @@ struct RootView: View {
         .tint(Theme.accent)
         .overlay {
             // Either the access every lock depends on is gone, or protection was
-            // set up and the filter VPN has stopped: both leave the tabs with
-            // nothing truthful to show.
+            // set up and the filter VPN or DNS profile has stopped: both leave
+            // the tabs with nothing truthful to show.
             if model.isScreenTimeRevoked {
                 ScreenTimeRequiredView()
                     .transition(.opacity)
@@ -170,7 +170,7 @@ struct RootView: View {
     private var tabBar: some View {
         HStack(spacing: 0) {
             tabButton(.protection, "Protection", filled: "shield.lefthalf.filled", outline: "shield")
-            tabButton(.dns, "VPN", filled: "lock.shield.fill", outline: "lock.shield")
+            tabButton(.dns, "DNS", filled: "lock.shield.fill", outline: "lock.shield")
             tabButton(.blockers, "Blockers", filled: "hand.raised.fill", outline: "hand.raised")
             tabButton(.settings, "Settings", filled: "gearshape.fill", outline: "gearshape")
         }

@@ -431,7 +431,7 @@ struct HomeView: View {
             layerRow(
                 .dns,
                 symbol: "lock.shield.fill",
-                title: "Filter VPN",
+                title: "DNS filter",
                 status: dnsStatus,
                 isOn: model.dnsProtected
             )
@@ -607,8 +607,8 @@ struct HomeView: View {
                 Divider()
                 StatusRow(
                     symbol: "lock.shield.fill",
-                    title: "Filter VPN",
-                    value: model.dnsEnabled ? "On" : (model.profileDNSActive ? "Profile DNS" : "Off"),
+                    title: "DNS filter",
+                    value: model.dnsProtected ? "On" : "Off",
                     isOn: model.dnsProtected
                 )
                 Divider()
@@ -651,10 +651,7 @@ struct HomeView: View {
     // MARK: - Copy
 
     private var dnsStatus: String {
-        if model.dnsEnabled { return "On" }
-        if model.profileDNSActive { return "Profile DNS" }
-        if model.filterPaused { return "Paused" }
-        if model.vpnConnected || model.otherVPNAllowed { return "Other VPN" }
+        if model.dnsProtected { return "On" }
         if model.tunnelConnecting { return "Connecting" }
         return "Off"
     }

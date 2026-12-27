@@ -4,23 +4,34 @@ import Foundation
 /// example by the installed Netlock DNS configuration profile.
 ///
 /// iOS has no public API that lists installed configuration profiles, so this
-/// checks the answer instead. Cloudflare for Families (the resolver in the
-/// profile) answers blocked adult hosts with `0.0.0.0`, while an unfiltered
-/// resolver returns real addresses. The probe only reports `.active` when an
-/// ordinary host resolves and every test host is blocked or refused.
+/// checks the answer instead. Cloudflare for Families answers blocked adult
+/// hosts with `0.0.0.0`, while an unfiltered resolver returns real addresses.
+/// The probe also looks up the Worker's marker name: Netlock's resolver answers
+/// it with `0.0.0.0`, which proves the profile uses the Netlock DNS endpoint
+/// and applies the phone's custom rules and bundled list.
 enum ProfileDNSProbe {
     enum Result: Equatable {
-        /// A filtering resolver answered: the DNS profile is in charge.
-        case active
+        /// A filtering resolver answered. `worker` is true when it was
+        /// Netlock's own resolver on the Worker, which also blocks the bundled
+        /// list and the leak-check hosts.
+        case active(worker: Bool)
         /// Test hosts resolved to real addresses: DNS is not filtered.
         case inactive
         /// Offline, or no usable answer.
         case unknown
+
+        var isActive: Bool {
+            if case .active = self { return true }
+            return false
+        }
     }
 
     /// Hosts that Cloudflare for Families blocks with `0.0.0.0` and that
     /// unfiltered public DNS resolves normally.
     private static let hosts = ["pornhub.com", "xvideos.com", "redtube.com"]
+
+    /// Name only the Worker's DNS endpoint answers with `0.0.0.0`.
+    private static let markerHost = "netlock-profile.netlock.invalid"
 
     static func run() async -> Result {
         #if targetEnvironment(simulator)
@@ -40,6 +51,8 @@ enum ProfileDNSProbe {
             return .unknown
         }
 
+        let worker = lookup(markerHost)?.contains(where: \.isZero) ?? false
+
         var blocked = false
         for host in hosts {
             guard let addresses = lookup(host) else { continue }
@@ -50,7 +63,7 @@ enum ProfileDNSProbe {
                 return .inactive
             }
         }
-        return blocked ? .active : .unknown
+        return blocked ? .active(worker: worker) : .unknown
     }
 
     private struct Address {

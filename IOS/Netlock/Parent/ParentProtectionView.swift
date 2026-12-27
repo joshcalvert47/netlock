@@ -105,7 +105,9 @@ struct ParentProtectionView: View {
                     symbol: "exclamationmark.triangle.fill",
                     tint: ParentTheme.orange,
                     title: "Protection is down",
-                    message: "The filter VPN is off. Turn it back on below."
+                    message: model.profileLost
+                        ? "The DNS profile was turned off or removed. Install it again below."
+                        : "The filter VPN is off. Turn it back on below."
                 )
             }
         }
@@ -118,15 +120,6 @@ struct ParentProtectionView: View {
             title: "Controls",
             footer: "These switches apply to this phone right away."
         ) {
-            ParentCardToggle(
-                symbol: "lock.shield.fill",
-                title: "Filter VPN",
-                subtitle: "\(vpnStatus) · Filters DNS in every app",
-                isOn: filterBinding
-            )
-
-            Divider()
-
             ParentCardToggle(
                 symbol: "hand.raised.fill",
                 title: "Adult content",
@@ -180,7 +173,7 @@ struct ParentProtectionView: View {
     private var dnsProfileCard: some View {
         ParentCardGroup(
             title: "DNS profile",
-            footer: "Keeps DNS filtered when the filter VPN is off, or while another VPN leaves DNS alone."
+            footer: "Filters every app's DNS with Netlock's resolver. Stays on without a VPN."
         ) {
             ParentStatusRow(
                 symbol: "checkmark.shield",
@@ -202,6 +195,7 @@ struct ParentProtectionView: View {
 
             Button {
                 model.noteDNSProfileInstallRequested()
+                model.syncProfileRules()
                 if let url = ProfileInstaller.installURL(workerURL: model.family.workerURL) {
                     openURL(url)
                 }

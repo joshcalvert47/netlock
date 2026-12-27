@@ -17,12 +17,13 @@ struct OnboardingView: View {
     var forOwnDevice = false
 
     private enum Step: Int, CaseIterable, Identifiable {
-        case welcome, safari, screenTime, profile, dns, adult, apps, schedule, link, done
+        case welcome, safari, screenTime, profile, adult, apps, schedule, link, done
 
         var id: Int { rawValue }
 
         /// The hands-on steps, in order. Welcome and the summary are not counted.
-        static let tasks: [Step] = [.safari, .screenTime, .profile, .dns, .adult, .apps, .schedule, .link]
+        /// The filter VPN step is hidden: the DNS profile is the DNS layer.
+        static let tasks: [Step] = [.safari, .screenTime, .profile, .adult, .apps, .schedule, .link]
 
         var isTask: Bool { Self.tasks.contains(self) }
 
@@ -37,7 +38,6 @@ struct OnboardingView: View {
             case .safari: "safari"
             case .screenTime: "hourglass"
             case .adult: "hand.raised.fill"
-            case .dns: "network"
             case .profile: "checkmark.shield"
             case .apps: "lock.fill"
             case .schedule: "calendar.badge.clock"
@@ -53,7 +53,6 @@ struct OnboardingView: View {
             "Turn on both Safari extensions"
             case .screenTime: "Allow Screen Time access"
             case .adult: "Filter adult websites"
-            case .dns: "Turn on the filter VPN"
             case .profile: "Install the DNS profile"
             case .apps: "Lock apps (optional)"
             case .schedule: "Choose a schedule (optional)"
@@ -73,9 +72,7 @@ struct OnboardingView: View {
             case .adult:
                 "Blocks adult websites in Safari and in browsers inside other apps. Keyword and search filtering are on by default."
             case .profile:
-                "The DNS profile keeps encrypted, filtered DNS on when the filter VPN is off. It also works beside another VPN, as long as that VPN does not set its own DNS server. Parents can use it on their own phone too."
-            case .dns:
-                "Netlock can run a VPN that filters DNS inside it. This step is optional when the DNS profile is already active; the VPN adds Netlock's full built-in blocklist and the dead-man switch."
+                "The DNS profile filters every app's DNS with Netlock's resolver. It blocks adult sites, your blocked sites and words, and stays on without a VPN. Parents can use it on their own phone too."
             case .apps:
                 "Selected apps can't be opened while protection is on. This step is optional."
             case .schedule:
@@ -94,8 +91,7 @@ struct OnboardingView: View {
             case .safari: "First up, let's switch on the Safari blocker."
             case .screenTime: "This is what lets Netlock do its job."
             case .adult: "Let's keep adult sites out of reach."
-            case .dns: "Netlock becomes the VPN, so nothing slips past the filter."
-            case .profile: "One more layer: keep DNS filtered when the VPN is off or another VPN runs."
+            case .profile: "Now let's switch on DNS filtering."
             case .apps: "Anything you'd rather lock away? Pick it here."
             case .schedule: "Pick quiet hours or a daily limit if you want them."
             case .link: "Almost done: set a PIN, and link a parent phone if you want one."
@@ -207,11 +203,10 @@ struct OnboardingView: View {
         }
         .pinGate($pinRequest)
         .task(id: step) {
-            // The tunnel takes a moment to connect. Keep reading it back so the
-            // step unlocks by itself instead of needing another tap.
-            guard step == .dns || step == .profile else { return }
+            // The profile takes a moment to start answering. Keep reading it
+            // back so the step unlocks by itself instead of needing another tap.
+            guard step == .profile else { return }
             for _ in 0..<20 {
-                if step == .dns, model.dnsProtected { return }
                 if step == .profile, model.dnsProfileConfirmed { return }
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled else { return }
@@ -238,9 +233,8 @@ struct OnboardingView: View {
         if !model.isAuthorized { return .screenTime }
 
         // The profile step is required for a child and optional for a parent's
-        // own phone. When the profile is active, the filter VPN is optional.
+        // own phone.
         if !forOwnDevice, !model.dnsProfileConfirmed { return .profile }
-        if !model.dnsProtected { return .dns }
         if !model.adultFilterOn { return .adult }
         if model.lockedAppsCount > 0, !model.appsShielded { return .apps }
         if !model.pinSet || !model.screenTimePasscodeConfirmed { return .link }
@@ -467,7 +461,6 @@ struct OnboardingView: View {
         case .safari: safariContent
         case .screenTime: screenTimeContent
         case .adult: adultContent
-        case .dns: dnsContent
         case .profile: profileContent
         case .apps: appsContent
         case .schedule: scheduleContent
@@ -586,7 +579,7 @@ struct OnboardingView: View {
                         Text(model.profileDNSActive ? "DNS is already filtered" : "Netlock becomes the VPN")
                             .font(.subheadline.weight(.semibold))
                         Text(model.profileDNSActive
-                            ? "The DNS profile covers every app, and applies your blocked sites and words. The filter VPN is optional and adds the full built-in blocklist."
+                            ? "The DNS profile covers every app, and applies your blocked sites and words. The filter VPN is optional and adds the dead-man switch."
                             : "Every app's DNS goes through it, so blocked sites fail everywhere. With the DNS profile on, the filter VPN is optional.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -880,7 +873,6 @@ struct OnboardingView: View {
             "Turn on both Safari extensions"
         case .screenTime: "Allow Screen Time access"
         case .adult: "Turn on adult filtering"
-        case .dns: "Turn on DNS filtering"
         case .profile: "Install the DNS profile"
         case .apps: "Continue"
         case .schedule: "Continue"
@@ -902,8 +894,6 @@ struct OnboardingView: View {
             return model.isAuthorized
         case .adult:
             return model.adultFilterOn
-        case .dns:
-            return model.dnsProtected
         case .profile:
             return forOwnDevice || model.dnsProfileConfirmed
         case .apps:

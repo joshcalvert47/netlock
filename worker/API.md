@@ -147,17 +147,21 @@ builds both get pushes.
   sends DNS to Cloudflare for Families over HTTPS.
 - `GET /profile/netlock-dns.mobileconfig?t=<token>` -> same profile, but it
   sends DNS to this Worker's `/dns-query` with the phone's rule token. The
-  profile blocks adult sites (through Cloudflare for Families), the phone's
-  custom sites and words, public DNS bypass hosts, and blocked CNAME targets.
-  `token` is 32 to 64 hex characters.
+  profile blocks adult sites (through Cloudflare for Families), the bundled
+  Netlock list (`IOS/NetlockVPN/blocklist.txt`, embedded in the Worker by
+  `Scripts/make_worker_blocklist.py`), the phone's custom sites and words,
+  public DNS bypass hosts, and blocked CNAME targets. `token` is 32 to 64 hex
+  characters.
 - `POST /profile/rules` body `{ token, domains?, keywords?, allowedSites? }`
   -> `{ ok: true, domains, keywords, allowedSites }`. Stores up to 50 of each
   for the token. `allowedSites` entries are `{ domain, until }` with `until` in
   ms since 1970, or `null` for always. Bad token or body: 400.
 - `GET /dns-query?t=<token>&dns=<base64url>` and `POST /dns-query?t=<token>`
   (body = `application/dns-message`) -> `application/dns-message`. Blocked
-  names get NXDOMAIN. Clean names go to Cloudflare for Families. This Worker
-  does not store query names.
+  names get NXDOMAIN. Clean names go to Cloudflare for Families. The name
+  `netlock-profile.netlock.invalid` answers `0.0.0.0`, so the app can tell
+  that Netlock's resolver answered and turn on the leak check. This Worker does
+  not store query names.
 
 ## Server address override
 Both apps keep the constant default `https://netlock.jcalv.workers.dev` and

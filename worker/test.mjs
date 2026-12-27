@@ -273,6 +273,24 @@ check(
   const blockedBypass = await doh("dns.google", "");
   check("DoH blocks a DNS bypass host without a token", rcodeOf(await answerBytes(blockedBypass)) === 3);
 
+  const bundledHosts = readFileSync(new URL("../IOS/NetlockVPN/blocklist.txt", import.meta.url), "utf8")
+    .split("\n")
+    .map((line) => line.trim().toLowerCase())
+    .filter((line) => line && !line.startsWith("#"));
+  const bundledHost = bundledHosts[Math.floor(bundledHosts.length / 2)];
+  const blockedBundled = await doh(bundledHost, "");
+  check("DoH blocks a host from the bundled list", rcodeOf(await answerBytes(blockedBundled)) === 3);
+  const blockedBundledSub = await doh(`sub.${bundledHost}`, "");
+  check("DoH blocks a subdomain of a bundled host", rcodeOf(await answerBytes(blockedBundledSub)) === 3);
+
+  const markerReply = await answerBytes(await doh("netlock-profile.netlock.invalid", ""));
+  check(
+    "DoH answers the Worker marker with 0.0.0.0",
+    rcodeOf(markerReply) === 0 &&
+      ((markerReply[6] << 8) | markerReply[7]) === 1 &&
+      markerReply.slice(-4).every((b) => b === 0)
+  );
+
   const realFetch = globalThis.fetch;
   let upstreamAnswers = [];
   const seenUpstream = [];
