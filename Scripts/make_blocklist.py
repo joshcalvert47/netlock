@@ -116,6 +116,100 @@ ALLOW = {
 
 SKIP_SUFFIXES = (".local", ".arpa", ".invalid", ".test", ".localhost")
 
+# Legitimate app and service hosts that the feeds also list as ads or telemetry.
+# Blocking them breaks apps such as YouTube Music and Spotify, for example when
+# the app fails playback after an ad lookup fails. The bundled list drops them.
+# A parent can still block one of these sites on purpose with a custom site or
+# word. Keep this list in step with DNS_SAFE_DOMAINS in worker/src/index.js.
+SAFE_DOMAINS = {
+    "2mdn.net",
+    "app-measurement.com",
+    "crashlytics.com",
+    "crashlyticsreports-pa.googleapis.com",
+    "doubleclick.net",
+    "firebaselogging-pa.googleapis.com",
+    "firebaselogging.googleapis.com",
+    "google-analytics.com",
+    "google.com",
+    "googleadservices.com",
+    "googlesyndication.com",
+    "googletagmanager.com",
+    "googletagservices.com",
+    "googleusercontent.com",
+    "gstatic.com",
+    "gvt1.com",
+    "gvt2.com",
+    "youtube-nocookie.com",
+    "youtube.googleapis.com",
+    "youtube.com",
+    "youtubei.googleapis.com",
+    "youtubekids.com",
+    "youtu.be",
+    "ytimg.com",
+    "ggpht.com",
+    "googlevideo.com",
+    "pscdn.co",
+    "scdn.co",
+    "spoti.fi",
+    "spotify.com",
+    "spotifycdn.com",
+    "spotifycdn.net",
+    "netflix.com",
+    "nflxext.com",
+    "nflximg.net",
+    "nflxvideo.net",
+    "cdninstagram.com",
+    "facebook.com",
+    "fbcdn.net",
+    "fbsbx.com",
+    "instagram.com",
+    "messenger.com",
+    "whatsapp.com",
+    "whatsapp.net",
+    "byteoversea.com",
+    "ibytedtos.com",
+    "tiktok.com",
+    "tiktokcdn.com",
+    "tiktokv.com",
+    "snap.com",
+    "snapchat.com",
+    "sc-cdn.net",
+    "twimg.com",
+    "twitter.com",
+    "x.com",
+    "discord.com",
+    "discord.gg",
+    "discordapp.com",
+    "discordcdn.com",
+    "telegram.me",
+    "telegram.org",
+    "t.me",
+    "linkedin.com",
+    "licdn.com",
+    "pinimg.com",
+    "pinterest.com",
+    "zoom.us",
+    "soundcloud.com",
+    "sndcdn.com",
+    "ttvnw.net",
+    "twitch.tv",
+    "amazon.com",
+    "media-amazon.com",
+    "ssl-images-amazon.com",
+    "aaplimg.com",
+    "apple.com",
+    "icloud.com",
+    "mzstatic.com",
+    "live.com",
+    "microsoft.com",
+    "microsoftonline.com",
+    "office.com",
+}
+
+
+def is_safe(host: str) -> bool:
+    return any(host == domain or host.endswith("." + domain) for domain in SAFE_DOMAINS)
+
 
 def fetch(url: str, name: str) -> str:
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -191,11 +285,8 @@ def sample(domains: set[str], budget: int) -> set[str]:
 
 
 def write_tunnel_list(adult: set[str], threat: set[str]) -> None:
-    domains = sorted(
-        sample(adult, TUNNEL_ADULT_BUDGET)
-        | sample(threat, TUNNEL_THREAT_BUDGET)
-        | DOH_DOMAINS
-    )
+    sampled = sample(adult, TUNNEL_ADULT_BUDGET) | sample(threat, TUNNEL_THREAT_BUDGET)
+    domains = sorted({d for d in sampled if not is_safe(d)} | DOH_DOMAINS)
     TUNNEL_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     TUNNEL_OUTPUT.write_text("\n".join(domains) + "\n")
     size = TUNNEL_OUTPUT.stat().st_size
@@ -246,7 +337,7 @@ def main() -> int:
 
     adult = set(sorted(adult)[:ADULT_BUDGET])
     threat = set(sorted(threat - adult)[:THREAT_BUDGET])
-    combined = adult | threat
+    combined = {d for d in adult | threat if not is_safe(d)}
 
     write_tunnel_list(adult, threat)
 

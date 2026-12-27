@@ -231,12 +231,12 @@ check(
   const storedRules = await call("POST", "/profile/rules", {
     body: {
       token: PROFILE_TOKEN,
-      domains: ["blocksite.example", "https://www.dup.example/path"],
+      domains: ["blocksite.example", "https://www.dup.example/path", "spotify.com"],
       keywords: ["customword"],
       allowedSites: [{ domain: "oksite.example", until: null }, { domain: "expired.example", until: 1 }],
     },
   });
-  check("profile rules upload without auth", storedRules.status === 200 && storedRules.data.domains === 2);
+  check("profile rules upload without auth", storedRules.status === 200 && storedRules.data.domains === 3);
 
   const tokenProfile = await worker.fetch(
     new Request(`https://worker.test/profile/netlock-dns.mobileconfig?t=${PROFILE_TOKEN}`),
@@ -272,6 +272,13 @@ check(
   check("DoH blocks a built-in keyword host", rcodeOf(await answerBytes(blockedDefault)) === 3);
   const blockedBypass = await doh("dns.google", "");
   check("DoH blocks a DNS bypass host without a token", rcodeOf(await answerBytes(blockedBypass)) === 3);
+  const blockedBypassSafe = await doh("dns.google.com", "");
+  check("DoH blocks a DNS bypass host under a safe domain", rcodeOf(await answerBytes(blockedBypassSafe)) === 3);
+  const blockedCustomSafe = await doh("spclient.wg.spotify.com");
+  check(
+    "DoH blocks a custom site under a safe service domain",
+    rcodeOf(await answerBytes(blockedCustomSafe)) === 3
+  );
 
   const bundledHosts = readFileSync(new URL("../IOS/NetlockVPN/blocklist.txt", import.meta.url), "utf8")
     .split("\n")
@@ -307,6 +314,11 @@ check(
     const clean = await doh("example.com");
     const cleanBytes = await answerBytes(clean);
     check("DoH forwards a clean name to Cloudflare for Families", clean.status === 200 && rcodeOf(cleanBytes) === 0 && seenUpstream.length === 1);
+
+    const youtubeMusic = await doh("music.youtube.com");
+    check("DoH lets YouTube Music through", rcodeOf(await answerBytes(youtubeMusic)) === 0);
+    const youtubeAds = await doh("ads.youtube.com");
+    check("DoH lets YouTube ad host through", rcodeOf(await answerBytes(youtubeAds)) === 0);
 
     const allowedSite = await doh("oksite.example");
     check("DoH lets an allowed site pass", rcodeOf(await answerBytes(allowedSite)) === 0);
