@@ -145,23 +145,31 @@ builds both get pushes.
 
 - `GET /profile/netlock-dns.mobileconfig` -> iOS configuration profile that
   sends DNS to Cloudflare for Families over HTTPS.
-- `GET /profile/netlock-dns.mobileconfig?t=<token>` -> same profile, but it
-  sends DNS to this Worker's `/dns-query` with the phone's rule token. The
-  profile blocks adult sites (through Cloudflare for Families), the bundled
-  Netlock list (`IOS/NetlockVPN/blocklist.txt`, embedded in the Worker by
-  `Scripts/make_worker_blocklist.py`), the phone's custom sites and words,
-  public DNS bypass hosts, and blocked CNAME targets. `token` is 32 to 64 hex
+- `GET /profile/netlock-dns.mobileconfig?t=<token>` -> same profile, but DNS
+  goes to that phone's NextDNS profile at `https://dns.nextdns.io/<id>`. The
+  Worker is never in the DNS path, so DNS load cannot overload it. NextDNS
+  blocks adult sites through its `porn` category, plus the phone's blocked
+  sites and allowed sites. Without `NEXTDNS_API_KEY` the answer is the same as
+  the no-token profile (Cloudflare for Families only). `token` is 32 to 64 hex
   characters.
 - `POST /profile/rules` body `{ token, domains?, keywords?, allowedSites? }`
   -> `{ ok: true, domains, keywords, allowedSites }`. Stores up to 50 of each
-  for the token. `allowedSites` entries are `{ domain, until }` with `until` in
-  ms since 1970, or `null` for always. Bad token or body: 400.
+  for the token and copies the domains to the phone's NextDNS denylist and
+  allowlist. `allowedSites` entries are `{ domain, until }` with `until` in
+  ms since 1970, or `null` for always. Bad token or body: 400. `keywords` are
+  kept for the filter VPN; DNS cannot match part of a name.
 - `GET /dns-query?t=<token>&dns=<base64url>` and `POST /dns-query?t=<token>`
-  (body = `application/dns-message`) -> `application/dns-message`. Blocked
-  names get NXDOMAIN. Clean names go to Cloudflare for Families. The name
-  `netlock-profile.netlock.invalid` answers `0.0.0.0`, so the app can tell
-  that Netlock's resolver answered and turn on the leak check. This Worker does
-  not store query names.
+  (body = `application/dns-message`) -> `application/dns-message`. Kept for
+  profiles installed before the move to NextDNS; current profiles do not call
+  it. Blocked names get NXDOMAIN. Clean names go to Cloudflare for Families.
+  The name `netlock-profile.netlock.invalid` answers `0.0.0.0`.
+
+### NextDNS setup (optional)
+Create a free account at nextdns.io (300,000 queries/month). Put the API key
+from `my.nextdns.io/account` into the Worker secret `NEXTDNS_API_KEY`, then
+redeploy the Worker (`wrangler deploy`). Each phone gets its own NextDNS profile
+when it downloads its profile. Reinstall the DNS profile on the phone after the
+secret is set, so the profile uses the NextDNS address.
 
 ## Server address override
 Both apps keep the constant default `https://netlock.jcalv.workers.dev` and

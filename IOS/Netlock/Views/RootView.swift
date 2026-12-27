@@ -41,8 +41,8 @@ struct RootView: View {
         .tint(Theme.accent)
         .overlay {
             // Either the access every lock depends on is gone, or protection was
-            // set up and the filter VPN or DNS profile has stopped: both leave
-            // the tabs with nothing truthful to show.
+            // set up and the filter VPN has stopped: both leave the tabs with
+            // nothing truthful to show.
             if model.isScreenTimeRevoked {
                 ScreenTimeRequiredView()
                     .transition(.opacity)

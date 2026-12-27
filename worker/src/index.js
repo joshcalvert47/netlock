@@ -58,16 +58,18 @@ const REQUEST_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 // Largest request body the API accepts. Every valid body is a few kilobytes.
 const MAX_BODY_BYTES = 64 * 1024;
 
-// DNS Settings profile for unsupervised iOS devices. Without a token it points
-// system DNS at Cloudflare for Families over DNS over HTTPS (same content as
-// NetlockDNS.mobileconfig in the repository root). With a phone's rule token it
-// points at this Worker's own filtered resolver, which forwards to Cloudflare
-// for Families and also blocks the phone's custom sites, keywords and DNS
-// bypass hosts. The Worker never logs query names.
+// DNS Settings profile for unsupervised iOS devices. System DNS goes straight
+// to a public filtering resolver, never through this Worker. With
+// NEXTDNS_API_KEY set, each phone's rule token gets a NextDNS profile and the
+// profile points at `https://dns.nextdns.io/<profile>`, so the phone's blocked
+// sites and allowed sites apply without a VPN and without Worker traffic. With
+// no key, the profile points at Cloudflare for Families (adult sites only).
 const DNS_PROFILE_PATH = "/profile/netlock-dns.mobileconfig";
 const DNS_PROFILE_RULES_PATH = "/profile/rules";
 const DNS_QUERY_PATH = "/dns-query";
 const DNS_UPSTREAM_URL = "https://family.cloudflare-dns.com/dns-query";
+const DNS_NEXTDNS_API = "https://api.nextdns.io";
+const DNS_NEXTDNS_PROFILE_ID = /^[a-z0-9]{5,16}$/;
 const DNS_PROFILE_TOKEN = /^[a-f0-9]{32,64}$/;
 const DNS_MAX_RULES = 50;
 const DNS_INSTALL_DOMAINS = [
@@ -260,10 +262,10 @@ function xmlEscape(text) {
 
 function dnsProfileXml(serverURL, custom) {
   const resolverNote = custom
-    ? "Sends all DNS queries to Netlock's encrypted resolver. It blocks adult sites through Cloudflare for Families and also blocks this phone's custom sites and words, and public DNS bypass hosts."
+    ? "Sends all DNS queries straight to NextDNS, an encrypted filter. It blocks adult sites and this phone's blocked sites, and allows the sites a parent allowed. No Netlock server is in the DNS path."
     : "Sends all DNS queries to Cloudflare for Families over DNS over HTTPS. This is the same resolver the Netlock filter VPN uses.";
   const payloadNote = custom
-    ? "Keeps encrypted, filtered DNS on an unsupervised iPhone or iPad and applies this phone's custom rules. Works beside the Netlock filter VPN: the VPN answers DNS itself while it is connected, and this profile covers the DNS when the VPN is off or paused."
+    ? "Keeps encrypted, filtered DNS on an unsupervised iPhone or iPad. It works with no VPN and no Netlock server in the path, and stays active when the VPN is off or paused. Blocked words still need the filter VPN, because DNS cannot match part of a name."
     : "Keeps encrypted, filtered DNS (Cloudflare for Families) on an unsupervised iPhone or iPad. Works beside the Netlock filter VPN: the VPN answers DNS itself while it is connected, and this profile covers the DNS when the VPN is off or paused.";
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -325,6 +327,106 @@ function dnsProfileXml(serverURL, custom) {
 
 function keyProfileRules(token) {
   return `profile:rules:${token}`;
+}
+
+function keyProfileNextDNS(token) {
+  return `profile:nextdns:${token}`;
+}
+
+// MARK: - NextDNS (optional public filter, per phone)
+//
+// The profile points at NextDNS, not at this Worker, so DNS traffic never
+// touches Cloudflare and cannot overload it. This Worker only writes the
+// phone's blocked and allowed sites to the phone's NextDNS profile when they
+// change. With no NEXTDNS_API_KEY, every function here is a no-op and the
+// profile falls back to Cloudflare for Families.
+
+function nextDnsKey(env) {
+  return String(env.NEXTDNS_API_KEY || "").trim();
+}
+
+async function nextDnsRequest(env, path, init = {}) {
+  const key = nextDnsKey(env);
+  if (!key) return null;
+  try {
+    const response = await fetch(`${DNS_NEXTDNS_API}${path}`, {
+      ...init,
+      signal: AbortSignal.timeout(5000),
+      headers: {
+        "x-api-key": key,
+        "content-type": "application/json",
+        ...(init.headers || {}),
+      },
+    });
+    if (!response.ok) return null;
+    if (response.status === 204) return {};
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+/// The phone's NextDNS profile id, created once and kept in KV.
+async function nextDnsProfileId(env, token) {
+  if (!token) return "";
+  const stored = await env.NETLOCK.get(keyProfileNextDNS(token));
+  if (typeof stored === "string" && DNS_NEXTDNS_PROFILE_ID.test(stored)) return stored;
+  const created = await nextDnsRequest(env, "/profiles", {
+    method: "POST",
+    body: JSON.stringify({
+      name: `Netlock ${token.slice(0, 8)}`,
+      settings: { logs: { enabled: false }, blockPage: { enabled: false } },
+      parentalControl: { categories: [{ id: "porn", active: true }] },
+    }),
+  });
+  const id = created && created.data && typeof created.data.id === "string" ? created.data.id : "";
+  if (!DNS_NEXTDNS_PROFILE_ID.test(id)) return "";
+  await env.NETLOCK.put(keyProfileNextDNS(token), id);
+  return id;
+}
+
+/// Makes one NextDNS list (denylist or allowlist) hold exactly `wanted`.
+async function nextDnsSyncList(env, profileId, list, wanted) {
+  const current = await nextDnsRequest(env, `/profiles/${profileId}/${list}`);
+  const existing = new Set(
+    ((current && Array.isArray(current.data) ? current.data : [])
+      .map((entry) => (entry && typeof entry.id === "string" ? entry.id.toLowerCase() : ""))
+      .filter(Boolean))
+  );
+  const next = new Set(wanted.map((name) => name.toLowerCase()));
+  for (const id of existing) {
+    if (next.has(id)) continue;
+    await nextDnsRequest(env, `/profiles/${profileId}/${list}/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  }
+  for (const id of next) {
+    if (existing.has(id)) continue;
+    await nextDnsRequest(env, `/profiles/${profileId}/${list}`, {
+      method: "POST",
+      body: JSON.stringify({ id, active: true }),
+    });
+  }
+}
+
+/// Copies the phone's blocked and allowed sites to its NextDNS profile.
+/// Best effort: a failure leaves the last working list in place.
+async function nextDnsSyncRules(env, token, rules) {
+  if (!nextDnsKey(env) || !token) return false;
+  const profileId = await nextDnsProfileId(env, token);
+  if (!profileId) return false;
+  const allowed = rules.allowedSites
+    .filter((entry) => entry.until == null || entry.until > Date.now())
+    .map((entry) => entry.domain)
+    .filter((name) => /^[a-z0-9.-]+$/.test(name))
+    .slice(0, 200);
+  const denied = rules.domains
+    .filter((name) => /^[a-z0-9.-]+$/.test(name))
+    .filter((name) => !allowed.some((ok) => name === ok || name.endsWith(`.${ok}`)))
+    .slice(0, 200);
+  await nextDnsSyncList(env, profileId, "allowlist", allowed);
+  await nextDnsSyncList(env, profileId, "denylist", denied);
+  return true;
 }
 
 function dnsNormaliseDomain(raw) {
@@ -1706,15 +1808,14 @@ async function route(request, env, ctx) {
 
     // Public DNS profile. Safari downloads it and the user approves the
     // install in Settings. It holds no secrets and needs no auth. With a
-    // phone's rule token (`?t=`) it points at this Worker's own filtered
-    // resolver, so the profile blocks that phone's custom sites and words.
+    // phone's rule token (`?t=`) it points at that phone's NextDNS profile, so
+    // the phone's blocked sites apply with no VPN and no DNS traffic here.
     if (path === DNS_PROFILE_PATH && method === "GET") {
       const rawToken = url.searchParams.get("t") || "";
       const token = DNS_PROFILE_TOKEN.test(rawToken) ? rawToken.toLowerCase() : "";
-      const serverURL = token
-        ? `https://${url.host}${DNS_QUERY_PATH}?t=${token}`
-        : DNS_UPSTREAM_URL;
-      return new Response(dnsProfileXml(serverURL, !!token), {
+      const nextDNSId = token ? await nextDnsProfileId(env, token) : "";
+      const serverURL = nextDNSId ? `https://dns.nextdns.io/${nextDNSId}` : DNS_UPSTREAM_URL;
+      return new Response(dnsProfileXml(serverURL, Boolean(nextDNSId)), {
         status: 200,
         headers: {
           "content-type": "application/x-apple-aspen-config",
@@ -1726,7 +1827,8 @@ async function route(request, env, ctx) {
     }
 
     // A phone uploads its custom rules under a random token. The profile URL
-    // carries the same token, so this Worker's DNS endpoint applies the rules.
+    // carries the same token, so the phone's NextDNS profile gets the same
+    // blocked and allowed sites. Words are kept for the filter VPN only.
     if (path === DNS_PROFILE_RULES_PATH && method === "POST") {
       const body = await readJson(request);
       const rawToken = typeof body.token === "string" ? body.token.toLowerCase() : "";
@@ -1734,6 +1836,7 @@ async function route(request, env, ctx) {
       const rules = sanitiseProfileRules(body);
       if (!rules) return fail("Invalid rules.", 400);
       await env.NETLOCK.put(keyProfileRules(rawToken), JSON.stringify(rules));
+      background(ctx, nextDnsSyncRules(env, rawToken, rules));
       return ok({
         ok: true,
         domains: rules.domains.length,
@@ -1742,9 +1845,10 @@ async function route(request, env, ctx) {
       });
     }
 
-    // Filtered DNS over HTTPS for the installed profile. The Worker checks the
-    // phone's rules, forwards clean queries to Cloudflare for Families, and
-    // refuses blocked names with NXDOMAIN. Query names are never stored.
+    // Filtered DNS over HTTPS, kept for profiles installed before the move to
+    // NextDNS. Current profiles never call it. The Worker checks the phone's
+    // rules, forwards clean queries to Cloudflare for Families, and refuses
+    // blocked names with NXDOMAIN. Query names are never stored.
     if (path === DNS_QUERY_PATH) {
       return handleDnsQuery(request, env, url);
     }

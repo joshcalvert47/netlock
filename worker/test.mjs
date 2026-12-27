@@ -245,10 +245,10 @@ check(
   );
   const tokenProfileText = await tokenProfile.text();
   check(
-    "profile with token points at the Worker DNS endpoint",
+    "profile with token falls back to Cloudflare when NextDNS is not set",
     tokenProfile.status === 200 &&
-      tokenProfileText.includes(`https://worker.test/dns-query?t=${PROFILE_TOKEN}`) &&
-      !tokenProfileText.includes("<string>https://family.cloudflare-dns.com/dns-query</string>")
+      tokenProfileText.includes("<string>https://family.cloudflare-dns.com/dns-query</string>") &&
+      !tokenProfileText.includes("worker.test/dns-query")
   );
 
   const doh = (name, token = PROFILE_TOKEN) => {
@@ -1349,6 +1349,78 @@ check("CORS answers only the allowed origin", corsRes.headers.get("access-contro
 const corsBad = new Request("https://worker.test/children", { headers: { origin: "https://evil.example" } });
 const corsBadRes = await worker.fetch(corsBad, corsEnv, ctx);
 check("CORS refuses other origins", !corsBadRes.headers.get("access-control-allow-origin"));
+
+// 19. Optional NextDNS: DNS goes straight to NextDNS, not through the Worker.
+{
+  const TOKEN = "ff00ff00ff00ff00ff00ff00ff00ff00";
+  const env2 = { ...env, NEXTDNS_API_KEY: "test-key" };
+  const realFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const target = String(url);
+    const method = (init.method || "GET").toUpperCase();
+    calls.push({ target, method, body: init.body ? String(init.body) : "" });
+    const json = (data) => new Response(JSON.stringify(data), { status: 200 });
+    if (target === "https://api.nextdns.io/profiles" && method === "POST") {
+      return json({ data: { id: "abc123" } });
+    }
+    if (/(denylist|allowlist)$/.test(target)) {
+      return method === "GET" ? json({ data: [] }) : new Response(null, { status: 204 });
+    }
+    if (method === "DELETE") return new Response(null, { status: 204 });
+    return new Response(null, { status: 404 });
+  };
+  try {
+    const res = await worker.fetch(
+      new Request(`https://worker.test/profile/netlock-dns.mobileconfig?t=${TOKEN}`),
+      env2,
+      ctx
+    );
+    const text = await res.text();
+    check(
+      "profile with NextDNS set points straight at NextDNS",
+      res.status === 200 &&
+        text.includes("<string>https://dns.nextdns.io/abc123</string>") &&
+        !text.includes("worker.test") &&
+        !text.includes("family.cloudflare-dns.com")
+    );
+
+    await call("POST", "/profile/rules", {
+      useEnv: env2,
+      body: {
+        token: TOKEN,
+        domains: ["bad.example", "allowed.example"],
+        keywords: [],
+        allowedSites: [{ domain: "allowed.example", until: null }],
+      },
+    });
+    await Promise.all(pending.splice(0));
+    const denyAdd = calls.find(
+      (entry) => entry.target.endsWith("/profiles/abc123/denylist") && entry.method === "POST"
+    );
+    const allowAdd = calls.find(
+      (entry) => entry.target.endsWith("/profiles/abc123/allowlist") && entry.method === "POST"
+    );
+    check(
+      "blocked sites go to the NextDNS denylist",
+      !!denyAdd && denyAdd.body.includes("bad.example") && !denyAdd.body.includes("allowed.example")
+    );
+    check("allowed sites go to the NextDNS allowlist", !!allowAdd && allowAdd.body.includes("allowed.example"));
+
+    const reuse = await worker.fetch(
+      new Request(`https://worker.test/profile/netlock-dns.mobileconfig?t=${TOKEN}`),
+      env2,
+      ctx
+    );
+    await reuse.text();
+    check(
+      "the phone's NextDNS profile is created only once",
+      calls.filter((entry) => entry.target === "https://api.nextdns.io/profiles" && entry.method === "POST").length === 1
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
 
 console.log(failures === 0 ? "\nAll Worker tests passed." : `\n${failures} test(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

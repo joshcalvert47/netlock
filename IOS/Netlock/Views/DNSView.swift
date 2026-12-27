@@ -1,11 +1,11 @@
 import FamilyControls
 import SwiftUI
 
-/// The DNS screen. The filter VPN is hidden from the app: the DNS profile is
-/// the DNS layer, and this screen installs and checks it.
+/// The DNS screen. The filter VPN is the DNS layer: it carries every app's
+/// lookup, so a blocked site fails in every app. This screen shows that filter
+/// and turns it on.
 struct DNSView: View {
     @Environment(ProtectionModel.self) private var model
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         NavigationStack {
@@ -27,12 +27,12 @@ struct DNSView: View {
                     }
                 }
 
-                CardGroup(title: "DNS profile") {
+                CardGroup(title: "DNS filter") {
                     StatusRow(
-                        symbol: "checkmark.shield",
-                        title: "DNS profile",
-                        value: profileDNSValue,
-                        isOn: model.profileDNSActive
+                        symbol: "lock.shield.fill",
+                        title: "Filter VPN",
+                        value: vpnValue,
+                        isOn: model.dnsEnabled
                     )
 
                     Divider()
@@ -47,36 +47,33 @@ struct DNSView: View {
                     Divider()
 
                     Button {
-                        model.noteDNSProfileInstallRequested()
-                        model.syncProfileRules()
-                        if let url = ProfileInstaller.installURL(workerURL: model.family.workerURL) {
-                            openURL(url)
-                        }
+                        Task { await model.installDNS() }
                     } label: {
                         CardRow(
-                            symbol: "arrow.down.circle",
-                            title: model.dnsProfileConfirmed ? "Reinstall DNS profile" : "Install DNS profile"
+                            symbol: "lock.shield",
+                            title: model.dnsEnabled ? "Reconnect filter VPN" : "Turn On Filter VPN"
                         )
                     }
                     .buttonStyle(PressableStyle())
                     .tint(.primary)
+                    .disabled(model.isWorking)
 
                     Divider()
 
                     Button {
-                        Task { await model.verifyDNSProfile() }
+                        Task { await model.refresh() }
                     } label: {
                         CardRow(
                             symbol: "arrow.clockwise",
-                            title: "Check DNS profile now",
+                            title: "Check now",
                             showsChevron: false
                         )
                         .font(.subheadline.weight(.semibold))
                     }
                     .buttonStyle(PressableStyle())
-                    .disabled(model.isWorking)
+                    .disabled(model.isRefreshing)
 
-                    Text("Opens Safari to download the profile. Then open Settings and tap Install. The profile blocks adult sites, your blocked sites and words, and stays on without a VPN.")
+                    Text("Every app's DNS goes through the filter VPN, so blocked sites fail everywhere. Blocked sites and words stay on this phone. iOS asks once for permission to add Netlock under VPN settings.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -87,7 +84,7 @@ struct DNSView: View {
                         NoticeCard(
                             symbol: "exclamationmark.triangle.fill",
                             title: "Another VPN is on",
-                            message: "DNS lookups stay filtered only if that VPN does not set its own DNS server."
+                            message: "Lookups leave through it, so nothing is filtered until Netlock takes the VPN slot back."
                         )
                     }
                 }
@@ -124,31 +121,22 @@ struct DNSView: View {
 
     // MARK: - Copy
 
-    private var profileDNSValue: String {
-        if model.profileDNSActive { return "Active" }
-        if model.dnsProfileSeen {
-            return model.dnsEnabled ? "Installed" : "Not active"
-        }
-        if model.dnsProfileInstallRequested { return "Not confirmed" }
-        return "Not installed"
+    private var vpnValue: String {
+        if model.dnsEnabled { return "On" }
+        if model.tunnelConnecting { return "Connecting" }
+        if model.dnsInstalled { return "Off" }
+        return "Not set up"
     }
 
     private var headerSubtitle: String {
-        if model.profileDNSActive {
-            return "DNS profile on"
-        }
-        if model.dnsProfileSeen {
-            return "Not active"
-        }
-        if model.dnsProfileInstallRequested {
-            return "Not confirmed"
-        }
-        return "Not set up yet"
+        if model.dnsEnabled { return "Filter VPN on" }
+        if model.filterPaused { return "Paused" }
+        if model.vpnConnected || model.otherVPNAllowed { return "Other VPN is on" }
+        return "Not on"
     }
 
-    /// The canary's answer: a refusal of the leak-check hosts proves the
-    /// Netlock resolver answered. It runs while the profile uses the Worker's
-    /// DNS endpoint.
+    /// The canary's answer: a refusal of the leak-check hosts proves a Netlock
+    /// filter answered, whatever the VPN status says.
     private var canaryValue: String {
         switch model.canaryResult {
         case .filtered?: return "Confirmed"

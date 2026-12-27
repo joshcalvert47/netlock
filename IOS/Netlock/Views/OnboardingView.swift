@@ -8,7 +8,6 @@ struct OnboardingView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.openURL) private var openURL
     @AppStorage("didCompleteOnboarding") private var didComplete = false
     /// When setup is reopened from the dashboard, pick up at the first missing
     /// layer instead of replaying the introduction and finished steps.
@@ -17,13 +16,12 @@ struct OnboardingView: View {
     var forOwnDevice = false
 
     private enum Step: Int, CaseIterable, Identifiable {
-        case welcome, safari, screenTime, profile, adult, apps, schedule, link, done
+        case welcome, safari, screenTime, filterVPN, adult, apps, schedule, link, done
 
         var id: Int { rawValue }
 
         /// The hands-on steps, in order. Welcome and the summary are not counted.
-        /// The filter VPN step is hidden: the DNS profile is the DNS layer.
-        static let tasks: [Step] = [.safari, .screenTime, .profile, .adult, .apps, .schedule, .link]
+        static let tasks: [Step] = [.safari, .screenTime, .filterVPN, .adult, .apps, .schedule, .link]
 
         var isTask: Bool { Self.tasks.contains(self) }
 
@@ -38,7 +36,7 @@ struct OnboardingView: View {
             case .safari: "safari"
             case .screenTime: "hourglass"
             case .adult: "hand.raised.fill"
-            case .profile: "checkmark.shield"
+            case .filterVPN: "lock.shield.fill"
             case .apps: "lock.fill"
             case .schedule: "calendar.badge.clock"
             case .link: "person.badge.key.fill"
@@ -53,7 +51,7 @@ struct OnboardingView: View {
             "Turn on both Safari extensions"
             case .screenTime: "Allow Screen Time access"
             case .adult: "Filter adult websites"
-            case .profile: "Install the DNS profile"
+            case .filterVPN: "Turn on the filter VPN"
             case .apps: "Lock apps (optional)"
             case .schedule: "Choose a schedule (optional)"
             case .link: "Set a parent PIN and link a parent"
@@ -71,8 +69,8 @@ struct OnboardingView: View {
                 "Screen Time powers the web filter and app locks. Everything stays on this iPhone."
             case .adult:
                 "Blocks adult websites in Safari and in browsers inside other apps. Keyword and search filtering are on by default."
-            case .profile:
-                "The DNS profile filters every app's DNS with Netlock's resolver. It blocks adult sites, your blocked sites and words, and stays on without a VPN. Parents can use it on their own phone too."
+            case .filterVPN:
+                "Netlock's filter VPN carries every app's DNS, so blocked sites and words fail everywhere. It keeps everything on this iPhone and needs no server."
             case .apps:
                 "Selected apps can't be opened while protection is on. This step is optional."
             case .schedule:
@@ -91,7 +89,7 @@ struct OnboardingView: View {
             case .safari: "First up, let's switch on the Safari blocker."
             case .screenTime: "This is what lets Netlock do its job."
             case .adult: "Let's keep adult sites out of reach."
-            case .profile: "Now let's switch on DNS filtering."
+            case .filterVPN: "Now let's switch on DNS filtering."
             case .apps: "Anything you'd rather lock away? Pick it here."
             case .schedule: "Pick quiet hours or a daily limit if you want them."
             case .link: "Almost done: set a PIN, and link a parent phone if you want one."
@@ -167,15 +165,7 @@ struct OnboardingView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
-            Task {
-                await model.refresh()
-                // Back from Settings or Safari on the profile step: check whether
-                // the profile is now answering. The check pauses the tunnel for
-                // a moment when it is running.
-                if step == .profile, model.dnsProfileInstallRequested, !model.dnsProfileConfirmed {
-                    await model.verifyDNSProfile()
-                }
-            }
+            Task { await model.refresh() }
         }
         .task {
             await model.refresh()
@@ -202,17 +192,6 @@ struct OnboardingView: View {
             FamilyLinkSheet()
         }
         .pinGate($pinRequest)
-        .task(id: step) {
-            // The profile takes a moment to start answering. Keep reading it
-            // back so the step unlocks by itself instead of needing another tap.
-            guard step == .profile else { return }
-            for _ in 0..<20 {
-                if step == .profile, model.dnsProfileConfirmed { return }
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled else { return }
-                await model.refresh()
-            }
-        }
         .alert(
             "Netlock",
             isPresented: Binding(
@@ -232,9 +211,7 @@ struct OnboardingView: View {
         if model.safariEnabled != true || model.skinExtensionEnabled == false { return .safari }
         if !model.isAuthorized { return .screenTime }
 
-        // The profile step is required for a child and optional for a parent's
-        // own phone.
-        if !forOwnDevice, !model.dnsProfileConfirmed { return .profile }
+        if !model.dnsEnabled { return .filterVPN }
         if !model.adultFilterOn { return .adult }
         if model.lockedAppsCount > 0, !model.appsShielded { return .apps }
         if !model.pinSet || !model.screenTimePasscodeConfirmed { return .link }
@@ -461,7 +438,7 @@ struct OnboardingView: View {
         case .safari: safariContent
         case .screenTime: screenTimeContent
         case .adult: adultContent
-        case .profile: profileContent
+        case .filterVPN: filterVPNContent
         case .apps: appsContent
         case .schedule: scheduleContent
         case .link: pinAndLinkContent
@@ -477,8 +454,6 @@ struct OnboardingView: View {
                 layerLine("hand.raised.fill", "Adult content filter")
                 Divider()
                 layerLine("lock.shield.fill", "Filter VPN")
-                Divider()
-                layerLine("checkmark.shield", "DNS profile")
                 Divider()
                 layerLine("shield.slash.fill", "VPN apps")
                 Divider()
@@ -567,7 +542,7 @@ struct OnboardingView: View {
         }
     }
 
-    private var dnsContent: some View {
+    private var filterVPNContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             card {
                 HStack(alignment: .top, spacing: 12) {
@@ -576,11 +551,9 @@ struct OnboardingView: View {
                         .foregroundStyle(.tint)
                         .frame(width: 22)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(model.profileDNSActive ? "DNS is already filtered" : "Netlock becomes the VPN")
+                        Text("Netlock becomes the VPN")
                             .font(.subheadline.weight(.semibold))
-                        Text(model.profileDNSActive
-                            ? "The DNS profile covers every app, and applies your blocked sites and words. The filter VPN is optional and adds the dead-man switch."
-                            : "Every app's DNS goes through it, so blocked sites fail everywhere. With the DNS profile on, the filter VPN is optional.")
+                        Text("Every app's DNS goes through it, so blocked sites and words fail everywhere. Everything stays on this iPhone.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -592,81 +565,32 @@ struct OnboardingView: View {
                 statusLine(
                     "DNS filter",
                     value: dnsFilterValue,
-                    isOn: model.dnsProtected
+                    isOn: model.dnsEnabled
                 )
                 statusLine(
                     "Resolver",
                     value: model.dnsProvider.name,
-                    isOn: model.dnsProtected
+                    isOn: model.dnsEnabled
                 )
             }
 
-            if model.dnsProtected {
-                Label(
-                    model.profileDNSActive ? "Filtered by the DNS profile" : "Filtering every app",
-                    systemImage: "checkmark.circle.fill"
-                )
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(Theme.accent)
-                .padding(.horizontal, 4)
+            if model.dnsEnabled {
+                Label("Filtering every app", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 4)
             } else {
                 primaryButton("Turn On Filter VPN", systemImage: "lock.shield") {
                     Task { await model.installDNS() }
                 }
 
-                note("iOS asks once for permission to add Netlock under VPN settings. You can also skip this and use the DNS profile only.")
+                note("iOS asks once for permission to add Netlock under VPN settings.")
             }
         }
-    }
-
-    private var profileContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            card {
-                statusLine(
-                    "DNS profile",
-                    detail: model.dnsProfileConfirmed ? "Installed on this iPhone" : "Keeps DNS filtered without the VPN",
-                    value: profileStateValue,
-                    isOn: model.dnsProfileConfirmed
-                )
-            }
-
-            if model.dnsProfileConfirmed {
-                Label("Installed and filtering DNS", systemImage: "checkmark.circle.fill")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 4)
-            } else {
-                primaryButton("Install DNS Profile", systemImage: "arrow.down.circle") {
-                    model.noteDNSProfileInstallRequested()
-                    model.syncProfileRules()
-                    if let url = ProfileInstaller.installURL(workerURL: model.family.workerURL) {
-                        openURL(url)
-                    }
-                }
-            }
-
-            secondaryButton("Check again", systemImage: "arrow.clockwise") {
-                Task { await model.verifyDNSProfile() }
-            }
-            .disabled(model.isWorking)
-
-            note("Approve the profile in Settings → Profile Downloaded, then come back. After that the filter VPN is optional: DNS stays filtered when the VPN is off or another VPN runs.")
-            if forOwnDevice {
-                note("This step is optional on your own phone. Tap Continue to skip it.")
-            }
-        }
-    }
-
-    private var profileStateValue: String {
-        if model.profileDNSActive { return "Active" }
-        if model.dnsProfileSeen { return model.dnsEnabled ? "Installed" : "Not active" }
-        if model.dnsProfileInstallRequested { return "Not confirmed" }
-        return "Not installed"
     }
 
     private var dnsFilterValue: String {
-        if model.dnsEnabled { return "Filter VPN" }
-        if model.profileDNSActive { return "DNS profile" }
+        if model.dnsEnabled { return "On" }
         if model.tunnelConnecting { return "Connecting" }
         return "Off"
     }
@@ -873,7 +797,7 @@ struct OnboardingView: View {
             "Turn on both Safari extensions"
         case .screenTime: "Allow Screen Time access"
         case .adult: "Turn on adult filtering"
-        case .profile: "Install the DNS profile"
+        case .filterVPN: "Turn on the filter VPN"
         case .apps: "Continue"
         case .schedule: "Continue"
         case .link: model.pinSet ? "Set a Screen Time passcode" : "Set a parent PIN"
@@ -894,8 +818,8 @@ struct OnboardingView: View {
             return model.isAuthorized
         case .adult:
             return model.adultFilterOn
-        case .profile:
-            return forOwnDevice || model.dnsProfileConfirmed
+        case .filterVPN:
+            return model.dnsEnabled
         case .apps:
             // Optional: the parent may skip locking any apps.
             return true

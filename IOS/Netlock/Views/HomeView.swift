@@ -49,11 +49,9 @@ struct HomeView: View {
                     if model.vpnConnected || model.otherVPNAllowed {
                         warningCard(
                             title: "Another VPN is on",
-                            message: model.profileDNSActive
-                                ? "DNS lookups stay filtered by the DNS profile."
-                                : (model.allowOtherVPN
-                                    ? "Netlock lets it run for 1 hour, then reconnects the filter."
-                                    : "Netlock is reconnecting the filter.")
+                            message: model.allowOtherVPN
+                                ? "Netlock lets it run for 1 hour, then reconnects the filter."
+                                : "Netlock is reconnecting the filter."
                         ) {
                             if !locked {
                                 Button("Reconnect Now") {
