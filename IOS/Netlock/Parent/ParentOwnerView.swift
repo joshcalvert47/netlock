@@ -233,6 +233,7 @@ final class OwnerModel {
 struct ParentOwnerView: View {
     let workerURL: String
 
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var owner = OwnerModel()
     @State private var password = ""
@@ -473,6 +474,25 @@ struct ParentOwnerView: View {
         }
 
         errorCard
+
+        ParentCardGroup(
+            title: "Test the child view",
+            footer: "Opens the child screens on this phone for testing, without changing the app mode. Changes you make there apply to this phone. Use Back to Parent at the top to return."
+        ) {
+            Button {
+                dismiss()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    NotificationCenter.default.post(name: .netlockPreviewChild, object: nil)
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "iphone")
+                    Text("Open Child View")
+                    Spacer(minLength: 0)
+                }
+            }
+            .buttonStyle(ParentGlassButtonStyle(prominent: false))
+        }
 
         ParentCardGroup(
             title: "Make an extra-child code",

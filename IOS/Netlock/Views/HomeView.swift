@@ -8,6 +8,8 @@ struct HomeView: View {
     /// True on a linked child phone when the parent set "Only parent changes
     /// settings": the page is a read-only summary and has no controls.
     var parentLocked: Bool = false
+    /// True in the owner's child-view preview: no setup wizard over the tabs.
+    var previewMode: Bool = false
 
     private var locked: Bool {
         parentLocked || (model.parentOnlySettings && model.family.linked)
@@ -218,7 +220,7 @@ struct HomeView: View {
                 MascotFace(mood: mascotMood, size: 40)
             }
 
-            if model.setupIncomplete && !locked {
+            if model.setupIncomplete && !locked && !previewMode {
                 Button {
                     showSetup = true
                 } label: {

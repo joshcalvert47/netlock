@@ -88,10 +88,16 @@ struct ModeChoiceView: View {
     }
 }
 
+/// Posted by the owner screen to open a temporary child view for testing.
+extension Notification.Name {
+    static let netlockPreviewChild = Notification.Name("netlockPreviewChild")
+}
+
 /// The single app root. Opens the chosen mode and its onboarding.
 struct UnifiedRootView: View {
     @AppStorage("appMode") private var appMode = ""
     @AppStorage("didCompleteParentOnboarding") private var didCompleteParentOnboarding = false
+    @State private var showChildPreview = false
 
     var body: some View {
         Group {
@@ -108,10 +114,66 @@ struct UnifiedRootView: View {
                 ModeChoiceView()
             }
         }
+        .fullScreenCover(isPresented: $showChildPreview) {
+            ChildPreviewView()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .netlockPreviewChild)) { _ in
+            showChildPreview = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: .netlockLocalReset)) { _ in
             appMode = ""
             didCompleteParentOnboarding = false
+            showChildPreview = false
         }
+    }
+}
+
+/// Owner-only test view: shows the child screens without changing this phone's
+/// mode. The top bar stays visible so the owner can go back at any time.
+struct ChildPreviewView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "eye.fill")
+                    .font(.system(.footnote, weight: .bold))
+                    .foregroundStyle(ParentTheme.accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Child view · test")
+                        .font(.system(.subheadline, weight: .bold))
+                        .foregroundStyle(ParentTheme.ink)
+                    Text("Changes here apply to this phone.")
+                        .font(.system(.caption2, weight: .semibold))
+                        .foregroundStyle(ParentTheme.body)
+                }
+                Spacer(minLength: 8)
+                Button {
+                    dismiss()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.left")
+                        Text("Back to Parent")
+                    }
+                    .font(.system(.subheadline, weight: .bold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(ParentTheme.accent, in: Capsule())
+                    .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(ParentTheme.card)
+
+            Rectangle()
+                .fill(ParentTheme.track)
+                .frame(height: 1)
+
+            RootView(previewMode: true)
+        }
+        .background(ParentTheme.card.ignoresSafeArea())
     }
 }
 

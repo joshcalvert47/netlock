@@ -15,6 +15,9 @@ struct RootView: View {
     @AppStorage("protectThisPhone") private var protectThisPhone = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Set by the owner's test preview: shows the child tabs without opening
+    /// onboarding over them.
+    var previewMode: Bool = false
     @State private var showOnboarding = false
     @State private var tab: AppTab = .protection
     /// A screen is built the first time it is opened and then kept, so launch
@@ -54,7 +57,7 @@ struct RootView: View {
         )
         .task {
             await model.refresh()
-            if !didCompleteOnboarding {
+            if !didCompleteOnboarding, !previewMode {
                 showOnboarding = true
             }
         }
@@ -103,7 +106,7 @@ struct RootView: View {
                     page(.dns) { DNSView() }
                 }
                 if opened.contains(.protection) {
-                    page(.protection) { HomeView(openTab: { tab = $0 }) }
+                    page(.protection) { HomeView(openTab: { tab = $0 }, previewMode: previewMode) }
                 }
                 if opened.contains(.blockers) {
                     page(.blockers) { ScreenTimeView() }
@@ -125,7 +128,7 @@ struct RootView: View {
     /// Shown on a linked child phone when the parent turned on "Only parent
     /// changes settings": no tabs and no controls, only the protection summary.
     private var parentSummary: some View {
-        HomeView(openTab: { _ in }, parentLocked: true)
+        HomeView(openTab: { _ in }, parentLocked: true, previewMode: previewMode)
             .safeAreaInset(edge: .bottom) {
                 Text("Only your parent phone can change these settings.")
                     .font(.system(.caption, weight: .semibold))
