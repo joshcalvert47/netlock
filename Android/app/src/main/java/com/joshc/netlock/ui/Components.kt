@@ -242,15 +242,6 @@ fun CardGroup(
         SectionCard {
             content()
         }
-        if (footer != null) {
-            Text(
-                footer,
-                color = p.body,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-        }
     }
 }
 

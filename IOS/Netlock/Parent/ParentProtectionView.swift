@@ -4,6 +4,7 @@ import SwiftUI
 /// and controls. No PIN prompts and no settings.
 struct ParentProtectionView: View {
     @Environment(ProtectionModel.self) private var model
+    @Environment(\.openURL) private var openURL
 
     private var mascotMood: MascotFace.Mood {
         switch model.score {
@@ -14,11 +15,25 @@ struct ParentProtectionView: View {
     }
 
     private var vpnStatus: String {
+        if model.dnsEnabled { return "On" }
+        if model.profileDNSActive { return "DNS profile" }
         if model.filterPaused { return "Paused" }
         if model.vpnConnected || model.otherVPNAllowed { return "Other VPN" }
         if model.tunnelConnecting { return "Connecting" }
-        if model.dnsEnabled { return "On" }
         return model.dnsInstalled ? "Off" : "Not set up"
+    }
+
+    private var profileStatus: String {
+        if model.profileDNSActive { return "Active" }
+        if model.dnsProfileSeen { return model.dnsEnabled ? "Installed" : "Not active" }
+        if model.dnsProfileInstallRequested { return "Not confirmed" }
+        return "Not installed"
+    }
+
+    private var dnsFilterStatus: String {
+        if model.profileDNSActive { return "DNS profile" }
+        if model.dnsEnabled { return "Filter VPN" }
+        return "None"
     }
 
     var body: some View {
@@ -32,6 +47,7 @@ struct ParentProtectionView: View {
             statusCard
             notices
             controlsCard
+            dnsProfileCard
             safariCard
         }
         .refreshable { await model.reload() }
@@ -76,9 +92,11 @@ struct ParentProtectionView: View {
                     symbol: "exclamationmark.triangle.fill",
                     tint: ParentTheme.orange,
                     title: "Another VPN is on",
-                    message: model.allowOtherVPN
-                        ? "It can run for 1 hour, then Netlock reconnects the filter."
-                        : "Netlock is reconnecting the filter."
+                    message: model.profileDNSActive
+                        ? "DNS lookups stay filtered by the DNS profile."
+                        : (model.allowOtherVPN
+                            ? "It can run for 1 hour, then Netlock reconnects the filter."
+                            : "Netlock is reconnecting the filter.")
                 )
             }
         } else if model.isProtectionDown {
@@ -156,6 +174,59 @@ struct ParentProtectionView: View {
                 isOn: appInstallsBlockedBinding,
                 isEnabled: model.isAuthorized
             )
+        }
+    }
+
+    private var dnsProfileCard: some View {
+        ParentCardGroup(
+            title: "DNS profile",
+            footer: "Keeps DNS filtered when the filter VPN is off, or while another VPN leaves DNS alone."
+        ) {
+            ParentStatusRow(
+                symbol: "checkmark.shield",
+                title: "Profile",
+                value: profileStatus,
+                isOn: model.profileDNSActive
+            )
+
+            Divider()
+
+            ParentStatusRow(
+                symbol: "arrow.triangle.2.circlepath",
+                title: "DNS filter in use",
+                value: dnsFilterStatus,
+                isOn: model.dnsProtected
+            )
+
+            Divider()
+
+            Button {
+                model.noteDNSProfileInstallRequested()
+                if let url = ProfileInstaller.installURL(workerURL: model.family.workerURL) {
+                    openURL(url)
+                }
+            } label: {
+                ParentCardRow(
+                    symbol: "arrow.down.circle",
+                    title: model.dnsProfileConfirmed ? "Reinstall DNS profile" : "Install DNS profile",
+                    showsChevron: false
+                )
+            }
+            .buttonStyle(ParentPressableStyle())
+
+            Divider()
+
+            Button {
+                Task { await model.verifyDNSProfile() }
+            } label: {
+                ParentCardRow(
+                    symbol: "arrow.clockwise",
+                    title: "Check DNS profile now",
+                    showsChevron: false
+                )
+            }
+            .buttonStyle(ParentPressableStyle())
+            .disabled(model.isWorking)
         }
     }
 

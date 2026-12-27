@@ -248,14 +248,6 @@ struct ParentCardGroup<Content: View>: View {
             ParentCard {
                 content
             }
-
-            if let footer {
-                Text(footer)
-                    .font(.system(.footnote, weight: .semibold))
-                    .foregroundStyle(ParentTheme.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
-            }
         }
     }
 }

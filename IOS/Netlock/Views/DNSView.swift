@@ -55,6 +55,15 @@ struct DNSView: View {
                     Divider()
 
                     StatusRow(
+                        symbol: "checkmark.seal",
+                        title: "Leak check",
+                        value: canaryValue,
+                        isOn: model.canaryResult == .filtered
+                    )
+                }
+
+                CardGroup(title: "DNS profile") {
+                    StatusRow(
                         symbol: "checkmark.shield",
                         title: "DNS profile",
                         value: profileDNSValue,
@@ -64,35 +73,50 @@ struct DNSView: View {
                     Divider()
 
                     StatusRow(
-                        symbol: "checkmark.seal",
-                        title: "Leak check",
-                        value: canaryValue,
-                        isOn: model.canaryResult == .filtered
+                        symbol: "arrow.triangle.2.circlepath",
+                        title: "DNS filter in use",
+                        value: dnsInUseValue,
+                        isOn: model.dnsProtected
                     )
 
                     Divider()
 
                     Button {
+                        model.noteDNSProfileInstallRequested()
                         if let url = ProfileInstaller.installURL(workerURL: model.family.workerURL) {
                             openURL(url)
                         }
                     } label: {
                         CardRow(
                             symbol: "arrow.down.circle",
-                            title: model.profileDNSActive ? "Reinstall DNS Profile" : "Install DNS Profile"
+                            title: model.dnsProfileConfirmed ? "Reinstall DNS profile" : "Install DNS profile"
                         )
                     }
                     .buttonStyle(PressableStyle())
                     .tint(.primary)
 
-                    Text("Opens Safari to download the profile. Then open Settings and tap Install.")
+                    Divider()
+
+                    Button {
+                        Task { await model.verifyDNSProfile() }
+                    } label: {
+                        CardRow(
+                            symbol: "arrow.clockwise",
+                            title: "Check DNS profile now",
+                            showsChevron: false
+                        )
+                        .font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(PressableStyle())
+                    .disabled(model.isWorking)
+
+                    Text("Opens Safari to download the profile. Then open Settings and tap Install. A check pauses the filter VPN for a second when it is on.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-
                 }
 
-                                if model.vpnConnected || model.otherVPNAllowed {
+                if model.vpnConnected || model.otherVPNAllowed {
                     CardGroup(title: "Other VPN") {
                         NoticeCard(
                             symbol: "exclamationmark.triangle.fill",
@@ -100,19 +124,21 @@ struct DNSView: View {
                             message: otherVPNMessage
                         )
 
-                        Divider()
+                        if !model.profileDNSActive {
+                            Divider()
 
-                        Button {
-                            Task { await model.installDNS() }
-                        } label: {
-                            CardRow(
-                                symbol: "arrow.clockwise",
-                                title: "Reconnect Now",
-                                showsChevron: false
-                            )
-                            .font(.subheadline.weight(.semibold))
+                            Button {
+                                Task { await model.installDNS() }
+                            } label: {
+                                CardRow(
+                                    symbol: "arrow.clockwise",
+                                    title: "Reconnect Now",
+                                    showsChevron: false
+                                )
+                                .font(.subheadline.weight(.semibold))
+                            }
+                            .buttonStyle(PressableStyle())
                         }
-                        .buttonStyle(PressableStyle())
 
                         Divider()
                         SettingsPathRow(target: .vpn)
@@ -230,17 +256,26 @@ struct DNSView: View {
 
     private var profileDNSValue: String {
         if model.profileDNSActive { return "Active" }
-        if model.filteredDNSActive { return "Tunnel in use" }
-        return "Not detected"
+        if model.dnsProfileSeen {
+            return model.dnsEnabled ? "Installed" : "Not active"
+        }
+        if model.dnsProfileInstallRequested { return "Not confirmed" }
+        return "Not installed"
+    }
+
+    private var dnsInUseValue: String {
+        if model.profileDNSActive { return "DNS profile" }
+        if model.dnsEnabled { return "Filter VPN" }
+        return "None"
     }
 
     private var otherVPNMessage: String {
+        if model.profileDNSActive {
+            return "DNS lookups stay filtered by the DNS profile, so this VPN can keep running until it stops filtering."
+        }
         let base = model.allowOtherVPN
             ? "It can run for 1 hour."
             : "Netlock reconnects when the slot is free."
-        if model.profileDNSActive {
-            return base + " DNS lookups stay filtered by the DNS profile."
-        }
         return base + " Traffic skips the filter until Netlock reconnects."
     }
 

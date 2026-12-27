@@ -122,14 +122,6 @@ struct CardGroup<Content: View>: View {
             Card {
                 content
             }
-
-            if let footer {
-                Text(footer)
-                    .font(.system(.footnote, weight: .semibold))
-                    .foregroundStyle(Theme.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
-            }
         }
     }
 }

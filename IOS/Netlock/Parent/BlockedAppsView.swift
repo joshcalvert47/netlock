@@ -105,10 +105,6 @@ struct BlockedAppsView: View {
                         appRow(app)
                     }
                 }
-            } footer: {
-                Text("Chosen apps are locked on the child phone by Screen Time until you turn them off here. Turning on any app turns on Block apps on both phones. Changes apply when the child phone next syncs.")
-                    .font(.system(.footnote, weight: .semibold))
-                    .foregroundStyle(ParentTheme.body)
             }
         }
         .listStyle(.plain)
