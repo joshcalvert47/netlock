@@ -531,6 +531,7 @@ struct ChildrenResponse: Codable {
     let maxChildren: Int?
     let childCount: Int?
     let alertFilters: AlertFilters?
+    let accountEmail: String?
     let children: [ChildRecord]
 }
 
@@ -640,16 +641,22 @@ struct RestoreResponse: Codable {
     let backups: [SettingsBackup]
 }
 
-struct InviteResponse: Codable {
-    let code: String
-    let expiresIn: Int
+/// Answer to an email signup. The account exists now, but the email must be
+/// verified with the 6-digit code before it can sign in.
+struct SignupResponse: Codable {
+    let ok: Bool?
+    let email: String?
+    let verifyRequired: Bool?
 }
 
-struct JoinResponse: Codable {
+/// Answer to a successful email verify, sign-in or password reset: the parent
+/// token for this phone and the family it belongs to.
+struct AuthResponse: Codable {
     let token: String
     let expiresAt: Double?
     let familyId: String?
     let children: [ChildRecord]?
+    let verifyRequired: Bool?
 }
 
 struct RefreshResponse: Codable {
@@ -681,6 +688,7 @@ struct NameResponse: Codable {
 
 private struct ErrorBody: Codable {
     let error: String?
+    let verifyRequired: Bool?
 }
 
 struct ParentAPIError: LocalizedError {
@@ -688,11 +696,14 @@ struct ParentAPIError: LocalizedError {
     let message: String
     /// Raw answer body, so callers can read a 409 that carries fresh settings.
     let body: Data?
+    /// True when a sign-in answer says the email still needs a code.
+    let verifyRequired: Bool
 
-    init(status: Int, message: String, body: Data? = nil) {
+    init(status: Int, message: String, body: Data? = nil, verifyRequired: Bool = false) {
         self.status = status
         self.message = message
         self.body = body
+        self.verifyRequired = verifyRequired
     }
 
     var errorDescription: String? { message }
@@ -794,14 +805,45 @@ struct ParentAPI {
         return try JSONDecoder().decode(RestoreResponse.self, from: data)
     }
 
-    func invite(token: String) async throws -> InviteResponse {
-        let data = try await send("POST", "/family/invite", token: token)
-        return try JSONDecoder().decode(InviteResponse.self, from: data)
+    // MARK: - Email account
+
+    /// Makes a new parent account. With a parent token, the account attaches
+    /// to the family this phone is already linked to instead of a new one.
+    func signup(email: String, password: String, name: String?, token: String?) async throws -> SignupResponse {
+        var body: [String: Any] = ["email": email, "password": password]
+        if let name, !name.isEmpty { body["name"] = name }
+        let data = try await send("POST", "/auth/signup", token: token, body: body)
+        return try JSONDecoder().decode(SignupResponse.self, from: data)
     }
 
-    func join(code: String, parentName: String) async throws -> JoinResponse {
-        let data = try await send("POST", "/family/join", body: ["code": code, "parentName": parentName])
-        return try JSONDecoder().decode(JoinResponse.self, from: data)
+    func verify(email: String, code: String) async throws -> AuthResponse {
+        let data = try await send("POST", "/auth/verify", body: ["email": email, "code": code])
+        return try JSONDecoder().decode(AuthResponse.self, from: data)
+    }
+
+    func resend(email: String) async throws {
+        _ = try await send("POST", "/auth/resend", body: ["email": email])
+    }
+
+    /// Signs in to a parent account. A 403 with `verifyRequired` throws a
+    /// ParentAPIError with `verifyRequired == true`; the server has already
+    /// sent a fresh code to that email.
+    func login(email: String, password: String) async throws -> AuthResponse {
+        let data = try await send("POST", "/auth/login", body: ["email": email, "password": password])
+        return try JSONDecoder().decode(AuthResponse.self, from: data)
+    }
+
+    func requestReset(email: String) async throws {
+        _ = try await send("POST", "/auth/reset/request", body: ["email": email])
+    }
+
+    func confirmReset(email: String, code: String, newPassword: String) async throws -> AuthResponse {
+        let data = try await send(
+            "POST",
+            "/auth/reset/confirm",
+            body: ["email": email, "code": code, "newPassword": newPassword]
+        )
+        return try JSONDecoder().decode(AuthResponse.self, from: data)
     }
 
     func deleteFamily(token: String) async throws {
@@ -921,9 +963,15 @@ struct ParentAPI {
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
-            let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
+            let decoded = try? JSONDecoder().decode(ErrorBody.self, from: data)
+            let message = decoded?.error
                 ?? "The server answered with an error (\(status))."
-            throw ParentAPIError(status: status, message: message, body: data)
+            throw ParentAPIError(
+                status: status,
+                message: message,
+                body: data,
+                verifyRequired: decoded?.verifyRequired == true
+            )
         }
         return data
     }

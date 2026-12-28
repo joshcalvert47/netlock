@@ -690,7 +690,7 @@ struct OnboardingView: View {
                 primaryButton("Link to a Parent", systemImage: "person.2.fill") {
                     showFamilyLink = true
                 }
-                note("Tap Link to a Parent to get an 8-character code, then type that code in Netlock Parent. Skip this step if you do not want a parent phone to manage this iPhone.")
+                note("Tap Link to a Parent to get an 8-character code, then type that code in Netlock on the parent phone (Parent mode). Skip this step if you do not want a parent phone to manage this iPhone.")
             }
         }
     }

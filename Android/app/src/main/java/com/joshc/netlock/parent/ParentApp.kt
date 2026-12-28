@@ -211,17 +211,19 @@ fun ParentApp(
                         Box(Modifier.fillMaxWidth().weight(1f)) {
                             if (showConnect) {
                                 ConnectScreen(
+                                    model = model,
                                     state = state,
-                                    onClaim = model::claimCode,
-                                    onJoin = model::joinFamily,
-                                    onBack = { showConnect = false }
+                                    onBack = {
+                                        model.clearAuth()
+                                        showConnect = false
+                                    }
                                 )
                             } else when (tab) {
                                 ParentTab.CHILDREN -> ChildrenPage(
                                     state = state,
                                     onRefresh = { model.refresh(silent = state.children.isNotEmpty()) },
                                     onAddChild = { showAdd = true },
-                                    onConnectFamily = if (state.token == null) ({ showConnect = true }) else null,
+                                    onConnectFamily = if (state.token == null) ({ model.clearAuth(); showConnect = true }) else null,
                                     onOpenChild = { openChildId = it }
                                 )
 
@@ -238,13 +240,12 @@ fun ParentApp(
                                 ParentTab.PROTECTION -> phoneProtectionContent?.invoke()
 
                                 ParentTab.SETTINGS -> SettingsPage(
+                                    model = model,
                                     state = state,
                                     onRefresh = { model.refresh(silent = state.children.isNotEmpty()) },
                                     onSaveName = model::setParentName,
                                     onDisconnect = model::disconnect,
                                     onDismissMessage = model::dismissMessage,
-                                    onInvite = model::createInvite,
-                                    onClearInvite = model::clearInvite,
                                     onDeleteFamily = model::deleteFamily,
                                     onRedeemCode = model::redeemExtraChildCode,
                                     onOwnerLogin = model::ownerLogin,
@@ -260,7 +261,7 @@ fun ParentApp(
                                     onRegisterPush = model::registerPush,
                                     protectPhone = protectPhone,
                                     onProtectPhoneChange = onProtectPhoneChange,
-                                    onConnectFamily = if (state.token == null) ({ showConnect = true }) else null,
+                                    onConnectFamily = if (state.token == null) ({ model.clearAuth(); showConnect = true }) else null,
                                     onResetPhone = onResetPhone
                                 )
                             }
@@ -338,7 +339,7 @@ fun ParentApp(
                 if (!showAdd && dialogText != null) {
                     AlertDialog(
                         onDismissRequest = model::dismissMessage,
-                        title = { Text(if (state.message != null) "Netlock Parent" else "Something went wrong") },
+                        title = { Text(if (state.message != null) "Netlock" else "Something went wrong") },
                         text = { Text(dialogText) },
                         confirmButton = {
                             TextButton(onClick = model::dismissMessage) { Text("OK") }
@@ -352,19 +353,19 @@ fun ParentApp(
 
 // MARK: - Connect screen
 
+private enum class ParentAuthMode { SIGN_IN, CREATE, RESET_REQUEST }
+
 @Composable
 private fun ConnectScreen(
+    model: ParentModel,
     state: ParentModel.State,
-    onClaim: (String) -> Unit,
-    onJoin: (String) -> Unit,
     onBack: () -> Unit
 ) {
     var code by remember { mutableStateOf("") }
-    var joinCode by remember { mutableStateOf("") }
     ParentDetailScreen(
         symbol = Icons.Rounded.Link,
         title = "Connect a family",
-        subtitle = "Add a child phone or join another parent's family.",
+        subtitle = "Add a child phone, or sign in with your email",
         isBusy = state.isSaving,
         onBack = onBack,
         insets = false
@@ -400,52 +401,322 @@ private fun ConnectScreen(
                     }
                     GlassButton(
                         text = "Link Child Phone",
-                        onClick = { onClaim(code) },
+                        onClick = { model.claimCode(code) },
                         enabled = code.length == 8 && !state.isSaving,
                         busy = state.isSaving
                     )
                 }
 
-                CardGroup(
-                    title = "Another parent phone?",
-                    footer = "On the other parent phone, open Settings, then Add Another Parent, and make an invite code. Type that code here."
-                ) {
-                    OutlinedTextField(
-                        value = joinCode,
-                        onValueChange = { raw ->
-                            joinCode = raw.uppercase(Locale.US)
-                                .replace(Regex("[^A-Z0-9]"), "")
-                                .take(8)
-                        },
-                        label = { Text("8-character invite code") },
-                        singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            textAlign = TextAlign.Center,
-                            color = palette.ink
-                        ),
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Characters,
-                            keyboardType = KeyboardType.Ascii
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    GlassButton(
-                        text = "Join Family",
-                        onClick = { onJoin(joinCode) },
-                        prominent = false,
-                        enabled = joinCode.length == 8 && !state.isSaving,
-                        busy = state.isSaving
-                    )
-                }
+                ParentAuthContent(
+                    model = model,
+                    state = state,
+                    initialMode = ParentAuthMode.SIGN_IN,
+                    allowModeSwitch = true
+                )
 
                 Text(
                     "Both phones use the same server. Each family can only see and change its own children.",
                     fontSize = 12.sp,
                     color = palette.body
                 )
+    }
+}
+
+/** Sign in, create account, verify email and forgot password. Shared by the connect page and Settings. */
+@Composable
+private fun ParentAuthContent(
+    model: ParentModel,
+    state: ParentModel.State,
+    initialMode: ParentAuthMode,
+    allowModeSwitch: Boolean
+) {
+    val p = palette
+    var mode by remember { mutableStateOf(initialMode) }
+    var email by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    val busy = state.authBusy
+
+    when (state.authStep) {
+        AuthStep.VERIFY -> CardGroup(
+            title = "Verify your email",
+            footer = "Enter the 6-digit code we sent to ${state.authEmail}. The code lasts 10 minutes."
+        ) {
+            state.authNotice?.let {
+                Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+            }
+            OutlinedTextField(
+                value = code,
+                onValueChange = { raw -> code = raw.filter { it.isDigit() }.take(6) },
+                label = { Text("6-digit code") },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    textAlign = TextAlign.Center,
+                    color = p.ink
+                ),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+            state.authError?.let {
+                Text(it, color = p.red, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            GlassButton(
+                text = "Verify Email",
+                onClick = { model.verifyEmail(code) },
+                enabled = code.length == 6 && !busy,
+                busy = busy
+            )
+            GlassButton(
+                text = "Resend Code",
+                onClick = { model.resendCode() },
+                prominent = false,
+                enabled = !busy
+            )
+            if (allowModeSwitch) {
+                TextButton(onClick = {
+                    code = ""
+                    model.clearAuth()
+                }) { Text("Use a different email") }
+            }
+        }
+
+        AuthStep.RESET -> CardGroup(
+            title = "Reset password",
+            footer = "Enter the 6-digit code we sent to ${state.authEmail} and choose a new password."
+        ) {
+            state.authNotice?.let {
+                Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+            }
+            OutlinedTextField(
+                value = code,
+                onValueChange = { raw -> code = raw.filter { it.isDigit() }.take(6) },
+                label = { Text("6-digit code") },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    textAlign = TextAlign.Center,
+                    color = p.ink
+                ),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = newPassword,
+                onValueChange = { newPassword = it.take(128) },
+                label = { Text("New password") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth()
+            )
+            state.authError?.let {
+                Text(it, color = p.red, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            GlassButton(
+                text = "Reset Password",
+                onClick = { model.resetPassword(code, newPassword) },
+                enabled = code.length == 6 && newPassword.length >= 8 && !busy,
+                busy = busy
+            )
+            if (allowModeSwitch) {
+                TextButton(onClick = {
+                    code = ""
+                    newPassword = ""
+                    mode = ParentAuthMode.SIGN_IN
+                    model.clearAuth()
+                }) { Text("Back to Sign In") }
+            }
+        }
+
+        AuthStep.IDLE -> {
+            if (allowModeSwitch) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    GlassButton(
+                        text = "Sign In",
+                        onClick = {
+                            mode = ParentAuthMode.SIGN_IN
+                            model.clearAuth()
+                        },
+                        modifier = Modifier.weight(1f),
+                        prominent = mode == ParentAuthMode.SIGN_IN
+                    )
+                    GlassButton(
+                        text = "Create Account",
+                        onClick = {
+                            mode = ParentAuthMode.CREATE
+                            model.clearAuth()
+                        },
+                        modifier = Modifier.weight(1f),
+                        prominent = mode == ParentAuthMode.CREATE
+                    )
+                }
+            }
+            when (mode) {
+                ParentAuthMode.SIGN_IN -> CardGroup(
+                    title = "Sign in",
+                    footer = "Use the email and password for this family. Up to 5 parent phones can be signed in."
+                ) {
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it.trim().take(254) },
+                        label = { Text("Email") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it.take(128) },
+                        label = { Text("Password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    state.authError?.let {
+                        Text(it, color = p.red, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    GlassButton(
+                        text = "Sign In",
+                        onClick = { model.signIn(email, password) },
+                        enabled = email.isNotBlank() && password.isNotEmpty() && !busy,
+                        busy = busy
+                    )
+                    TextButton(onClick = {
+                        password = ""
+                        mode = ParentAuthMode.RESET_REQUEST
+                        model.clearAuth()
+                    }) { Text("Forgot password?") }
+                }
+
+                ParentAuthMode.CREATE -> CardGroup(
+                    title = "Create account",
+                    footer = if (state.token != null) {
+                        "This account joins the family on this phone. Another parent phone then signs in with the same email and password."
+                    } else {
+                        "We send a 6-digit code to this email to verify it. After that you can add a child phone with its code."
+                    }
+                ) {
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it.trim().take(254) },
+                        label = { Text("Email") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it.take(60) },
+                        label = { Text("Your name (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it.take(128) },
+                        label = { Text("Password (at least 8 characters)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    state.authError?.let {
+                        Text(it, color = p.red, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    GlassButton(
+                        text = "Create Account",
+                        onClick = { model.signUp(email, password, name) },
+                        enabled = email.isNotBlank() && password.length >= 8 && !busy,
+                        busy = busy
+                    )
+                }
+
+                ParentAuthMode.RESET_REQUEST -> CardGroup(
+                    title = "Forgot password",
+                    footer = "We send a 6-digit code to the email on the account. If the email has no account, nothing is sent."
+                ) {
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it.trim().take(254) },
+                        label = { Text("Email") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    state.authError?.let {
+                        Text(it, color = p.red, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    GlassButton(
+                        text = "Send Reset Code",
+                        onClick = { model.requestPasswordReset(email) },
+                        enabled = email.isNotBlank() && !busy,
+                        busy = busy
+                    )
+                    TextButton(onClick = {
+                        mode = ParentAuthMode.SIGN_IN
+                        model.clearAuth()
+                    }) { Text("Back to Sign In") }
+                }
+            }
+        }
+    }
+}
+
+/** Makes an account for a family that is already linked on this phone. */
+@Composable
+private fun CreateAccountDialog(
+    model: ParentModel,
+    state: ParentModel.State,
+    onClose: () -> Unit
+) {
+    var wasActive by remember { mutableStateOf(false) }
+    LaunchedEffect(state.authStep) {
+        if (state.authStep != AuthStep.IDLE) {
+            wasActive = true
+        } else if (wasActive) {
+            wasActive = false
+            onClose()
+        }
+    }
+    Dialog(
+        onDismissRequest = {
+            if (!state.authBusy) {
+                model.clearAuth()
+                onClose()
+            }
+        },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        ParentDetailScreen(
+            symbol = Icons.Rounded.Person,
+            title = "Create Account",
+            subtitle = "For this family",
+            isBusy = state.authBusy,
+            onBack = {
+                if (!state.authBusy) {
+                    model.clearAuth()
+                    onClose()
+                }
+            }
+        ) {
+            ParentAuthContent(
+                model = model,
+                state = state,
+                initialMode = ParentAuthMode.CREATE,
+                allowModeSwitch = false
+            )
+        }
     }
 }
 
@@ -466,7 +737,7 @@ private fun ChildrenPage(
     }
     ParentScreen(
         symbol = Icons.Rounded.People,
-        title = "Netlock Parent",
+        title = "Netlock",
         subtitle = subtitle,
         isBusy = state.isLoading,
         onReload = onRefresh
@@ -500,7 +771,7 @@ private fun ChildrenPage(
                         symbol = Icons.Rounded.Add,
                         title = if (state.token == null) "No family linked yet" else "No children yet",
                         message = if (state.token == null) {
-                            "Add a child with the 8-character code from their phone, or join another parent's family with an invite code. You can also protect this phone from the Protection tab."
+                            "Add a child with the 8-character code from their phone, or sign in with your email for the family. You can also protect this phone from the Protection tab."
                         } else {
                             "Tap Add a Child and type the 8-character code from the child phone."
                         },
@@ -800,13 +1071,12 @@ private fun parentRedeemFormat(raw: String): String =
 
 @Composable
 private fun SettingsPage(
+    model: ParentModel,
     state: ParentModel.State,
     onRefresh: () -> Unit,
     onSaveName: (String) -> Unit,
     onDisconnect: () -> Unit,
     onDismissMessage: () -> Unit,
-    onInvite: () -> Unit,
-    onClearInvite: () -> Unit,
     onDeleteFamily: () -> Unit,
     onRedeemCode: (String, (Boolean, String?) -> Unit) -> Unit,
     onOwnerLogin: (String) -> Unit,
@@ -843,18 +1113,12 @@ private fun SettingsPage(
     var confirmResetParents by remember { mutableStateOf(false) }
     var resetParentsBusy by remember { mutableStateOf(false) }
     var resetParentsError by remember { mutableStateOf<String?>(null) }
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var showCreateAccount by remember { mutableStateOf(false) }
     var notificationsOn by remember {
         mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         notificationsOn = NotificationManagerCompat.from(context).areNotificationsEnabled()
-    }
-    LaunchedEffect(state.inviteCode) {
-        while (state.inviteCode != null) {
-            now = System.currentTimeMillis()
-            delay(1000)
-        }
     }
     LaunchedEffect(showOwner, state.ownerToken) {
         if (showOwner && state.ownerToken != null) onOwnerRefresh()
@@ -980,7 +1244,7 @@ private fun SettingsPage(
         if (state.token == null && onConnectFamily != null) {
             CardGroup(
                 title = "Family link",
-                footer = "Link this parent phone to a child phone or another parent's family."
+                footer = "Link this parent phone to a child phone, or sign in with your email for a family."
             ) {
                 CardRow(
                     symbol = Icons.Rounded.Link,
@@ -1022,39 +1286,33 @@ private fun SettingsPage(
 
         if (state.token != null) {
         CardGroup(
-            title = "Add another parent",
-            footer = "Another parent phone can join this family with this code. The code works once and lasts 10 minutes. Up to 5 parent phones per family."
+            title = "Parent phones",
+            footer = "To add another parent phone, set up Netlock on it as Parent, then sign in with the same email and password. Up to 5 parent phones per family."
         ) {
-            val invite = state.inviteCode
-            if (invite == null) {
-                GlassButton(
-                    text = "Create Invite Code",
-                    onClick = onInvite,
-                    prominent = false,
-                    icon = Icons.Rounded.People
+            val accountEmail = state.accountEmail
+            if (accountEmail != null) {
+                StatusRow(
+                    symbol = Icons.Rounded.Person,
+                    title = "Signed in as",
+                    value = accountEmail,
+                    isOn = true
                 )
             } else {
-                val secondsLeft = ((state.inviteExpiresAt - now) / 1000L).coerceAtLeast(0L)
-                val countdown = String.format(Locale.US, "%d:%02d", secondsLeft / 60, secondsLeft % 60)
-                Text(
-                    invite.map { it.toString() }.joinToString(" "),
-                    color = palette.accent,
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(palette.accent.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
-                        .padding(vertical = 12.dp)
+                NoticeCard(
+                    symbol = Icons.Rounded.Info,
+                    title = "No account yet",
+                    message = "Make an account for this family so another parent phone can sign in. The children stay linked to this family.",
+                    tint = palette.orange
                 )
-                Text(
-                    if (secondsLeft > 0) "Invite expires in $countdown" else "Invite expired",
-                    color = if (secondsLeft > 0) palette.body else palette.red,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
+                GlassButton(
+                    text = "Create Account",
+                    onClick = {
+                        model.clearAuth()
+                        showCreateAccount = true
+                    },
+                    prominent = false,
+                    icon = Icons.Rounded.Person
                 )
-                GlassButton(text = "Hide Code", onClick = onClearInvite, prominent = false)
             }
             ParentDivider()
             CardRow(
@@ -1267,6 +1525,14 @@ private fun SettingsPage(
 
     }
 
+    if (showCreateAccount) {
+        CreateAccountDialog(
+            model = model,
+            state = state,
+            onClose = { showCreateAccount = false }
+        )
+    }
+
     if (showOwner) {
         OwnerConsoleDialog(
             state = state,
@@ -1291,7 +1557,7 @@ private fun SettingsPage(
             title = { Text("Reset other parent links?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("This removes every other parent phone from this family. This phone stays linked and the children stay linked. This cannot be undone.")
+                    Text("This removes every other parent phone from this family. This phone stays signed in and the children stay linked. Other parent phones sign in again with the email and password. This cannot be undone.")
                     resetParentsError?.let { Text(it, color = palette.red, fontSize = 13.sp) }
                 }
             },

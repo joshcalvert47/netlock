@@ -20,6 +20,9 @@ import kotlin.coroutines.resume
 
 data class AlertItem(val child: ChildRecord, val event: ChildEvent)
 
+/** Where the email account flow is: no code yet, waiting for a verify code, or resetting a password. */
+enum class AuthStep { IDLE, VERIFY, RESET }
+
 /** Turns an open site request into an alert row event. */
 private fun requestEvent(request: SiteRequest): ChildEvent {
     val suffix = request.note.takeIf { it.isNotBlank() }?.let { " — $it" } ?: ""
@@ -38,8 +41,12 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         val isSaving: Boolean = false,
         val error: String? = null,
         val message: String? = null,
-        val inviteCode: String? = null,
-        val inviteExpiresAt: Long = 0L,
+        val accountEmail: String? = null,
+        val authBusy: Boolean = false,
+        val authStep: AuthStep = AuthStep.IDLE,
+        val authEmail: String = "",
+        val authError: String? = null,
+        val authNotice: String? = null,
         val pendingChildId: String? = null,
         val pendingRequestId: String? = null,
         /// True once a refresh has finished after a notification tap, so the
@@ -168,6 +175,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                         maxChildren = page.maxChildren,
                         childCount = page.childCount,
                         alertFilters = page.alertFilters,
+                        accountEmail = page.accountEmail,
                         isLoading = false,
                         error = null,
                         isOffline = false
@@ -733,56 +741,217 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Joins another parent phone's family with an invite code. */
-    fun joinFamily(rawCode: String) {
-        val code = rawCode.uppercase().replace(Regex("[^A-Z0-9]"), "")
-        if (code.length != 8) {
-            _state.update { it.copy(error = "Enter the 8-character invite code.") }
-            return
+    // MARK: - Email account
+
+    private fun cleanEmail(raw: String): String? {
+        val email = raw.trim().lowercase(Locale.US)
+        if (email.length !in 3..254) return null
+        val at = email.indexOf('@')
+        val dot = email.lastIndexOf('.')
+        if (at <= 0 || dot <= at + 1 || dot == email.lastIndex) return null
+        if (email.any { it.isWhitespace() }) return null
+        return email
+    }
+
+    /** Clears the sign-in, verify and reset screens. */
+    fun clearAuth() {
+        _state.update {
+            it.copy(
+                authBusy = false,
+                authStep = AuthStep.IDLE,
+                authEmail = "",
+                authError = null,
+                authNotice = null
+            )
         }
-        val current = _state.value
-        if (current.isSaving) return
-        claiming = true
-        _state.update { it.copy(isSaving = true, error = null) }
+    }
+
+    private fun authFail(message: String) {
+        _state.update { it.copy(authBusy = false, authError = message, authNotice = null) }
+    }
+
+    /** Makes a new account. When this phone is already linked, the account joins that family. */
+    fun signUp(rawEmail: String, password: String, name: String = "") {
+        val email = cleanEmail(rawEmail) ?: return authFail("Enter a valid email address.")
+        if (password.length < 8) return authFail("Use at least 8 characters for the password.")
+        if (_state.value.authBusy) return
+        _state.update { it.copy(authBusy = true, authError = null, authNotice = null) }
         viewModelScope.launch {
             try {
-                val result = ParentAPI.joinFamily(code, current.parentName)
-                if (result.token.isBlank()) {
-                    claiming = false
-                    _state.update { it.copy(isSaving = savingChildren.isNotEmpty(), error = "Could not join the family.") }
-                    return@launch
-                }
-                SecretStore.put(appContext, "netlock_parent", "token", result.token)
-                val list = result.children.orEmpty()
-                list.forEach(::seedIfNeeded)
-                prefs.edit().putString("cachedChildren", ParentAPI.encodeChildren(list)).apply()
-                claiming = false
+                ParentAPI.signup(email, password, name.trim(), _state.value.token)
                 _state.update {
                     it.copy(
-                        token = result.token,
-                        children = list,
-                        viewed = loadViewed(list),
-                        isSaving = savingChildren.isNotEmpty(),
-                        message = "Joined the family",
-                        isOffline = false
+                        authBusy = false,
+                        authStep = AuthStep.VERIFY,
+                        authEmail = email,
+                        authError = null,
+                        authNotice = "We sent a 6-digit code to $email. It lasts 10 minutes."
                     )
                 }
-                registerPushNow(result.token)
-                refresh(silent = true)
             } catch (error: CancellationException) {
-                claiming = false
-                _state.update { it.copy(isSaving = savingChildren.isNotEmpty()) }
+                _state.update { it.copy(authBusy = false) }
                 throw error
             } catch (error: Exception) {
-                claiming = false
-                _state.update {
-                    it.copy(
-                        isSaving = savingChildren.isNotEmpty(),
-                        error = error.message ?: "Could not join the family."
-                    )
+                authFail(error.message ?: "Could not make the account.")
+            }
+        }
+    }
+
+    /** Signs in with the email and password. An unverified email moves to the verify step. */
+    fun signIn(rawEmail: String, password: String) {
+        val email = cleanEmail(rawEmail) ?: return authFail("Enter a valid email address.")
+        if (password.isEmpty()) return authFail("Enter your password.")
+        if (_state.value.authBusy) return
+        _state.update { it.copy(authBusy = true, authError = null, authNotice = null) }
+        viewModelScope.launch {
+            try {
+                val result = ParentAPI.login(email, password)
+                completeAuth(result, "Signed in")
+            } catch (error: CancellationException) {
+                _state.update { it.copy(authBusy = false) }
+                throw error
+            } catch (error: Exception) {
+                val apiError = error as? ParentApiError
+                if (apiError != null && apiError.status == 403 &&
+                    apiError.body?.optBoolean("verifyRequired", false) == true
+                ) {
+                    _state.update {
+                        it.copy(
+                            authBusy = false,
+                            authStep = AuthStep.VERIFY,
+                            authEmail = email,
+                            authError = null,
+                            authNotice = "Verify your email first. We sent a new code."
+                        )
+                    }
+                } else {
+                    authFail(error.message ?: "Could not sign in.")
                 }
             }
         }
+    }
+
+    /** Confirms the email account with the 6-digit code from the email. */
+    fun verifyEmail(rawCode: String) {
+        val code = rawCode.filter { it.isDigit() }.take(6)
+        if (code.length != 6) return authFail("Enter the 6-digit code from the email.")
+        val email = _state.value.authEmail
+        if (email.isBlank()) return authFail("Enter your email address again.")
+        if (_state.value.authBusy) return
+        _state.update { it.copy(authBusy = true, authError = null) }
+        viewModelScope.launch {
+            try {
+                val result = ParentAPI.verifyEmail(email, code)
+                completeAuth(result, "Email verified")
+            } catch (error: CancellationException) {
+                _state.update { it.copy(authBusy = false) }
+                throw error
+            } catch (error: Exception) {
+                authFail(error.message ?: "Could not verify the email.")
+            }
+        }
+    }
+
+    /** Sends a new verify code to the email shown on the verify step. */
+    fun resendCode() {
+        val email = _state.value.authEmail
+        if (email.isBlank()) return authFail("Enter your email address again.")
+        if (_state.value.authBusy) return
+        _state.update { it.copy(authBusy = true, authError = null) }
+        viewModelScope.launch {
+            try {
+                ParentAPI.resendCode(email)
+                _state.update {
+                    it.copy(
+                        authBusy = false,
+                        authError = null,
+                        authNotice = "If that email has an account that still needs verifying, a new code is on its way."
+                    )
+                }
+            } catch (error: CancellationException) {
+                _state.update { it.copy(authBusy = false) }
+                throw error
+            } catch (error: Exception) {
+                authFail(error.message ?: "Could not send a new code.")
+            }
+        }
+    }
+
+    /** Asks the server for a password reset code. The answer is always the same. */
+    fun requestPasswordReset(rawEmail: String) {
+        val email = cleanEmail(rawEmail) ?: return authFail("Enter a valid email address.")
+        if (_state.value.authBusy) return
+        _state.update { it.copy(authBusy = true, authError = null, authNotice = null) }
+        viewModelScope.launch {
+            try {
+                ParentAPI.requestReset(email)
+                _state.update {
+                    it.copy(
+                        authBusy = false,
+                        authStep = AuthStep.RESET,
+                        authEmail = email,
+                        authError = null,
+                        authNotice = "If that email has an account, we sent a 6-digit code. It lasts 10 minutes."
+                    )
+                }
+            } catch (error: CancellationException) {
+                _state.update { it.copy(authBusy = false) }
+                throw error
+            } catch (error: Exception) {
+                authFail(error.message ?: "Could not send the reset code.")
+            }
+        }
+    }
+
+    /** Sets a new password with the reset code. This also signs in this phone. */
+    fun resetPassword(rawCode: String, newPassword: String) {
+        val code = rawCode.filter { it.isDigit() }.take(6)
+        if (code.length != 6) return authFail("Enter the 6-digit code from the email.")
+        if (newPassword.length < 8) return authFail("Use at least 8 characters for the new password.")
+        val email = _state.value.authEmail
+        if (email.isBlank()) return authFail("Enter your email address again.")
+        if (_state.value.authBusy) return
+        _state.update { it.copy(authBusy = true, authError = null) }
+        viewModelScope.launch {
+            try {
+                val result = ParentAPI.confirmReset(email, code, newPassword)
+                completeAuth(result, "Password changed. You are signed in.")
+            } catch (error: CancellationException) {
+                _state.update { it.copy(authBusy = false) }
+                throw error
+            } catch (error: Exception) {
+                authFail(error.message ?: "Could not change the password.")
+            }
+        }
+    }
+
+    /** Saves the token from sign-in, verify or reset, then loads the family. */
+    private suspend fun completeAuth(result: AuthResult, message: String) {
+        if (result.token.isBlank()) {
+            authFail("Could not sign in. Try again.")
+            return
+        }
+        SecretStore.put(appContext, "netlock_parent", "token", result.token)
+        val list = result.children
+        list.forEach(::seedIfNeeded)
+        prefs.edit().putString("cachedChildren", ParentAPI.encodeChildren(list)).apply()
+        _state.update {
+            it.copy(
+                token = result.token,
+                children = list,
+                viewed = loadViewed(list),
+                isSaving = savingChildren.isNotEmpty(),
+                isOffline = false,
+                message = message,
+                authBusy = false,
+                authStep = AuthStep.IDLE,
+                authEmail = "",
+                authError = null,
+                authNotice = null
+            )
+        }
+        registerPushNow(result.token)
+        refresh(silent = true)
     }
 
     /**
@@ -1046,31 +1215,6 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(error = error.message ?: "Could not remove the child phone.") }
             }
         }
-    }
-
-    /** Creates a code another parent phone can use to join this family. */
-    fun createInvite() {
-        val token = _state.value.token ?: return
-        viewModelScope.launch {
-            try {
-                val invite = ParentAPI.invite(token)
-                if (invite.code.isBlank()) return@launch
-                _state.update {
-                    it.copy(
-                        inviteCode = invite.code,
-                        inviteExpiresAt = System.currentTimeMillis() + invite.expiresIn * 1000L
-                    )
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                _state.update { it.copy(error = error.message ?: "Could not make an invite code.") }
-            }
-        }
-    }
-
-    fun clearInvite() {
-        _state.update { it.copy(inviteCode = null, inviteExpiresAt = 0L) }
     }
 
     /** Deletes the family and everything stored for it. */

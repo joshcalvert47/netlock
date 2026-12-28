@@ -492,7 +492,7 @@
     <string name="family_sheet_title">Mit Eltern-Telefon verknüpfen</string>
     <string name="family_not_linked">Nicht verknüpft</string>
     <string name="family_setup_title">Dieses Telefon mit einem Eltern-Telefon verknüpfen</string>
-    <string name="family_setup_body">Tippe auf die Schaltfläche, um einen 8-stelligen Code zu erhalten. Gib den Code auf dem Eltern-Telefon in Netlock Parent ein.</string>
+    <string name="family_setup_body">Tippe auf die Schaltfläche, um einen 8-stelligen Code zu erhalten. Gib den Code auf dem Eltern-Telefon in Netlock (Eltern-Modus) ein.</string>
     <string name="family_get_code">Link-Code holen</string>
     <string name="family_getting_code">Code wird geholt…</string>
     <string name="family_code_title">Gib diesen Code auf dem Eltern-Telefon ein</string>

@@ -9,10 +9,14 @@ struct ChildAlert: Identifiable, Equatable {
     let event: ChildEvent
 }
 
-/// An invite code for a second parent phone.
-struct ParentInvite: Equatable {
-    let code: String
-    let expiresAt: Date
+/// What an email sign-in or sign-up needs next.
+enum ParentAuthOutcome: Equatable {
+    /// Signed in: the parent token and child list are saved.
+    case ok
+    /// The email needs a 6-digit code. The server has sent one.
+    case verifyRequired
+    /// Nothing changed. `message` holds the reason to show.
+    case failed
 }
 
 /// State for the parent app: the parent token and the list of linked
@@ -32,6 +36,7 @@ final class ParentModel {
         static let cachedChildren = "cachedChildren"
         static let cachedExtraChildren = "cachedExtraChildren"
         static let cachedMaxChildren = "cachedMaxChildren"
+        static let accountEmail = "accountEmail"
         static func seen(_ childId: String) -> String { "seenEvents.\(childId)" }
         static func viewed(_ childId: String) -> String { "viewedEvents.\(childId)" }
     }
@@ -63,6 +68,9 @@ final class ParentModel {
     private(set) var childCount = 0
     /// Alert types this parent phone wants to receive. Saved on the server too.
     private(set) var alertFilters = AlertFilters.defaults
+    /// Email address of the parent account this family is linked to, when one
+    /// exists. nil means the family is linked without an email account yet.
+    private(set) var accountEmail: String?
     var message: String?
 
     init() {
@@ -87,6 +95,7 @@ final class ParentModel {
         if token != nil {
             extraChildren = max(0, defaults.integer(forKey: Key.cachedExtraChildren))
             maxChildren = Self.baseChildLimit + extraChildren
+            accountEmail = defaults.string(forKey: Key.accountEmail)
         }
         ParentNotifier.onForegroundPush = { [weak self] childId, eventId in
             self?.markPushedSeen(childId: childId, eventId: eventId)
@@ -127,12 +136,14 @@ final class ParentModel {
         maxChildren = Self.baseChildLimit
         childCount = 0
         alertFilters = .defaults
+        accountEmail = nil
         ParentKeychain.set(nil, for: Key.tokenAccount)
         defaults.removeObject(forKey: Key.token)
         defaults.removeObject(forKey: Key.tokenExpiresAt)
         defaults.removeObject(forKey: Key.cachedChildren)
         defaults.removeObject(forKey: Key.cachedExtraChildren)
         defaults.removeObject(forKey: Key.cachedMaxChildren)
+        defaults.removeObject(forKey: Key.accountEmail)
     }
 
     /// Ends this phone's server link and removes its push device, then forgets
@@ -230,59 +241,213 @@ final class ParentModel {
         }
     }
 
-    /// Joins an existing family with an invite code from another parent phone.
-    func join(code: String, parentName: String) async -> Bool {
+    // MARK: - Email account
+
+    /// Clean, lower-case email text for the server and for display.
+    static func cleanEmail(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// Makes a new parent account and asks the server to email a 6-digit code.
+    /// When this phone is already linked, the account attaches to this family.
+    @discardableResult
+    func signUp(email rawEmail: String, password: String, name: String?) async -> ParentAuthOutcome {
+        guard let api else {
+            message = "The server address is not valid."
+            return .failed
+        }
+        let email = Self.cleanEmail(rawEmail)
+        guard email.contains("@"), email.contains("."), email.count <= 254 else {
+            message = "Enter a valid email address."
+            return .failed
+        }
+        guard password.count >= 8 else {
+            message = "Use at least 8 characters for the password."
+            return .failed
+        }
+        let clean = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            _ = try await api.signup(
+                email: email,
+                password: password,
+                name: clean.isEmpty ? nil : clean,
+                token: token
+            )
+            message = nil
+            return .verifyRequired
+        } catch is CancellationError {
+            return .failed
+        } catch {
+            message = error.localizedDescription
+            return .failed
+        }
+    }
+
+    /// Confirms the 6-digit code from the signup email and signs this phone in.
+    @discardableResult
+    func verifyEmail(email rawEmail: String, code rawCode: String) async -> Bool {
         guard let api else {
             message = "The server address is not valid."
             return false
         }
-        let cleaned = code.uppercased().filter { $0.isLetter || $0.isNumber }
-        guard cleaned.count == 8 else {
-            message = "Enter the 8-character invite code shown on the parent phone."
+        let email = Self.cleanEmail(rawEmail)
+        let code = rawCode.filter { $0.isNumber }
+        guard code.count == 6 else {
+            message = "Enter the 6-digit code from the email."
             return false
         }
-        let name = parentName.trimmingCharacters(in: .whitespacesAndNewlines)
         isWorking = true
         defer { isWorking = false }
         do {
-            let response = try await api.join(code: cleaned, parentName: name.isEmpty ? FamilyLinkController.deviceName : name)
-            saveToken(response.token, expiresAt: response.expiresAt)
-            if let list = response.children {
-                children = list
-            }
-            childCount = children.count
-            for child in children {
-                seedSeenIfNeeded(child)
-            }
-            message = nil
-            await registerPush()
+            let response = try await api.verify(email: email, code: code)
+            await completeAuth(response, email: email)
             return true
         } catch is CancellationError {
             return false
         } catch {
-            handle(error)
+            message = error.localizedDescription
             return false
         }
     }
 
-    /// Makes a 10-minute invite code for a second parent phone.
-    func createInvite() async -> ParentInvite? {
-        guard let api, let token else { return nil }
+    /// Sends a fresh 6-digit verify code to this email address.
+    @discardableResult
+    func resendCode(email rawEmail: String) async -> Bool {
+        guard let api else {
+            message = "The server address is not valid."
+            return false
+        }
+        let email = Self.cleanEmail(rawEmail)
+        guard email.contains("@") else {
+            message = "Enter a valid email address."
+            return false
+        }
         isWorking = true
         defer { isWorking = false }
         do {
-            let response = try await api.invite(token: token)
+            try await api.resend(email: email)
             message = nil
-            return ParentInvite(
-                code: response.code,
-                expiresAt: Date().addingTimeInterval(TimeInterval(response.expiresIn))
-            )
+            return true
         } catch is CancellationError {
-            return nil
+            return false
         } catch {
-            handle(error)
-            return nil
+            message = error.localizedDescription
+            return false
         }
+    }
+
+    /// Signs in to a parent account with email and password. A wrong password
+    /// keeps this phone as it is; an unverified email returns `.verifyRequired`.
+    @discardableResult
+    func signIn(email rawEmail: String, password: String) async -> ParentAuthOutcome {
+        guard let api else {
+            message = "The server address is not valid."
+            return .failed
+        }
+        let email = Self.cleanEmail(rawEmail)
+        guard email.contains("@"), email.contains(".") else {
+            message = "Enter a valid email address."
+            return .failed
+        }
+        guard !password.isEmpty else {
+            message = "Enter your password."
+            return .failed
+        }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let response = try await api.login(email: email, password: password)
+            await completeAuth(response, email: email)
+            return .ok
+        } catch is CancellationError {
+            return .failed
+        } catch let error as ParentAPIError where error.verifyRequired {
+            message = nil
+            return .verifyRequired
+        } catch {
+            message = error.localizedDescription
+            return .failed
+        }
+    }
+
+    /// Asks the server to email a 6-digit password reset code. The server
+    /// answers the same way whether or not the email has an account.
+    @discardableResult
+    func requestPasswordReset(email rawEmail: String) async -> Bool {
+        guard let api else {
+            message = "The server address is not valid."
+            return false
+        }
+        let email = Self.cleanEmail(rawEmail)
+        guard email.contains("@"), email.contains(".") else {
+            message = "Enter a valid email address."
+            return false
+        }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await api.requestReset(email: email)
+            message = nil
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            message = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Sets a new password with the 6-digit reset code. Other parent phones in
+    /// the family are signed out by the server; this phone gets a new token.
+    @discardableResult
+    func resetPassword(email rawEmail: String, code rawCode: String, newPassword: String) async -> Bool {
+        guard let api else {
+            message = "The server address is not valid."
+            return false
+        }
+        let email = Self.cleanEmail(rawEmail)
+        let code = rawCode.filter { $0.isNumber }
+        guard code.count == 6 else {
+            message = "Enter the 6-digit code from the email."
+            return false
+        }
+        guard newPassword.count >= 8 else {
+            message = "Use at least 8 characters for the new password."
+            return false
+        }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let response = try await api.confirmReset(email: email, code: code, newPassword: newPassword)
+            await completeAuth(response, email: email)
+            message = "Password changed. Other parent phones must sign in again."
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            message = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Saves the token and child list from a verify, sign-in or reset answer,
+    /// then loads the family so capacity and account state are fresh.
+    private func completeAuth(_ response: AuthResponse, email: String) async {
+        saveToken(response.token, expiresAt: response.expiresAt)
+        if let list = response.children {
+            children = list
+        }
+        childCount = children.count
+        for child in children {
+            seedSeenIfNeeded(child)
+        }
+        accountEmail = email
+        defaults.set(email, forKey: Key.accountEmail)
+        message = nil
+        await registerPush()
+        await refresh(silent: true)
     }
 
     /// Redeems a one-time extra-child code for this family. Returns the amount
@@ -433,6 +598,13 @@ final class ParentModel {
             extraChildren = max(0, response.extraChildren ?? 0)
             maxChildren = Self.baseChildLimit + extraChildren
             childCount = response.childCount ?? response.children.count
+            let email = (response.accountEmail ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            accountEmail = email.isEmpty ? nil : email
+            if let accountEmail {
+                defaults.set(accountEmail, forKey: Key.accountEmail)
+            } else {
+                defaults.removeObject(forKey: Key.accountEmail)
+            }
             saveCapacity()
             if let filters = response.alertFilters {
                 alertFilters = filters

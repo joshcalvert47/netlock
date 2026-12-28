@@ -1,7 +1,9 @@
 # Netlock
 
 On-device protection for iPhone: a DNS-filtering VPN, Screen Time adult filtering, and a
-Safari content blocker. No account, no backend, no analytics.
+Safari content blocker. The child phone needs no account. There is no analytics. Parent
+mode links phones through a small Cloudflare Worker, and a parent can sign in there with
+an email account.
 
 ## Requirements
 
@@ -261,17 +263,22 @@ Setup:
 2. On the child iPhone: Netlock -> Settings -> Family link -> Link to a Parent.
    (Android: Netlock -> Settings -> Family link.)
    Tap **Get Link Code**. The phone shows an 8-character code for 10 minutes.
-3. On the parent iPhone: Netlock Parent → **+** → type the code → **Add Child**.
-   Repeat for each child; every code adds to the same family.
+3. On the parent iPhone: open Netlock, set it up as **Parent** → **+** → type the
+   code → **Add Child**. Repeat for each child; every code adds to the same family.
 4. The child phone shows **Linked to <parent name>**. It checks for changes
 automatically while the app is open, on each background refresh, and at once
 when a push arrives from the family server. When a parent change is applied,
 the child phone shows a **Synced with parent** notification and a matching
 line in the family link sheet. Without push it still works by polling.
    The parent app code is open source and lives under `IOS/Netlock/Parent`.
-5. A second parent phone can join the same family: **Settings -> Add Another
-   Parent** shows an 8-character invite code, and **Join a Family** on the other
-   parent phone joins with that code.
+5. To sign in with an email account, open **Settings -> Parent phones** on a
+   linked parent phone and tap **Create Account**. The Worker mails a 6-digit
+   code to confirm the email. A second parent phone joins the same family by
+   setting itself up as **Parent** and choosing **Sign In** with the same email
+   and password. **Forgot password** mails a reset code; a new password ends
+   every old parent phone session. Invite codes are gone. Email sending needs
+   the Worker secret `RESEND_API_KEY` and `MAIL_FROM` (see `worker/README.md`);
+   a family without an account keeps working with its parent token.
 
 What the parent app can see and change for each child:
 

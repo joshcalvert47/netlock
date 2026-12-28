@@ -327,7 +327,8 @@ data class ChildrenPage(
     val extraChildren: Int = 0,
     val maxChildren: Int = 2,
     val childCount: Int = children.size,
-    val alertFilters: ParentAlertFilters = ParentAlertFilters()
+    val alertFilters: ParentAlertFilters = ParentAlertFilters(),
+    val accountEmail: String? = null
 )
 
 data class ClaimResult(
@@ -340,7 +341,13 @@ data class ClaimResult(
 
 data class TokenResult(val token: String, val expiresAt: Long, val familyId: String)
 
-data class InviteResult(val code: String, val expiresIn: Int)
+/** The answer to a sign-in, email verify, or password reset. */
+data class AuthResult(
+    val token: String,
+    val expiresAt: Long = 0,
+    val familyId: String = "",
+    val children: List<ChildRecord> = emptyList()
+)
 
 data class AnswerResult(val request: SiteRequest?, val settings: ChildSettings?)
 
@@ -387,9 +394,51 @@ object ParentAPI {
             extraChildren = extra,
             maxChildren = 2 + extra,
             childCount = data.optInt("childCount", children.size),
-            alertFilters = ParentAlertFilters.fromJson(data.optJSONObject("alertFilters"))
+            alertFilters = ParentAlertFilters.fromJson(data.optJSONObject("alertFilters")),
+            accountEmail = if (data.has("accountEmail") && !data.isNull("accountEmail")) {
+                data.optString("accountEmail").takeIf { it.isNotBlank() }
+            } else null
         )
     }
+
+    // MARK: - Email account
+
+    /** Makes a new parent account. With a parent token, the account attaches to that family. */
+    suspend fun signup(email: String, password: String, name: String?, token: String?) {
+        val body = JSONObject().put("email", email).put("password", password)
+        if (!name.isNullOrBlank()) body.put("name", name)
+        send("POST", "/auth/signup", token, body)
+    }
+
+    suspend fun verifyEmail(email: String, code: String): AuthResult {
+        val body = JSONObject().put("email", email).put("code", code)
+        return parseAuthResult(send("POST", "/auth/verify", null, body))
+    }
+
+    suspend fun resendCode(email: String) {
+        send("POST", "/auth/resend", null, JSONObject().put("email", email))
+    }
+
+    suspend fun login(email: String, password: String): AuthResult {
+        val body = JSONObject().put("email", email).put("password", password)
+        return parseAuthResult(send("POST", "/auth/login", null, body))
+    }
+
+    suspend fun requestReset(email: String) {
+        send("POST", "/auth/reset/request", null, JSONObject().put("email", email))
+    }
+
+    suspend fun confirmReset(email: String, code: String, newPassword: String): AuthResult {
+        val body = JSONObject().put("email", email).put("code", code).put("newPassword", newPassword)
+        return parseAuthResult(send("POST", "/auth/reset/confirm", null, body))
+    }
+
+    private fun parseAuthResult(data: JSONObject): AuthResult = AuthResult(
+        token = data.optString("token"),
+        expiresAt = data.optLong("expiresAt", 0),
+        familyId = data.optString("familyId"),
+        children = data.optJSONArray("children")?.let(::parseChildren) ?: emptyList()
+    )
 
     /** Redeems a one-time extra-child code for this family. */
     suspend fun redeemExtraChildCode(token: String, code: String): RedeemResult {
@@ -555,26 +604,6 @@ object ParentAPI {
         return RestoreResult(
             settings = ChildSettings.fromJson(data.optJSONObject("settings") ?: JSONObject()),
             backups = parseBackups(data.optJSONArray("backups"))
-        )
-    }
-
-    suspend fun invite(token: String): InviteResult {
-        val data = send("POST", "/family/invite", token, JSONObject())
-        return InviteResult(
-            code = data.optString("code"),
-            expiresIn = data.optInt("expiresIn", 600)
-        )
-    }
-
-    suspend fun joinFamily(code: String, parentName: String): ClaimResult {
-        val body = JSONObject().put("code", code).put("parentName", parentName)
-        val data = send("POST", "/family/join", null, body)
-        return ClaimResult(
-            token = data.optString("token"),
-            expiresAt = data.optLong("expiresAt", 0),
-            childId = "",
-            child = null,
-            children = data.optJSONArray("children")?.let(::parseChildren) ?: emptyList()
         )
     }
 

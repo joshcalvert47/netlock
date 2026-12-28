@@ -10,8 +10,7 @@ struct ParentSettingsView: View {
 
     @State private var showDisconnect = false
     @State private var showDeleteFamily = false
-    @State private var invite: ParentInvite?
-    @State private var inviteWorking = false
+    @State private var showCreateAccount = false
     @State private var authStatus: UNAuthorizationStatus = .notDetermined
     @AppStorage("protectThisPhone") private var protectThisPhone = false
     @AppStorage("didCompleteOnboarding") private var didCompleteOwnSetup = false
@@ -186,45 +185,30 @@ struct ParentSettingsView: View {
                 // MARK: Family
                 if model.isPaired {
                     ParentCardGroup(
-                        title: "Family",
-                        footer: "An invite code links another parent phone to this family. It works once and expires after 10 minutes. Reset other links if a parent phone is lost."
+                        title: "Parent phones",
+                        footer: "Another parent phone joins in the same Netlock app: set it up as Parent, then sign in with the same email and password. Reset other links if a parent phone is lost."
                     ) {
-                        if let invite {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(spacedCode(invite.code))
-                                    .font(.system(.largeTitle, design: .monospaced, weight: .bold))
-                                    .foregroundStyle(ParentTheme.accent)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 12)
-                                    .background(ParentTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                    .textSelection(.enabled)
-                                    .accessibilityLabel("Invite code \(invite.code.map(String.init).joined(separator: " "))")
-                                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                                    let left = max(0, Int(invite.expiresAt.timeIntervalSinceNow.rounded(.up)))
-                                    Text(left > 0
-                                         ? String(format: "Code expires in %d:%02d", left / 60, left % 60)
-                                         : "Code expired. Tap Add Another Parent for a new one.")
-                                        .font(.system(.footnote, weight: .semibold))
-                                        .foregroundStyle(left > 0 ? ParentTheme.body : ParentTheme.red)
-                                        .monospacedDigit()
-                                }
-                                Text("On the other parent phone, open Netlock Parent, tap Join a Family, and type this code.")
-                                    .font(.system(.footnote, weight: .semibold))
-                                    .foregroundStyle(ParentTheme.body)
-                                    .fixedSize(horizontal: false, vertical: true)
+                        if let email = model.accountEmail {
+                            ParentStatusRow(
+                                symbol: "envelope.fill",
+                                title: "Signed in as",
+                                value: email,
+                                isOn: true
+                            )
+                        } else {
+                            ParentNoticeCard(
+                                symbol: "envelope.badge",
+                                tint: ParentTheme.orange,
+                                title: "No account yet",
+                                message: "This family was linked before parent accounts existed. Create an account to sign in on another parent phone or to recover this family on a new phone."
+                            )
+                            Button {
+                                showCreateAccount = true
+                            } label: {
+                                Text("Create Account")
                             }
+                            .buttonStyle(ParentGlassButtonStyle(prominent: false))
                         }
-                        Button {
-                            Task {
-                                inviteWorking = true
-                                invite = await model.createInvite()
-                                inviteWorking = false
-                            }
-                        } label: {
-                            Text(invite == nil ? (inviteWorking ? "Making a code…" : "Add Another Parent") : "Get a New Code")
-                        }
-                        .buttonStyle(ParentGlassButtonStyle(prominent: false))
-                        .disabled(inviteWorking)
 
                         Divider()
 
@@ -477,6 +461,10 @@ struct ParentSettingsView: View {
                 ParentOwnerView(workerURL: model.workerURL)
                     .presentationDetents([.large])
             }
+            .sheet(isPresented: $showCreateAccount) {
+                CreateAccountView()
+                    .presentationDetents([.large])
+            }
             .confirmationDialog(
                 "Reset other parent links?",
                 isPresented: $showResetParents,
@@ -484,14 +472,12 @@ struct ParentSettingsView: View {
             ) {
                 Button("Reset Other Parent Links", role: .destructive) {
                     Task {
-                        if await model.resetOtherParents() {
-                            invite = nil
-                        }
+                        _ = await model.resetOtherParents()
                     }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This removes every other parent phone from the family. This phone stays linked. Other parent phones must join again with a new invite code.")
+                Text("This removes every other parent phone from the family. This phone stays linked. Other parent phones must sign in again with the email and password.")
             }
             .confirmationDialog(
                 "Turn off protection on this phone?",
@@ -564,10 +550,6 @@ struct ParentSettingsView: View {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             showOwner = true
         }
-    }
-
-    private func spacedCode(_ code: String) -> String {
-        code.map(String.init).joined(separator: " ")
     }
 
     private func alertBinding(_ kinds: [String]) -> Binding<Bool> {

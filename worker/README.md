@@ -114,7 +114,7 @@ existing KV namespace and its data; do only steps 4 to 7.
 1. On the child iPhone, open Netlock → Settings → Family link → Link to a
    Parent and tap **Get Link Code**.
 2. The child phone shows an 8-character code and a 10-minute countdown.
-3. On the parent iPhone, open Netlock Parent and tap **+**. Type the code and
+3. On the parent iPhone, open Netlock in Parent mode and tap **+**. Type the code and
    tap **Add Child**.
 4. The first code creates the family and returns a parent token. Every later
    code adds another child to the same family. The parent app keeps the token
@@ -136,6 +136,25 @@ existing KV namespace and its data; do only steps 4 to 7.
    A family can hold at most 500 extra places.
 6. Sign out of the Owner screen when done. Changing `OWNER_PASSWORD_HASH` ends
    every owner session.
+
+## Parent email accounts (sign up, verify, sign in, forgot password)
+
+Accounts are optional. The Worker needs a mail sender for the `/auth/*` routes:
+
+| Secret | Used for |
+|---|---|
+| `RESEND_API_KEY` | Resend API key. The free plan sends 100 emails a day and 3,000 a month. |
+| `MAIL_FROM` | Sender address, for example `Netlock <no-reply@your-domain>`. Without it the Worker uses `Netlock <onboarding@resend.dev>`, which can only send to your own Resend account email. |
+
+First apply the new tables: run `wrangler d1 execute netlock-admin --remote --file=schema.sql`
+(or paste `schema.sql` into the D1 console) so `accounts` and `email_codes`
+exist. Codes are 6 digits and live 10 minutes. Five wrong tries end a code.
+
+**Moving to Workers Paid email later:** buy the Workers Paid plan, add a
+Cloudflare Email Service sending domain, and add a send Email binding named
+`EMAIL` in `wrangler.toml`. The Worker uses `EMAIL` when `RESEND_API_KEY` is not
+set, so you only need to remove the `RESEND_API_KEY` secret. Workers Paid
+includes 3,000 emails a month, then $0.35 per 1,000.
 
 ## Push (APNs and FCM)
 
@@ -188,8 +207,26 @@ refused with 401. Request bodies over 64 KB get 413.
   to an existing family). Returns `{ token, expiresAt, familyId, childId, child, children }`.
   5 guesses per code, 20 wrong codes per IP per hour, 409 if another claim holds the code.
 - `GET /children` - parent lists every linked child, also returns `expiresAt`,
-  `renewSoon`, `extraChildren`, `maxChildren`, `childCount` and this phone's
-  alert filters. `maxChildren` is `2 + extraChildren`.
+  `renewSoon`, `extraChildren`, `maxChildren`, `childCount`, `accountEmail`
+  (null when the family has no account yet) and this phone's alert filters.
+  `maxChildren` is `2 + extraChildren`.
+- `POST /auth/signup` - body `{ email, password, name? }` with an optional parent
+  bearer to attach a linked family. Mails a 6-digit verify code and returns
+  `{ ok, email, verifyRequired: true }`. 409 when the email or family already
+  has an account.
+- `POST /auth/verify` - body `{ email, code }`. Marks the email verified and
+  returns `{ token, expiresAt, familyId, children }`.
+- `POST /auth/resend` - body `{ email }`. Mails a fresh verify code when the
+  account exists and is not verified. Always answers `{ ok: true }`.
+- `POST /auth/login` - body `{ email, password }`. Returns
+  `{ token, expiresAt, familyId, children }`. 401 wrong email or password, 403
+  `{ error, verifyRequired: true }` when the email is not verified yet (a fresh
+  code is mailed), 429 after too many tries.
+- `POST /auth/reset/request` - body `{ email }`. Mails a 6-digit reset code when
+  the account exists. Always answers `{ ok: true }`.
+- `POST /auth/reset/confirm` - body `{ email, code, newPassword }`. Sets the new
+  password, ends every old parent phone session in the family and returns
+  `{ token, expiresAt, familyId, children }`.
 - `POST /family/redeem` - parent redeems an extra-child code. Body `{ code }`.
   Returns `{ extraChildren, totalExtraChildren, maxChildren, childCount }`.
   A retry by the family that already used the code returns 200 with
@@ -232,11 +269,11 @@ refused with 401. Request bodies over 64 KB get 413.
   `{ code, record }` once. Only the hash is stored.
 - `POST /owner/codes/{id}/revoke` - revokes an unused code. A used code cannot
   be revoked.
-- `POST /family/invite` - makes an 8-character code for a second parent phone.
-- `POST /family/join` - body `{ code, parentName }`. Joins that parent phone to
-  the family. Returns `{ token, expiresAt, familyId, children }`.
+- `POST /family/invite` and `POST /family/join` are removed and answer `410`.
+  A second parent phone joins by signing in with the family's email and
+  password on the same app, in Parent mode.
 - `POST /family/reset-parents` - removes every other parent phone. This phone stays linked.
-- `POST /family/delete` - deletes the family, all children, tokens and push devices.
+- `POST /family/delete` - deletes the family, all children, tokens, push devices, its account and its email codes.
 - `GET /sync` - child reads link state, parent name, settings and `requests`.
 - `POST /status` - child reports filter state, counts, optional `screenMinutes`,
   leak check, app version and last seen. The worker adds daily totals for the
@@ -327,7 +364,8 @@ refused with 401. Request bodies over 64 KB get 413.
 - `family:{familyId}:parent:{deviceId}` - parent phone marker.
 - `family:{familyId}:push:{deviceId}` - parent push token.
 - `family:{familyId}:alerts:{deviceId}` - alert filters for one parent phone.
-- `invite:{code}` - 10-minute invite code for a second parent.
+- `signupip:{ip}`, `resendip:{ip}`, `resetip:{ip}`, `loginfail:email:{hash}`,
+  `loginfail:ip:{ip}` - short-lived limits for parent email accounts.
 - `child:{childId}:meta` - child name, platform, model, secret hash, family id.
 - `child:{childId}:settings` - the settings record above.
 - `child:{childId}:status` - last reported state.
@@ -347,3 +385,5 @@ refused with 401. Request bodies over 64 KB get 413.
 - `extra_child_codes` - code id, code hash, amount, private note, times and the family that redeemed it.
 - `family_credits` - total extra places for each family.
 - `owner_audit` - login, logout, code created, code revoked and code redeemed events. It holds no owner password or full code.
+- `accounts` - parent email account: email, name, salted PBKDF2 password hash, family id, verify time.
+- `email_codes` - hashed 6-digit verify and reset codes with expiry and wrong-try count.

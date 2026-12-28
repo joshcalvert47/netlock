@@ -5,6 +5,33 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker from "./src/index.js";
 
+// Resend is the mail sender. Tests capture calls and read the 6-digit code.
+const sentMails = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const url = typeof input === "string" ? input : input.url;
+  if (url.startsWith("https://api.resend.com/")) {
+    const payload = JSON.parse(init?.body || "{}");
+    sentMails.push(payload);
+    return new Response(JSON.stringify({ id: `test-mail-${sentMails.length}` }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+  return realFetch(input, init);
+};
+
+function lastCodeFor(email, subjectPart) {
+  for (let i = sentMails.length - 1; i >= 0; i -= 1) {
+    const mail = sentMails[i];
+    if (!Array.isArray(mail.to) || !mail.to.includes(email)) continue;
+    if (subjectPart && !String(mail.subject || "").includes(subjectPart)) continue;
+    const match = String(mail.text || "").match(/\b(\d{6})\b/);
+    if (match) return match[1];
+  }
+  return null;
+}
+
 const SCHEMA = readFileSync(new URL("./schema.sql", import.meta.url), "utf8");
 
 class MemoryD1Statement {
@@ -103,7 +130,13 @@ class MemoryKV {
   }
 }
 
-const env = { NETLOCK: new MemoryKV(), ADMIN_DB: new MemoryD1(), OWNER_PASSWORD_HASH: OWNER_HASH };
+const env = {
+  NETLOCK: new MemoryKV(),
+  ADMIN_DB: new MemoryD1(),
+  OWNER_PASSWORD_HASH: OWNER_HASH,
+  RESEND_API_KEY: "test-resend-key",
+  MAIL_FROM: "Netlock <test@netlock.local>",
+};
 let failures = 0;
 const pending = [];
 const ctx = { waitUntil(promise) { pending.push(promise); } };
@@ -138,6 +171,23 @@ function childHeaders(child) {
 
 async function childCall(method, path, child, body, extra = {}) {
   return call(method, path, { body, headers: childHeaders(child), ...extra });
+}
+
+let authIpCounter = 0;
+function authIp() {
+  authIpCounter += 1;
+  return `20.0.${Math.floor(authIpCounter / 250)}.${(authIpCounter % 250) + 1}`;
+}
+
+async function signUp(email, password, { token, ip } = {}) {
+  return call("POST", "/auth/signup", { body: { email, password }, token, ip: ip || authIp() });
+}
+
+async function signUpVerified(email, password, { token, ip } = {}) {
+  const res = await signUp(email, password, { token, ip });
+  if (res.status !== 200) return res;
+  const code = lastCodeFor(email, "verification");
+  return call("POST", "/auth/verify", { body: { email, code }, ip: ip || authIp() });
 }
 
 let startIpCounter = 0;
@@ -634,25 +684,42 @@ check("old family can no longer read the moved child", oldRead.status === 404);
 const newRead = await call("GET", `/child/${childE.childId}`, { token: familyTwo.data.token });
 check("new family can read the moved child", newRead.status === 200);
 
-// 12b. Second parent: invite and join the same family.
-const invite = await call("POST", "/family/invite", { token });
-check("parent can make an invite code", invite.status === 200 && invite.data.code?.length === 8);
-const badJoin = await call("POST", "/family/join", { body: { code: "ZZZZZZZZ" }, ip: "8.8.8.8" });
-check("wrong invite code is refused", badJoin.status === 404);
-const join = await call("POST", "/family/join", { body: { code: invite.data.code, parentName: "Dad's iPhone" }, ip: "8.8.8.8" });
-const firstParentList = await call("GET", "/children", { token });
-check("second parent joins the family", join.status === 200 && !!join.data.token && join.data.token !== token && join.data.children.length === firstParentList.data.children.length);
-const joinList = await call("GET", "/children", { token: join.data.token });
-check("second parent sees the same children", joinList.status === 200 && joinList.data.children.length === firstParentList.data.children.length);
-const joinReuse = await call("POST", "/family/join", { body: { code: invite.data.code }, ip: "8.8.8.8" });
-check("invite code works once", joinReuse.status === 404);
-const secondFamily = await call("POST", "/family/join", { body: { code: "ZZZZZZZZ" }, ip: "8.8.8.8" });
-check("bad invite still refused", secondFamily.status === 404);
+// 12b. Parent accounts: sign up, verify by email code, sign in.
+const accountEmail = "parent@example.com";
+const accountPassword = "correct-horse-9";
+const badSignup = await signUp("not-an-email", accountPassword);
+check("signup needs a valid email", badSignup.status === 400);
+const weakSignup = await signUp("weak@example.com", "short");
+check("signup needs an 8-character password", weakSignup.status === 400);
+const signup = await signUp(accountEmail, accountPassword);
+check("signup creates an account and mails a 6-digit code", signup.status === 200 && signup.data.verifyRequired === true && !!lastCodeFor(accountEmail, "verification"));
+const duplicateSignup = await signUp(accountEmail, accountPassword);
+check("signup refuses an existing email", duplicateSignup.status === 409);
+const earlyLogin = await call("POST", "/auth/login", { body: { email: accountEmail, password: accountPassword }, ip: authIp() });
+check("login before verify asks for the code", earlyLogin.status === 403 && earlyLogin.data.verifyRequired === true && !!lastCodeFor(accountEmail, "verification"));
+const wrongCode = await call("POST", "/auth/verify", { body: { email: accountEmail, code: "000000" }, ip: authIp() });
+check("wrong verify code is refused", wrongCode.status === 400);
+const resend = await call("POST", "/auth/resend", { body: { email: accountEmail }, ip: authIp() });
+check("resend always answers ok", resend.status === 200 && resend.data.ok === true);
+const verifyCode = lastCodeFor(accountEmail, "verification");
+const verified = await call("POST", "/auth/verify", { body: { email: accountEmail, code: verifyCode }, ip: authIp() });
+check("verify email signs the phone in", verified.status === 200 && !!verified.data.token && !!verified.data.familyId && Array.isArray(verified.data.children));
+const verifyAgain = await call("POST", "/auth/verify", { body: { email: accountEmail, code: verifyCode }, ip: authIp() });
+check("a verified email cannot be verified again", verifyAgain.status === 409);
+const wrongLogin = await call("POST", "/auth/login", { body: { email: accountEmail, password: "wrong-password" }, ip: authIp() });
+check("wrong password is refused", wrongLogin.status === 401);
+const login = await call("POST", "/auth/login", { body: { email: accountEmail, password: accountPassword }, ip: authIp() });
+check("login signs in on a second phone", login.status === 200 && !!login.data.token && login.data.familyId === verified.data.familyId && login.data.token !== verified.data.token);
+const loginList = await call("GET", "/children", { token: login.data.token });
+check("second signed-in phone sees the same family", loginList.status === 200 && loginList.data.accountEmail === accountEmail);
+const oldInvite = await call("POST", "/family/invite", { token });
+const oldJoin = await call("POST", "/family/join", { body: { code: "ABCDEFGH" }, ip: "8.8.8.8" });
+check("invite and join routes are gone", oldInvite.status === 410 && oldJoin.status === 410);
 
 // 12c. Parent token refresh and revoke.
-const refreshed = await call("POST", "/parent/refresh", { token: join.data.token });
-check("parent token refresh returns a new token", refreshed.status === 200 && refreshed.data.token && refreshed.data.token !== join.data.token);
-const oldStill = await call("GET", "/children", { token: join.data.token });
+const refreshed = await call("POST", "/parent/refresh", { token: login.data.token });
+check("parent token refresh returns a new token", refreshed.status === 200 && refreshed.data.token && refreshed.data.token !== login.data.token);
+const oldStill = await call("GET", "/children", { token: login.data.token });
 check("old token works briefly after refresh", oldStill.status === 200);
 const newWorks = await call("GET", "/children", { token: refreshed.data.token });
 check("new token works", newWorks.status === 200);
@@ -672,6 +739,23 @@ const childPushBad = await call("POST", "/push", { body: { platform: "ios", toke
 check("child push needs the child secret", childPushBad.status == 401);
 const childPushRemove = await childCall("DELETE", "/push", childA);
 check("child push device can be removed", childPushRemove.status === 200);
+
+// 12e. Forgot password: the reset code sets a new password and ends old sessions.
+const resetUnknown = await call("POST", "/auth/reset/request", { body: { email: "nobody@example.com" }, ip: authIp() });
+check("reset request answers ok for an unknown email", resetUnknown.status === 200 && resetUnknown.data.ok === true);
+const resetRequest = await call("POST", "/auth/reset/request", { body: { email: accountEmail }, ip: authIp() });
+check("reset request answers ok and mails a code", resetRequest.status === 200 && !!lastCodeFor(accountEmail, "Reset"));
+const resetWrong = await call("POST", "/auth/reset/confirm", { body: { email: accountEmail, code: "000000", newPassword: "new-password-1" }, ip: authIp() });
+check("wrong reset code is refused", resetWrong.status === 400);
+const resetShort = await call("POST", "/auth/reset/confirm", { body: { email: accountEmail, code: lastCodeFor(accountEmail, "Reset"), newPassword: "short" }, ip: authIp() });
+check("reset needs an 8-character password", resetShort.status === 400);
+const resetDone = await call("POST", "/auth/reset/confirm", { body: { email: accountEmail, code: lastCodeFor(accountEmail, "Reset"), newPassword: "new-password-1" }, ip: authIp() });
+check("reset sets a new password and signs this phone in", resetDone.status === 200 && !!resetDone.data.token && resetDone.data.familyId === verified.data.familyId);
+const oldSessionAfterReset = await call("GET", "/children", { token: verified.data.token });
+check("reset ends old parent sessions on every phone", oldSessionAfterReset.status === 401 && resetDone.data.token !== verified.data.token);
+const oldPassLogin = await call("POST", "/auth/login", { body: { email: accountEmail, password: accountPassword }, ip: authIp() });
+const newPassLogin = await call("POST", "/auth/login", { body: { email: accountEmail, password: "new-password-1" }, ip: authIp() });
+check("only the new password works after reset", oldPassLogin.status === 401 && newPassLogin.status === 200 && newPassLogin.data.familyId === verified.data.familyId);
 
 // 13. Family cap: 2 children by default, plus one place from the early code.
 for (let i = 0; i < 2; i += 1) {
@@ -834,11 +918,9 @@ const thirteenthClaim = await call("POST", "/pair/claim", { body: { code: thirte
 check("child above the new cap is refused", thirteenthClaim.status === 409);
 
 // A second parent phone shares the cap and can redeem, but cannot make codes.
-const inviteSecond = await call("POST", "/family/invite", { token });
-const secondJoin = await call("POST", "/family/join", {
-  body: { code: inviteSecond.data.code, parentName: "Second parent" },
-  ip: "15.0.0.7",
-});
+// The first linked phone creates an account for its family; the second phone
+// signs in with the same email and password.
+const secondJoin = await signUpVerified("second-parent@example.com", "second-parent-pw", { token, ip: "15.0.0.7" });
 const secondToken = secondJoin.data.token;
 const secondList = await call("GET", "/children", { token: secondToken });
 check("second parent sees the same cap", secondList.status === 200 && secondList.data.maxChildren === 5);
@@ -1073,12 +1155,17 @@ check("alert filters can be changed", savedFilters.status === 200 && savedFilter
 const listedFilters = await call("GET", "/children", { token: featureToken });
 check("children list carries alert filters", listedFilters.data.alertFilters?.pin === false);
 
-// Reset other parent phones keeps this phone linked.
-const inviteReset = await call("POST", "/family/invite", { token: featureToken });
-const joinedReset = await call("POST", "/family/join", { body: { code: inviteReset.data.code, parentName: "Second parent" } });
+// Reset other parent phones keeps this phone linked. The first phone creates
+// the family account; the second phone signs in with it.
+const featureSignup = await signUpVerified("feature-parent@example.com", "feature-parent-pw", { token: featureToken, ip: authIp() });
+if (featureSignup.status !== 200) check("feature family account is created", false, JSON.stringify(featureSignup.data));
+const joinedReset = await call("POST", "/auth/login", {
+  body: { email: "feature-parent@example.com", password: "feature-parent-pw" },
+  ip: authIp(),
+});
 const joinedToken = joinedReset.data.token;
 const resetParents = await call("POST", "/family/reset-parents", { token: featureToken });
-check("reset other parents removes the other phone", resetParents.status === 200 && resetParents.data.removed === 1);
+check("reset other parents removes the other phones", resetParents.status === 200 && resetParents.data.removed === 2);
 const joinedAfterReset = await call("GET", "/children", { token: joinedToken });
 check("removed parent token no longer works", joinedAfterReset.status === 401);
 const keptAfterReset = await call("GET", "/children", { token: featureToken });

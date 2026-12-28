@@ -479,7 +479,7 @@
     <string name="family_phone_name_note">The parent phone shows this name. Leave it empty to use this phone\'s name.</string>
     <string name="family_phone_name_placeholder">Like Sacha\'s iPhone</string>
     <string name="family_phone_name_save">Save Phone Name</string>
-    <string name="family_setup_body">Tap the button to get an 8-character code. Type that code on the parent phone in Netlock Parent.</string>
+    <string name="family_setup_body">Tap the button to get an 8-character code. Type that code on the parent phone in Netlock (Parent mode).</string>
     <string name="family_get_code">Get Link Code</string>
     <string name="family_getting_code">Getting a code…</string>
     <string name="family_code_title">Enter this code on the parent phone</string>

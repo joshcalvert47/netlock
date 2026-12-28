@@ -13,7 +13,36 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
   accepted. The owner password is sent only to `POST /owner/login`.
 - Request bodies are limited to 64 KB; larger bodies get 413.
 - Child secret, parent token and owner token are stored hashed on the server.
-  Owner data, codes and credits live in D1 (`ADMIN_DB`).
+  Owner data, codes, family credits, parent accounts and email codes live in D1 (`ADMIN_DB`).
+- Parent accounts use email + password. Verify and reset codes are 6 digits and
+  live for 10 minutes. Passwords are stored as salted PBKDF2-SHA256 hashes.
+  Email is sent with Resend when `RESEND_API_KEY` is set, or with a Cloudflare
+  Email Service binding named `EMAIL` when it exists. `MAIL_FROM` sets the
+  sender. Without a sender the `/auth/*` routes answer 503.
+
+## Parent account endpoints
+
+- `POST /auth/signup` body `{ email, password, name? }`. Optional parent bearer
+  attaches an already-linked family to the new account. Password must be 8 to
+  128 characters. -> `200 { ok, email, verifyRequired: true }` and a 6-digit
+  code is mailed. 400 bad email or short password, 409 email already has an
+  account (or the family already has an account), 429 rate limit, 503 not set up.
+- `POST /auth/verify` body `{ email, code }` -> `200 { token, expiresAt, familyId, children }`.
+  Marks the email verified and signs this phone in. 400 wrong or expired code,
+  409 already verified, 429 too many tries (5 wrong tries end a code).
+- `POST /auth/resend` body `{ email }` -> `200 { ok: true }` always. Sends a
+  fresh verify code only when the account exists and is not verified. 10 per IP
+  per hour: 429.
+- `POST /auth/login` body `{ email, password }` -> `200 { token, expiresAt, familyId, children }`.
+  401 wrong email or password, 403 `{ error, verifyRequired: true }` when the
+  email is not verified (a fresh code is mailed), 429 after 5 wrong tries per
+  email or 20 per IP in 15 minutes.
+- `POST /auth/reset/request` body `{ email }` -> `200 { ok: true }` always. Mails
+  a reset code only when the account exists. 10 per IP per hour: 429.
+- `POST /auth/reset/confirm` body `{ email, code, newPassword }` ->
+  `200 { token, expiresAt, familyId, children }`. Sets the new password, marks
+  the email verified, and ends every old parent phone session in the family.
+  400 wrong or expired code or short password, 429 too many tries.
 
 ## Owner endpoints
 
@@ -53,7 +82,7 @@ login returns 503.
   `expiresAt` = ms since 1970. `renewSoon` true when under 30 days are left.
   `extraChildren` is the total of redeemed codes for this family.
   `maxChildren` is `2 + extraChildren`. `childCount` is the number of linked
-  children. `alertFilters` holds booleans for `request`, `setting`, `pin`,
+  children. `accountEmail` is the account email for this family, or null. `alertFilters` holds booleans for `request`, `setting`, `pin`,
   `tamper`, `unlink` and `parent`.
 - `POST /family/redeem` body `{ code }` -> `{ extraChildren, totalExtraChildren, maxChildren, childCount, alreadyRedeemed? }`.
   The code is trimmed to letters and digits and capitalised. It works once for
@@ -92,12 +121,13 @@ login returns 503.
   Saves which alert kinds send push to this parent phone.
 - `POST /admin/unlock` and `POST /admin/lock` are removed and answer `410`.
   Update old apps. The owner password is used only in the owner console.
-- `POST /family/invite` -> `{ code, expiresIn }`. 8-char code for a second parent.
+- `POST /family/invite` and `POST /family/join` are removed and answer `410`.
+  A second parent phone joins by signing in with the family's email and
+  password (`POST /auth/login`) on the same app, in Parent mode.
 - `POST /family/reset-parents` -> `{ ok, removed }`. Removes every other parent phone
   from the family. The phone that calls it stays linked.
-- `POST /family/join` body `{ code, parentName }` -> `{ token, expiresAt, familyId, children }`.
-- `POST /family/delete` -> `{ ok }`. Deletes the family and all children and
-  parent tokens.
+- `POST /family/delete` -> `{ ok }`. Deletes the family and all children,
+  parent tokens, the family's account and its email codes.
 
 ### Child
 - `GET /sync` -> `{ linked, name, parentName, linkedAt, settings, settingsVersion, requests, pendingPin, serverTime }`.

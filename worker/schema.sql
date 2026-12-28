@@ -77,3 +77,28 @@ BEGIN
     'Extra-child code redeemed.'
   );
 END;
+
+-- Parent email accounts. One account owns one family (accounts.family_id).
+CREATE TABLE IF NOT EXISTS accounts (
+  email TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  password_hash TEXT NOT NULL,
+  family_id TEXT NOT NULL,
+  verified_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_accounts_family
+  ON accounts(family_id);
+
+-- 6-digit codes for email verify and password reset. Stored hashed.
+CREATE TABLE IF NOT EXISTS email_codes (
+  email TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  tries INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (email, purpose)
+);

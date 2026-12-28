@@ -13,6 +13,11 @@
 //   APNS_ENV ("sandbox" for debug builds)
 //   FCM_SERVICE_ACCOUNT (the whole service account JSON as one string)
 // Without them the apps still work and fall back to polling.
+//
+// Parent email accounts: sign up, verify email, sign in and reset password use
+// 6-digit codes. Accounts and codes live in D1 (ADMIN_DB). Sending needs either
+// the RESEND_API_KEY secret (Resend free plan) or a Cloudflare Email Service
+// binding named EMAIL (Workers Paid). MAIL_FROM sets the sender address.
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LIFE_MS = 10 * 60 * 1000;
@@ -53,6 +58,18 @@ const MAX_REPORT_DAYS = 7;
 const ALERT_KINDS = ["request", "setting", "pin", "tamper", "unlink", "parent"];
 const MAX_PARENT_DEVICES = 10;
 const EVENT_DEDUPE_MS = 60 * 1000;
+const AUTH_CODE_LIFE_MS = 10 * 60 * 1000;
+const AUTH_CODE_TRIES = 5;
+const PASSWORD_MIN = 8;
+const PASSWORD_MAX = 128;
+const PASSWORD_ITERATIONS = 100000;
+const SIGNUP_IP_LIMIT = 10;
+const RESEND_IP_LIMIT = 10;
+const LOGIN_EMAIL_TRIES = 5;
+const LOGIN_IP_TRIES = 20;
+const LOGIN_WINDOW_SECONDS = 15 * 60;
+const AUTH_WINDOW_SECONDS = 60 * 60;
+const MAIL_FROM_DEFAULT = "Netlock <onboarding@resend.dev>";
 // An open site request older than this stops counting as open.
 const REQUEST_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 // Largest request body the API accepts. Every valid body is a few kilobytes.
@@ -910,6 +927,135 @@ async function ownerSession(env, request) {
   return { token, tokenHash, expiresAt: Number(row.expires_at) };
 }
 
+// MARK: - Parent email accounts
+
+function normaliseEmail(raw) {
+  const email = String(raw ?? "").trim().toLowerCase();
+  if (email.length < 3 || email.length > 254) return null;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  return email;
+}
+
+function mailIsConfigured(env) {
+  return !!env.RESEND_API_KEY || !!(env.EMAIL && typeof env.EMAIL.send === "function");
+}
+
+function authIsConfigured(env) {
+  return !!env.ADMIN_DB && mailIsConfigured(env);
+}
+
+async function hashAccountPassword(password) {
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(salt);
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt, iterations: PASSWORD_ITERATIONS, hash: "SHA-256" },
+    key,
+    256
+  );
+  return `pbkdf2_sha256$${PASSWORD_ITERATIONS}$${bytesToHex(salt)}$${bytesToHex(bits)}`;
+}
+
+async function verifyAccountPassword(password, stored) {
+  return verifyOwnerPassword(password, stored);
+}
+
+async function getAccount(env, email) {
+  if (!env.ADMIN_DB) return null;
+  try {
+    const row = await env.ADMIN_DB.prepare(
+      "SELECT email, name, password_hash, family_id, verified_at FROM accounts WHERE email = ?"
+    ).bind(email).first();
+    return row || null;
+  } catch (error) {
+    console.warn("Could not read account.");
+    return null;
+  }
+}
+
+/// Sends one account email. Uses Resend when RESEND_API_KEY is set. If the
+/// Worker has a Cloudflare Email Service binding named EMAIL, it uses that
+/// instead, so the project can move to Workers Paid email with no code change.
+async function sendAccountMail(env, to, subject, text) {
+  if (env.RESEND_API_KEY) {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
+      body: JSON.stringify({ from: env.MAIL_FROM || MAIL_FROM_DEFAULT, to: [to], subject, text }),
+    });
+    if (!response.ok) throw new Error(`Mail send failed with status ${response.status}.`);
+    return;
+  }
+  if (env.EMAIL && typeof env.EMAIL.send === "function") {
+    await env.EMAIL.send({ from: env.MAIL_FROM || MAIL_FROM_DEFAULT, to, subject, text });
+    return;
+  }
+  throw new Error("No email sender is set up.");
+}
+
+function authCodeHash(email, purpose, code) {
+  return sha256(`emailcode:${purpose}:${email}:${code}`);
+}
+
+async function issueEmailCode(env, email, purpose) {
+  const code = randomText(6, "0123456789");
+  const now = Date.now();
+  await env.ADMIN_DB.prepare(
+    "INSERT INTO email_codes (email, purpose, code_hash, expires_at, tries, created_at) VALUES (?, ?, ?, ?, 0, ?) " +
+      "ON CONFLICT(email, purpose) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, tries = 0, created_at = excluded.created_at"
+  ).bind(email, purpose, await authCodeHash(email, purpose, code), now + AUTH_CODE_LIFE_MS, now).run();
+  return code;
+}
+
+/// Checks a 6-digit code. Wrong guesses are counted in D1; 5 wrong tries end
+/// the code. Returns "ok", "wrong" or "too_many".
+async function checkEmailCode(env, email, purpose, rawCode) {
+  const code = String(rawCode ?? "").replace(/[^0-9]/g, "");
+  const row = await env.ADMIN_DB.prepare(
+    "SELECT code_hash, expires_at, tries FROM email_codes WHERE email = ? AND purpose = ?"
+  ).bind(email, purpose).first();
+  if (!row || Number(row.expires_at) <= Date.now()) return "wrong";
+  if (Number(row.tries) >= AUTH_CODE_TRIES) return "too_many";
+  if (!timingSafeEqual(String(row.code_hash), await authCodeHash(email, purpose, code))) {
+    await env.ADMIN_DB.prepare(
+      "UPDATE email_codes SET tries = tries + 1 WHERE email = ? AND purpose = ?"
+    ).bind(email, purpose).run();
+    return "wrong";
+  }
+  return "ok";
+}
+
+async function deleteEmailCode(env, email, purpose) {
+  await env.ADMIN_DB.prepare("DELETE FROM email_codes WHERE email = ? AND purpose = ?")
+    .bind(email, purpose).run();
+}
+
+/// Ends every parent phone session in a family. Used after a password reset.
+async function endFamilyParentSessions(env, familyId) {
+  const prefix = `family:${familyId}:parent:`;
+  const memberKeys = await listKeys(env, prefix);
+  for (const key of memberKeys) {
+    const deviceId = key.slice(prefix.length);
+    const marker = await env.NETLOCK.get(key, "json");
+    if (marker && marker.hash) await env.NETLOCK.delete(keyParent(marker.hash));
+    await env.NETLOCK.delete(key);
+    await env.NETLOCK.delete(keyParentPush(familyId, deviceId));
+    await env.NETLOCK.delete(keyParentAlerts(familyId, deviceId));
+  }
+}
+
+async function startParentSession(env, familyId) {
+  const created = await createParentToken(env, familyId);
+  const children = await listChildren(env, familyId);
+  return { token: created.token, expiresAt: created.expiresAt, familyId, children };
+}
+
 function normaliseDomain(raw) {
   let name = String(raw ?? "").trim().toLowerCase();
   for (const prefix of ["https://", "http://"]) {
@@ -1198,7 +1344,11 @@ const keyMember = (familyId, childId) => `family:${familyId}:child:${childId}`;
 const keyParentMember = (familyId, deviceId) => `family:${familyId}:parent:${deviceId}`;
 const keyParentPush = (familyId, deviceId) => `family:${familyId}:push:${deviceId}`;
 const keyParentAlerts = (familyId, deviceId) => `family:${familyId}:alerts:${deviceId}`;
-const keyInvite = (code) => `invite:${code}`;
+const keyLoginEmailFail = (hash) => `loginfail:email:${hash}`;
+const keyLoginIpFail = (ip) => `loginfail:ip:${ip}`;
+const keySignupIp = (ip) => `signupip:${ip}`;
+const keyResendIp = (ip) => `resendip:${ip}`;
+const keyResetIp = (ip) => `resetip:${ip}`;
 const keyMeta = (childId) => `child:${childId}:meta`;
 const keySettings = (childId) => `child:${childId}:settings`;
 const keyStatus = (childId) => `child:${childId}:status`;
@@ -1853,6 +2003,211 @@ async function route(request, env, ctx) {
       return handleDnsQuery(request, env, url);
     }
 
+    // MARK: Parent email accounts (sign up, verify, sign in, reset password)
+
+    // Creates an email + password account and mails a 6-digit verify code.
+    // With a parent bearer token the account attaches to that linked family.
+    if (path === "/auth/signup" && method === "POST") {
+      if (!authIsConfigured(env)) return fail("Email sign-in is not set up yet.", 503);
+      const ip = request.headers.get("cf-connecting-ip") || "unknown";
+      if (await counterOver(env, keySignupIp(ip), SIGNUP_IP_LIMIT)) {
+        return fail("Too many sign-ups. Try again later.", 429);
+      }
+      const body = await readJson(request);
+      const email = normaliseEmail(body.email);
+      if (!email) return fail("Enter a valid email address.", 400);
+      const password = typeof body.password === "string" ? body.password : "";
+      if (password.length < PASSWORD_MIN) return fail("Use at least 8 characters for the password.", 400);
+      if (password.length > PASSWORD_MAX) return fail("Use a shorter password.", 400);
+      const header = request.headers.get("authorization") || "";
+      let session = null;
+      if (header.trim()) {
+        session = await parentSession(env, request);
+        if (!session) return fail("This parent link has expired. Pair this child again.", 401);
+      }
+      if (await getAccount(env, email)) {
+        return fail("An account with this email already exists. Sign in instead.", 409);
+      }
+      const now = Date.now();
+      const familyId = session ? session.familyId : randomToken().slice(0, 16);
+      if (session) {
+        const family = (await env.NETLOCK.get(keyFamily(familyId), "json")) || {
+          name: cleanName(body.name, "Parent phone"),
+          createdAt: now,
+        };
+        if (family.accountEmail) {
+          return fail("This family already has an account. Sign in with that email instead.", 409);
+        }
+        await env.NETLOCK.put(keyFamily(familyId), JSON.stringify({ ...family, accountEmail: email }));
+      } else {
+        await env.NETLOCK.put(
+          keyFamily(familyId),
+          JSON.stringify({ name: cleanName(body.name, "Parent phone"), createdAt: now, accountEmail: email })
+        );
+      }
+      try {
+        await env.ADMIN_DB.prepare(
+          "INSERT INTO accounts (email, name, password_hash, family_id, verified_at, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)"
+        ).bind(email, cleanName(body.name, ""), await hashAccountPassword(password), familyId, now, now).run();
+      } catch (error) {
+        return fail("An account with this email already exists. Sign in instead.", 409);
+      }
+      await bumpCounter(env, keySignupIp(ip), SIGNUP_IP_LIMIT, AUTH_WINDOW_SECONDS * 1000);
+      try {
+        const code = await issueEmailCode(env, email, "verify");
+        await sendAccountMail(
+          env,
+          email,
+          "Your Netlock verification code",
+          `Your Netlock verification code is ${code}.\n\nIt works for 10 minutes. If you did not sign up, ignore this email.`
+        );
+      } catch (error) {
+        return fail("Could not send the email. Try again later.", 502);
+      }
+      return ok({ ok: true, email, verifyRequired: true });
+    }
+
+    // Confirms the email with the 6-digit code and signs this phone in.
+    if (path === "/auth/verify" && method === "POST") {
+      if (!authIsConfigured(env)) return fail("Email sign-in is not set up yet.", 503);
+      const body = await readJson(request);
+      const email = normaliseEmail(body.email);
+      if (!email) return fail("Enter a valid email address.", 400);
+      const account = await getAccount(env, email);
+      if (!account) return fail("That code is wrong or has expired.", 400);
+      if (account.verified_at) return fail("This email is already verified. Sign in instead.", 409);
+      const result = await checkEmailCode(env, email, "verify", body.code);
+      if (result === "too_many") return fail("Too many tries. Tap Resend Code for a new code.", 429);
+      if (result !== "ok") return fail("That code is wrong or has expired.", 400);
+      await deleteEmailCode(env, email, "verify");
+      const now = Date.now();
+      await env.ADMIN_DB.prepare("UPDATE accounts SET verified_at = ?, updated_at = ? WHERE email = ?")
+        .bind(now, now, email).run();
+      return ok(await startParentSession(env, account.family_id));
+    }
+
+    // Mails a fresh verify code. The answer is always ok so it does not say
+    // whether an email has an account.
+    if (path === "/auth/resend" && method === "POST") {
+      if (!authIsConfigured(env)) return fail("Email sign-in is not set up yet.", 503);
+      const ip = request.headers.get("cf-connecting-ip") || "unknown";
+      if (await counterOver(env, keyResendIp(ip), RESEND_IP_LIMIT)) {
+        return fail("Too many emails requested. Try again later.", 429);
+      }
+      await bumpCounter(env, keyResendIp(ip), RESEND_IP_LIMIT, AUTH_WINDOW_SECONDS * 1000);
+      const body = await readJson(request);
+      const email = normaliseEmail(body.email);
+      if (!email) return ok({ ok: true });
+      const account = await getAccount(env, email);
+      if (account && !account.verified_at) {
+        try {
+          const code = await issueEmailCode(env, email, "verify");
+          await sendAccountMail(
+            env,
+            email,
+            "Your Netlock verification code",
+            `Your Netlock verification code is ${code}.\n\nIt works for 10 minutes. If you did not sign up, ignore this email.`
+          );
+        } catch (error) {
+          // Keep the answer the same.
+        }
+      }
+      return ok({ ok: true });
+    }
+
+    // Signs in with email and password. An unverified email gets a new code.
+    if (path === "/auth/login" && method === "POST") {
+      if (!authIsConfigured(env)) return fail("Email sign-in is not set up yet.", 503);
+      const ip = request.headers.get("cf-connecting-ip") || "unknown";
+      const body = await readJson(request);
+      const email = normaliseEmail(body.email);
+      const password = typeof body.password === "string" ? body.password : "";
+      if (!email || !password) return fail("Wrong email or password.", 401);
+      const emailFailKey = keyLoginEmailFail((await sha256(email)).slice(0, 16));
+      const ipFailKey = keyLoginIpFail(ip);
+      if ((await counterOver(env, emailFailKey, LOGIN_EMAIL_TRIES)) || (await counterOver(env, ipFailKey, LOGIN_IP_TRIES))) {
+        return fail("Too many tries. Try again later.", 429);
+      }
+      const account = await getAccount(env, email);
+      const good = account ? await verifyAccountPassword(password, account.password_hash) : false;
+      if (!account || !good) {
+        await Promise.all([
+          bumpCounter(env, emailFailKey, LOGIN_EMAIL_TRIES, LOGIN_WINDOW_SECONDS * 1000),
+          bumpCounter(env, ipFailKey, LOGIN_IP_TRIES, LOGIN_WINDOW_SECONDS * 1000),
+        ]);
+        return fail("Wrong email or password.", 401);
+      }
+      await Promise.all([env.NETLOCK.delete(emailFailKey), env.NETLOCK.delete(ipFailKey)]);
+      if (!account.verified_at) {
+        try {
+          const code = await issueEmailCode(env, email, "verify");
+          await sendAccountMail(
+            env,
+            email,
+            "Your Netlock verification code",
+            `Your Netlock verification code is ${code}.\n\nIt works for 10 minutes. If you did not sign up, ignore this email.`
+          );
+        } catch (error) {
+          return fail("Could not send the email. Try again later.", 502);
+        }
+        return json({ error: "Verify your email first. We sent a new code.", verifyRequired: true }, 403, env, request);
+      }
+      return ok(await startParentSession(env, account.family_id));
+    }
+
+    // Mails a reset code when the email has an account. Always answers ok.
+    if (path === "/auth/reset/request" && method === "POST") {
+      if (!authIsConfigured(env)) return fail("Email sign-in is not set up yet.", 503);
+      const ip = request.headers.get("cf-connecting-ip") || "unknown";
+      if (await counterOver(env, keyResetIp(ip), RESEND_IP_LIMIT)) {
+        return fail("Too many emails requested. Try again later.", 429);
+      }
+      await bumpCounter(env, keyResetIp(ip), RESEND_IP_LIMIT, AUTH_WINDOW_SECONDS * 1000);
+      const body = await readJson(request);
+      const email = normaliseEmail(body.email);
+      if (email) {
+        const account = await getAccount(env, email);
+        if (account) {
+          try {
+            const code = await issueEmailCode(env, email, "reset");
+            await sendAccountMail(
+              env,
+              email,
+              "Reset your Netlock password",
+              `Your Netlock password reset code is ${code}.\n\nIt works for 10 minutes. If you did not ask to reset your password, ignore this email.`
+            );
+          } catch (error) {
+            // Keep the answer the same.
+          }
+        }
+      }
+      return ok({ ok: true });
+    }
+
+    // Sets a new password with the reset code. This ends every old parent
+    // phone session in the family and signs this phone in with a new token.
+    if (path === "/auth/reset/confirm" && method === "POST") {
+      if (!authIsConfigured(env)) return fail("Email sign-in is not set up yet.", 503);
+      const body = await readJson(request);
+      const email = normaliseEmail(body.email);
+      if (!email) return fail("Enter a valid email address.", 400);
+      const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
+      if (newPassword.length < PASSWORD_MIN) return fail("Use at least 8 characters for the new password.", 400);
+      if (newPassword.length > PASSWORD_MAX) return fail("Use a shorter password.", 400);
+      const account = await getAccount(env, email);
+      if (!account) return fail("That code is wrong or has expired.", 400);
+      const result = await checkEmailCode(env, email, "reset", body.code);
+      if (result === "too_many") return fail("Too many tries. Send a new reset code.", 429);
+      if (result !== "ok") return fail("That code is wrong or has expired.", 400);
+      await deleteEmailCode(env, email, "reset");
+      const now = Date.now();
+      await env.ADMIN_DB.prepare(
+        "UPDATE accounts SET password_hash = ?, verified_at = COALESCE(verified_at, ?), updated_at = ? WHERE email = ?"
+      ).bind(await hashAccountPassword(newPassword), now, now, email).run();
+      await endFamilyParentSessions(env, account.family_id);
+      return ok(await startParentSession(env, account.family_id));
+    }
+
     // MARK: Owner console (owner password only; never a parent token)
 
     if (path === "/owner/login" && method === "POST") {
@@ -2170,10 +2525,11 @@ async function route(request, env, ctx) {
     if (path === "/children" && method === "GET") {
       const session = await parentSession(env, request);
       if (!session) return fail("This parent link has expired. Pair a child again.", 401);
-      const [children, alerts, extraChildren] = await Promise.all([
+      const [children, alerts, extraChildren, family] = await Promise.all([
         listChildren(env, session.familyId),
         env.NETLOCK.get(keyParentAlerts(session.familyId, session.deviceId), "json"),
         getExtraChildren(env, session.familyId),
+        env.NETLOCK.get(keyFamily(session.familyId), "json"),
       ]);
       return ok({
         familyId: session.familyId,
@@ -2183,6 +2539,7 @@ async function route(request, env, ctx) {
         extraChildren,
         maxChildren: MAX_CHILDREN + extraChildren,
         childCount: children.length,
+        accountEmail: family?.accountEmail || null,
         children,
       });
     }
@@ -2397,56 +2754,10 @@ async function route(request, env, ctx) {
       return ok({ ok: true, removed });
     }
 
-    // Parent: second parent phone. An invite code joins another parent phone to
-    // this same family without touching the children.
-    if (path === "/family/invite" && method === "POST") {
-      const session = await parentSession(env, request);
-      if (!session) return fail("This parent link has expired. Pair a child again.", 401);
-      if ((await parentCount(env, session.familyId)) >= MAX_PARENTS) {
-        return fail(`This family already has ${MAX_PARENTS} parent phones.`, 409);
-      }
-      const code = randomText(8);
-      await env.NETLOCK.put(keyInvite(code), JSON.stringify({ familyId: session.familyId, expiresAt: Date.now() + CODE_LIFE_MS }), {
-        expirationTtl: Math.ceil(CODE_LIFE_MS / 1000),
-      });
-      return ok({ code, expiresIn: Math.floor(CODE_LIFE_MS / 1000) });
-    }
-
-    if (path === "/family/join" && method === "POST") {
-      const ip = request.headers.get("cf-connecting-ip") || "unknown";
-      if (await counterOver(env, keyClaimFail(ip), CLAIM_LIMIT)) {
-        return fail("Too many wrong codes. Try again later.", 429);
-      }
-      const body = await readJson(request);
-      const code = normaliseCode(body.code);
-      if (code.length !== 8) {
-        await bumpCounter(env, keyClaimFail(ip), CLAIM_LIMIT, CLAIM_WINDOW_SECONDS * 1000);
-        return fail("Enter the 8-character invite code shown on the parent phone.", 400);
-      }
-      if (await counterOver(env, keyPairTries(code), CODE_TRIES)) {
-        return fail("Too many tries for this code. Get a new invite code.", 429);
-      }
-      const invite = await env.NETLOCK.get(keyInvite(code), "json");
-      if (!invite || invite.expiresAt < Date.now()) {
-        await Promise.all([
-          bumpCounter(env, keyClaimFail(ip), CLAIM_LIMIT, CLAIM_WINDOW_SECONDS * 1000),
-          bumpCounter(env, keyPairTries(code), CODE_TRIES, CODE_LIFE_MS),
-        ]);
-        return fail("That invite code is wrong or has expired.", 404);
-      }
-      if (await env.NETLOCK.get(keyPairLock(code), "json")) {
-        return fail("This invite code is already being used.", 409);
-      }
-      await env.NETLOCK.put(keyPairLock(code), JSON.stringify({ at: Date.now() }), { expirationTtl: 60 });
-      if ((await parentCount(env, invite.familyId)) >= MAX_PARENTS) {
-        await env.NETLOCK.delete(keyPairLock(code));
-        return fail(`This family already has ${MAX_PARENTS} parent phones.`, 409);
-      }
-      await env.NETLOCK.delete(keyInvite(code));
-      const created = await createParentToken(env, invite.familyId);
-      const children = await listChildren(env, invite.familyId);
-      await Promise.all([env.NETLOCK.delete(keyPairTries(code)), env.NETLOCK.delete(keyClaimFail(ip)), env.NETLOCK.delete(keyPairLock(code))]);
-      return ok({ token: created.token, expiresAt: created.expiresAt, familyId: invite.familyId, children });
+    // Invite codes are gone. A second parent phone joins by signing in with
+    // the family's email and password on the same app, in Parent mode.
+    if ((path === "/family/invite" || path === "/family/join") && method === "POST") {
+      return fail("Invite codes are gone. Sign in with your email instead. Update the app.", 410);
     }
 
     // Parent: delete the whole family and everything stored for it.
@@ -2456,6 +2767,13 @@ async function route(request, env, ctx) {
       if (env.ADMIN_DB) {
         try {
           await env.ADMIN_DB.prepare("DELETE FROM family_credits WHERE family_id = ?").bind(session.familyId).run();
+          const accounts = await env.ADMIN_DB.prepare(
+            "SELECT email FROM accounts WHERE family_id = ?"
+          ).bind(session.familyId).all();
+          await env.ADMIN_DB.prepare("DELETE FROM accounts WHERE family_id = ?").bind(session.familyId).run();
+          for (const row of accounts.results || []) {
+            await env.ADMIN_DB.prepare("DELETE FROM email_codes WHERE email = ?").bind(row.email).run();
+          }
         } catch (error) {
           return fail("Extra-child data is not available. Try again.", 503);
         }

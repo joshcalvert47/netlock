@@ -84,7 +84,7 @@ struct ParentRootView: View {
             Task { await model.refresh(silent: true) }
         }
         .alert(
-            "Netlock Parent",
+            "Netlock",
             isPresented: Binding(
                 get: { model.message != nil && !showAdd },
                 set: { if !$0 { model.message = nil } }
@@ -163,7 +163,8 @@ struct ParentChildrenPage: View {
     @Environment(ParentModel.self) private var model
     @Binding var showAdd: Bool
     @Binding var path: NavigationPath
-    @State private var showJoin = false
+    @State private var showSignIn = false
+    @State private var showCreateAccount = false
 
     private var subtitle: String {
         if model.token == nil { return "No parent link yet" }
@@ -180,7 +181,7 @@ struct ParentChildrenPage: View {
         NavigationStack(path: $path) {
             ParentScreenScaffold(
                 symbol: "person.2.fill",
-                title: "Netlock Parent",
+                title: "Netlock",
                 subtitle: subtitle,
                 isRefreshing: model.isRefreshing,
                 onRefresh: { Task { await model.refresh() } }
@@ -196,8 +197,11 @@ struct ParentChildrenPage: View {
             .navigationDestination(for: String.self) { childId in
                 ChildDetailView(childId: childId)
             }
-            .sheet(isPresented: $showJoin) {
-                JoinFamilyView()
+            .sheet(isPresented: $showSignIn) {
+                SignInView()
+            }
+            .sheet(isPresented: $showCreateAccount) {
+                CreateAccountView()
             }
         }
     }
@@ -224,13 +228,20 @@ struct ParentChildrenPage: View {
             .buttonStyle(ParentGlassButtonStyle())
 
             Button {
-                showJoin = true
+                showSignIn = true
             } label: {
-                Text("Join a Family")
+                Text("Sign In")
             }
             .buttonStyle(ParentGlassButtonStyle(prominent: false))
 
-            Text("That parent phone has an 8-character invite code in Settings.")
+            Button {
+                showCreateAccount = true
+            } label: {
+                Text("Create Account")
+            }
+            .buttonStyle(ParentGlassButtonStyle(prominent: false))
+
+            Text("Create an account with your email, or sign in with the same email on every parent phone. A family saved before accounts existed can make an account in Settings.")
                 .font(.footnote)
                 .foregroundStyle(ParentTheme.body)
                 .fixedSize(horizontal: false, vertical: true)
@@ -740,7 +751,7 @@ struct AddChildView: View {
 }
 
 /// The header every parent sheet wears: Cancel on the left, then the icon tile
-/// and the sheet title, so Add a Child and Join a Family start the same way.
+/// and the sheet title, so Add a Child, Sign In and Create Account start the same way.
 private struct ParentSheetHeader: View {
     let symbol: String
     let title: String
@@ -763,72 +774,112 @@ private struct ParentSheetHeader: View {
     }
 }
 
-// MARK: - Join a family
+// MARK: - Email account
 
-struct JoinFamilyView: View {
+/// A password field in the same shape as CardField. The text is hidden.
+struct ParentSecretField: View {
+    let symbol: String
+    let placeholder: String
+    @Binding var text: String
+    var contentType: UITextContentType? = nil
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ParentSymbolTile(symbol: symbol, tint: ParentTheme.accent)
+            SecureField(placeholder, text: $text)
+                .font(.system(.callout, weight: .semibold))
+                .textContentType(contentType)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+        }
+    }
+}
+
+/// A big centered field for a 6-digit email code.
+private struct ParentDigitCodeField: View {
+    @Binding var code: String
+    var length = 6
+
+    var body: some View {
+        TextField(String(repeating: "0", count: length), text: $code)
+            .font(.system(.title, design: .monospaced, weight: .bold))
+            .foregroundStyle(ParentTheme.ink)
+            .keyboardType(.numberPad)
+            .textContentType(.oneTimeCode)
+            .multilineTextAlignment(.center)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+            .background(
+                ParentTheme.accent.opacity(0.10),
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .onChange(of: code) { _, value in
+                let digits = value.filter { $0.isNumber }
+                let next = String(digits.prefix(length))
+                if next != value { code = next }
+            }
+    }
+}
+
+/// The inline error text shared by the account sheets.
+private struct ParentAuthMessageCard: View {
+    let message: String
+
+    var body: some View {
+        ParentCard {
+            Text(message)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(ParentTheme.red)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// The verify step shared by Create Account, Sign In and Settings.
+struct VerifyEmailStep: View {
     @Environment(ParentModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
+    let email: String
+    let title: String
+    let onCancel: () -> Void
+    let onDone: () -> Void
 
     @State private var code = ""
-    @State private var parentName = FamilyLinkController.deviceName
     @State private var isWorking = false
+    @State private var isResending = false
+    @State private var resent = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                ParentSheetHeader(symbol: "person.2.badge.gearshape", title: "Join a Family") { dismiss() }
+                ParentSheetHeader(symbol: "envelope.badge.fill", title: title, onCancel: onCancel)
 
-                ParentCardGroup(title: "Invite code from the other parent phone") {
-                    Text("On the parent phone that is already linked, open Settings, tap Add Another Parent, and type the 8-character code here.")
+                ParentCardGroup(title: "Email code") {
+                    Text("We sent a 6-digit code to \(email). It works for 10 minutes.")
                         .font(.footnote)
                         .foregroundStyle(ParentTheme.body)
                         .fixedSize(horizontal: false, vertical: true)
 
                     Divider()
 
-                    TextField("ABCD2345", text: $code)
-                        .font(.system(.title, design: .monospaced, weight: .bold))
-                        .foregroundStyle(ParentTheme.ink)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .multilineTextAlignment(.center)
-                        .padding(.vertical, 10)
-                        .frame(maxWidth: .infinity)
-                        .background(
-                            ParentTheme.accent.opacity(0.10),
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        )
-                        .onChange(of: code) { _, value in
-                            let cleaned = value.uppercased().filter { $0.isLetter || $0.isNumber }
-                            code = String(cleaned.prefix(8))
-                        }
-                }
+                    ParentDigitCodeField(code: $code)
 
-                ParentCardGroup(title: "This parent phone") {
-                    CardField(
-                        symbol: "iphone",
-                        placeholder: "Parent name",
-                        text: $parentName,
-                        capitalization: .words,
-                        keyboardType: .default
-                    )
+                    if resent {
+                        Text("A new code was sent.")
+                            .font(.system(.footnote, weight: .semibold))
+                            .foregroundStyle(ParentTheme.accent)
+                    }
                 }
 
                 if let message = model.message {
-                    ParentCard {
-                        Text(message)
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(ParentTheme.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    ParentAuthMessageCard(message: message)
                 }
 
                 Button {
                     Task {
                         isWorking = true
-                        let ok = await model.join(code: code, parentName: parentName)
+                        let ok = await model.verifyEmail(email: email, code: code)
                         isWorking = false
-                        if ok { dismiss() }
+                        if ok { onDone() }
                     }
                 } label: {
                     HStack(spacing: 8) {
@@ -838,11 +889,23 @@ struct JoinFamilyView: View {
                         } else {
                             Image(systemName: "checkmark")
                         }
-                        Text(isWorking ? "Joining…" : "Join Family")
+                        Text(isWorking ? "Verifying…" : "Verify Email")
                     }
                 }
                 .buttonStyle(ParentGlassButtonStyle())
-                .disabled(code.count != 8 || isWorking)
+                .disabled(code.count != 6 || isWorking)
+
+                Button {
+                    Task {
+                        isResending = true
+                        resent = await model.resendCode(email: email)
+                        isResending = false
+                    }
+                } label: {
+                    Text(isResending ? "Sending…" : "Resend Code")
+                }
+                .buttonStyle(ParentGlassButtonStyle(prominent: false))
+                .disabled(isResending || isWorking)
             }
             .padding(20)
             .frame(maxWidth: 560)
@@ -850,5 +913,342 @@ struct JoinFamilyView: View {
         }
         .parentThemeBackdrop()
         .presentationDetents([.large])
+    }
+}
+
+// MARK: - Sign in
+
+struct SignInView: View {
+    @Environment(ParentModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var email = ""
+    @State private var password = ""
+    @State private var isWorking = false
+    @State private var verifyEmail: String?
+    @State private var showForgot = false
+
+    var body: some View {
+        Group {
+            if let verifyEmail {
+                VerifyEmailStep(
+                    email: verifyEmail,
+                    title: "Verify Email",
+                    onCancel: { dismiss() },
+                    onDone: { dismiss() }
+                )
+            } else {
+                form
+            }
+        }
+        .sheet(isPresented: $showForgot) {
+            ForgotPasswordView()
+                .presentationDetents([.large])
+        }
+    }
+
+    private var form: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                ParentSheetHeader(symbol: "person.crop.circle.badge.checkmark", title: "Sign In") { dismiss() }
+
+                ParentCardGroup(
+                    title: "Parent account",
+                    footer: "Use the same email and password on every parent phone in this family."
+                ) {
+                    CardField(
+                        symbol: "envelope.fill",
+                        placeholder: "Email",
+                        text: $email,
+                        keyboardType: .emailAddress
+                    )
+                    Divider()
+                    ParentSecretField(
+                        symbol: "lock.fill",
+                        placeholder: "Password",
+                        text: $password,
+                        contentType: .password
+                    )
+                }
+
+                if let message = model.message {
+                    ParentAuthMessageCard(message: message)
+                }
+
+                Button {
+                    Task {
+                        isWorking = true
+                        let outcome = await model.signIn(email: email, password: password)
+                        isWorking = false
+                        switch outcome {
+                        case .ok:
+                            dismiss()
+                        case .verifyRequired:
+                            verifyEmail = ParentModel.cleanEmail(email)
+                        case .failed:
+                            break
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        if isWorking {
+                            ProgressView()
+                                .tint(.white)
+                        } else {
+                            Image(systemName: "arrow.right.circle.fill")
+                        }
+                        Text(isWorking ? "Signing In…" : "Sign In")
+                    }
+                }
+                .buttonStyle(ParentGlassButtonStyle())
+                .disabled(email.isEmpty || password.isEmpty || isWorking)
+
+                Button {
+                    showForgot = true
+                } label: {
+                    Text("Forgot Password?")
+                }
+                .buttonStyle(ParentGlassButtonStyle(prominent: false))
+            }
+            .padding(20)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .parentThemeBackdrop()
+        .presentationDetents([.large])
+    }
+}
+
+// MARK: - Create account
+
+struct CreateAccountView: View {
+    @Environment(ParentModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var email = ""
+    @State private var name = FamilyLinkController.deviceName
+    @State private var password = ""
+    @State private var isWorking = false
+    @State private var verifyEmail: String?
+
+    var body: some View {
+        if let verifyEmail {
+            VerifyEmailStep(
+                email: verifyEmail,
+                title: "Verify Email",
+                onCancel: { dismiss() },
+                onDone: { dismiss() }
+            )
+        } else {
+            form
+        }
+    }
+
+    private var form: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                ParentSheetHeader(symbol: "envelope.fill", title: "Create Account") { dismiss() }
+
+                ParentCardGroup(
+                    title: "Parent account",
+                    footer: "Use at least 8 characters for the password. We email a 6-digit code to check the address. If this phone is already linked to children, the account attaches to this family."
+                ) {
+                    CardField(
+                        symbol: "envelope.fill",
+                        placeholder: "Email",
+                        text: $email,
+                        keyboardType: .emailAddress
+                    )
+                    Divider()
+                    CardField(
+                        symbol: "person.fill",
+                        placeholder: "Parent name (optional)",
+                        text: $name,
+                        capitalization: .words,
+                        keyboardType: .default
+                    )
+                    Divider()
+                    ParentSecretField(
+                        symbol: "lock.fill",
+                        placeholder: "Password",
+                        text: $password,
+                        contentType: .newPassword
+                    )
+                }
+
+                if let message = model.message {
+                    ParentAuthMessageCard(message: message)
+                }
+
+                Button {
+                    Task {
+                        isWorking = true
+                        let outcome = await model.signUp(email: email, password: password, name: name)
+                        isWorking = false
+                        if outcome == .verifyRequired {
+                            verifyEmail = ParentModel.cleanEmail(email)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        if isWorking {
+                            ProgressView()
+                                .tint(.white)
+                        } else {
+                            Image(systemName: "person.badge.plus")
+                        }
+                        Text(isWorking ? "Creating…" : "Create Account")
+                    }
+                }
+                .buttonStyle(ParentGlassButtonStyle())
+                .disabled(email.isEmpty || password.count < 8 || isWorking)
+            }
+            .padding(20)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .parentThemeBackdrop()
+        .presentationDetents([.large])
+    }
+}
+
+// MARK: - Forgot password
+
+struct ForgotPasswordView: View {
+    @Environment(ParentModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var email = ""
+    @State private var code = ""
+    @State private var newPassword = ""
+    @State private var sent = false
+    @State private var isWorking = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                ParentSheetHeader(symbol: "key.fill", title: "Forgot Password") { dismiss() }
+
+                if !sent {
+                    requestStep
+                } else {
+                    resetStep
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .parentThemeBackdrop()
+        .presentationDetents([.large])
+    }
+
+    private var requestStep: some View {
+        Group {
+            ParentCardGroup(title: "Email") {
+                Text("Enter the email for your parent account. We will send a 6-digit reset code.")
+                    .font(.footnote)
+                    .foregroundStyle(ParentTheme.body)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Divider()
+
+                CardField(
+                    symbol: "envelope.fill",
+                    placeholder: "Email",
+                    text: $email,
+                    keyboardType: .emailAddress
+                )
+            }
+
+            if let message = model.message {
+                ParentAuthMessageCard(message: message)
+            }
+
+            Button {
+                Task {
+                    isWorking = true
+                    let ok = await model.requestPasswordReset(email: email)
+                    isWorking = false
+                    if ok { sent = true }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    if isWorking {
+                        ProgressView()
+                            .tint(.white)
+                    } else {
+                        Image(systemName: "paperplane.fill")
+                    }
+                    Text(isWorking ? "Sending…" : "Send Reset Code")
+                }
+            }
+            .buttonStyle(ParentGlassButtonStyle())
+            .disabled(!email.contains("@") || isWorking)
+        }
+    }
+
+    private var resetStep: some View {
+        Group {
+            ParentCardGroup(title: "Reset code") {
+                Text("If an account exists for \(ParentModel.cleanEmail(email)), we sent a 6-digit code. It works for 10 minutes.")
+                    .font(.footnote)
+                    .foregroundStyle(ParentTheme.body)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Divider()
+
+                ParentDigitCodeField(code: $code)
+            }
+
+            ParentCardGroup(
+                title: "New password",
+                footer: "Use at least 8 characters. Resetting the password signs out every other parent phone in this family."
+            ) {
+                ParentSecretField(
+                    symbol: "lock.fill",
+                    placeholder: "New password",
+                    text: $newPassword,
+                    contentType: .newPassword
+                )
+            }
+
+            if let message = model.message {
+                ParentAuthMessageCard(message: message)
+            }
+
+            Button {
+                Task {
+                    isWorking = true
+                    let ok = await model.resetPassword(email: email, code: code, newPassword: newPassword)
+                    isWorking = false
+                    if ok { dismiss() }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    if isWorking {
+                        ProgressView()
+                            .tint(.white)
+                    } else {
+                        Image(systemName: "checkmark")
+                    }
+                    Text(isWorking ? "Resetting…" : "Reset Password")
+                }
+            }
+            .buttonStyle(ParentGlassButtonStyle())
+            .disabled(code.count != 6 || newPassword.count < 8 || isWorking)
+
+            Button {
+                Task {
+                    isWorking = true
+                    _ = await model.requestPasswordReset(email: email)
+                    isWorking = false
+                }
+            } label: {
+                Text("Send a New Code")
+            }
+            .buttonStyle(ParentGlassButtonStyle(prominent: false))
+            .disabled(isWorking)
+        }
     }
 }

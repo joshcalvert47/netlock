@@ -42,7 +42,7 @@ class NetlockPushService : FirebaseMessagingService() {
             if (message.notification != null) return
             val data = message.data
             if (!com.joshc.netlock.parent.ParentAlertFiltersStore.allows(ctx, data["kind"])) return
-            val title = data["title"] ?: "Netlock Parent"
+            val title = data["title"] ?: "Netlock"
             val body = data["body"] ?: "Child phone activity"
             com.joshc.netlock.parent.ParentNotifier.post(
                 ctx,

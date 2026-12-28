@@ -111,7 +111,7 @@ struct FamilyLinkSheet: View {
                 .font(.system(.subheadline, weight: .bold))
                 .foregroundStyle(Theme.ink)
 
-            Text("Check the phone name above. It is the name the parent phone shows. Tap the button to get an 8-character code. Type that code on the parent phone in Netlock Parent.")
+            Text("Check the phone name above. It is the name the parent phone shows. Tap the button to get an 8-character code. Type that code on the parent phone in Netlock (Parent mode).")
                 .font(.footnote)
                 .foregroundStyle(Theme.body)
                 .fixedSize(horizontal: false, vertical: true)
