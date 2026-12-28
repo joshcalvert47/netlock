@@ -19,6 +19,14 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
   Email is sent with Resend when `RESEND_API_KEY` is set, or with a Cloudflare
   Email Service binding named `EMAIL` when it exists. `MAIL_FROM` sets the
   sender. Without a sender the `/auth/*` routes answer 503.
+- A parent must have an account and be signed in before claiming a child phone
+  (`POST /pair/claim` without a bearer token answers 403).
+- The admin email (Worker variable `OWNER_EMAIL`, default
+  `joshuacalvert1@gmail.com`) gets the owner routes with its normal parent
+  token. No separate owner login is needed. Other accounts still use
+  `POST /owner/login` with the owner password.
+- Another parent joins by email invitation. The invited email signs up, enters
+  the 6-digit code, and joins the inviting family. The invite lasts 7 days.
 
 ## Parent account endpoints
 
@@ -46,6 +54,10 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
 
 ## Owner endpoints
 
+A parent token whose account email is the admin email (`OWNER_EMAIL`, default
+`joshuacalvert1@gmail.com`) works on every owner route below. `POST /owner/logout`
+with that token only answers `{ ok: true }` and does not end the parent session.
+
 The owner password is checked against the `OWNER_PASSWORD_HASH` Worker secret.
 There is no default password. If the secret or `ADMIN_DB` is missing, owner
 login returns 503.
@@ -72,18 +84,20 @@ login returns 503.
 - `POST /pair/start` body `{ name, platform: "ios"|"android", model, settings? }`
   -> `{ childId, secret, code, expiresIn }`. Rate limit 10/hour per IP (429).
   Unclaimed records expire after 24 hours.
-- `POST /pair/claim` body `{ code, parentName?, parentToken? }` with optional
-  parent bearer -> `{ token, expiresAt, familyId, childId, child, children }`.
-  5 guesses per code (429), 20 wrong codes/hour per IP (429), 409 when another
-  claim is using the code at the same time, 404 wrong/expired.
+- `POST /pair/claim` body `{ code, parentName? }` with a required parent
+  bearer -> `{ token, expiresAt, familyId, childId, child, children }`.
+  No bearer: 403 "Create a parent account or sign in first." 5 guesses per code
+  (429), 20 wrong codes/hour per IP (429), 409 when another claim is using the
+  code at the same time, 404 wrong/expired.
 
 ### Parent
 - `GET /children` -> `{ familyId, expiresAt, renewSoon, alertFilters, extraChildren, maxChildren, childCount, children }`.
   `expiresAt` = ms since 1970. `renewSoon` true when under 30 days are left.
   `extraChildren` is the total of redeemed codes for this family.
   `maxChildren` is `2 + extraChildren`. `childCount` is the number of linked
-  children. `accountEmail` is the account email for this family, or null. `alertFilters` holds booleans for `request`, `setting`, `pin`,
-  `tamper`, `unlink` and `parent`.
+  children. `accountEmail` is the signed-in account email, or null.
+  `isOwner` is true when that email is the admin email. `alertFilters` holds
+  booleans for `request`, `setting`, `pin`, `tamper`, `unlink` and `parent`.
 - `POST /family/redeem` body `{ code }` -> `{ extraChildren, totalExtraChildren, maxChildren, childCount, alreadyRedeemed? }`.
   The code is trimmed to letters and digits and capitalised. It works once for
   one family. A retry by the same family answers 200 with the current totals and
@@ -121,9 +135,16 @@ login returns 503.
   Saves which alert kinds send push to this parent phone.
 - `POST /admin/unlock` and `POST /admin/lock` are removed and answer `410`.
   Update old apps. The owner password is used only in the owner console.
-- `POST /family/invite` and `POST /family/join` are removed and answer `410`.
-  A second parent phone joins by signing in with the family's email and
-  password (`POST /auth/login`) on the same app, in Parent mode.
+- `POST /family/invite` body `{ email }` with parent bearer ->
+  `200 { invite: { id, email, createdAt, expiresAt, status } }`. Mails the
+  invited email. They join this family by signing up with that email and
+  entering the 6-digit code. 400 bad email or your own email, 409 email
+  already has an account / already in this family / already invited / family
+  already has 5 parent phones or invitations, 502 mail failed.
+- `GET /family/invites` -> `{ invites }` pending invites for this family.
+- `POST /family/invites/{id}/revoke` -> `{ ok: true }`. A used invite answers 409.
+- `POST /family/join` is removed and answers `410`. A second parent phone joins
+  by signing up with an invited email, or by signing in with its own account.
 - `POST /family/reset-parents` -> `{ ok, removed }`. Removes every other parent phone
   from the family. The phone that calls it stays linked.
 - `POST /family/delete` -> `{ ok }`. Deletes the family and all children,

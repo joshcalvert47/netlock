@@ -49,7 +49,9 @@ struct ParentRootView: View {
             }
         }
         .sheet(isPresented: $showAdd) {
-            AddChildView()
+            if model.token != nil {
+                AddChildView()
+            }
         }
         .fullScreenCover(item: $reviewTarget) { target in
             switch target {
@@ -210,20 +212,20 @@ struct ParentChildrenPage: View {
         ParentCard {
             HStack(spacing: 12) {
                 ParentSymbolTile(symbol: "person.2.fill", tint: ParentTheme.accent)
-                Text("Link a child phone")
+                Text("Parent account")
                     .font(.system(.body, weight: .bold))
                     .foregroundStyle(ParentTheme.ink)
             }
 
-            Text("On the child's phone, open Netlock, go to Settings, then Family link, then Link to a Parent. Tap Get Link Code. Type that code here.")
+            Text("Sign in or create an account with your email first. Then add a child phone: on the child's phone, open Netlock, go to Settings, then Family link, then Link to a Parent, tap Get Link Code, and type that code here.")
                 .font(.footnote)
                 .foregroundStyle(ParentTheme.body)
                 .fixedSize(horizontal: false, vertical: true)
 
             Button {
-                showAdd = true
+                showCreateAccount = true
             } label: {
-                Text("Add a Child")
+                Text("Create Account")
             }
             .buttonStyle(ParentGlassButtonStyle())
 
@@ -234,14 +236,7 @@ struct ParentChildrenPage: View {
             }
             .buttonStyle(ParentGlassButtonStyle(prominent: false))
 
-            Button {
-                showCreateAccount = true
-            } label: {
-                Text("Create Account")
-            }
-            .buttonStyle(ParentGlassButtonStyle(prominent: false))
-
-            Text("Create an account with your email, or sign in with the same email on every parent phone. A family saved before accounts existed can make an account in Settings.")
+            Text("The same email and password works on every parent phone and shows every linked child. Another parent can join when you invite their email in Settings. A family saved before accounts existed can make an account in Settings.")
                 .font(.footnote)
                 .foregroundStyle(ParentTheme.body)
                 .fixedSize(horizontal: false, vertical: true)

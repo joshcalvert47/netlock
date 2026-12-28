@@ -19,6 +19,11 @@ struct ParentSettingsView: View {
     @State private var resetPINRequest: PINRequest?
     @State private var resetWorking = false
     @State private var showResetParents = false
+    @State private var inviteEmail = ""
+    @State private var inviteWorking = false
+    @State private var inviteError: String?
+    @State private var inviteSuccess: String?
+    @State private var revokingInviteId: String?
     @State private var redeemCode = ""
 
     private static func cleanRedeemCode(_ raw: String) -> String {
@@ -186,7 +191,7 @@ struct ParentSettingsView: View {
                 if model.isPaired {
                     ParentCardGroup(
                         title: "Parent phones",
-                        footer: "Another parent phone joins in the same Netlock app: set it up as Parent, then sign in with the same email and password. Reset other links if a parent phone is lost."
+                        footer: "Another parent phone joins in the same Netlock app: set it up as Parent, then sign in with the same email and password, or sign up with the email you invite. Reset other links if a parent phone is lost."
                     ) {
                         if let email = model.accountEmail {
                             ParentStatusRow(
@@ -208,6 +213,101 @@ struct ParentSettingsView: View {
                                 Text("Create Account")
                             }
                             .buttonStyle(ParentGlassButtonStyle(prominent: false))
+                        }
+
+                        Divider()
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Invite a parent")
+                                .font(.system(.footnote, weight: .bold))
+                                .foregroundStyle(ParentTheme.body)
+                            HStack(spacing: 12) {
+                                ParentSymbolTile(symbol: "envelope.badge.fill", tint: ParentTheme.accent)
+                                TextField("name@example.com", text: $inviteEmail)
+                                    .font(.system(.callout, weight: .semibold))
+                                    .foregroundStyle(ParentTheme.ink)
+                                    .textContentType(.emailAddress)
+                                    .keyboardType(.emailAddress)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .submitLabel(.send)
+                                    .onSubmit(sendInvite)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(
+                                ParentTheme.track.opacity(0.6),
+                                in: RoundedRectangle(cornerRadius: ParentTheme.cornerSmall, style: .continuous)
+                            )
+
+                            Button(action: sendInvite) {
+                                HStack(spacing: 8) {
+                                    if inviteWorking {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                            .tint(.white)
+                                    } else {
+                                        Image(systemName: "paperplane.fill")
+                                    }
+                                    Text(inviteWorking ? "Sending…" : "Send Invite")
+                                }
+                            }
+                            .buttonStyle(ParentGlassButtonStyle())
+                            .disabled(inviteWorking || model.isWorking || ParentModel.cleanEmail(inviteEmail).isEmpty)
+
+                            if let inviteError {
+                                HStack(alignment: .top, spacing: 10) {
+                                    ParentSymbolTile(symbol: "exclamationmark.triangle.fill", tint: ParentTheme.red)
+                                    Text(inviteError)
+                                        .font(.system(.footnote, weight: .semibold))
+                                        .foregroundStyle(ParentTheme.red)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            if let inviteSuccess {
+                                HStack(alignment: .top, spacing: 10) {
+                                    ParentSymbolTile(symbol: "checkmark.circle.fill", tint: ParentTheme.accent)
+                                    Text(inviteSuccess)
+                                        .font(.system(.footnote, weight: .semibold))
+                                        .foregroundStyle(ParentTheme.accent)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            if !model.invites.isEmpty {
+                                Divider()
+                                ForEach(model.invites) { invite in
+                                    HStack(alignment: .center, spacing: 12) {
+                                        ParentSymbolTile(symbol: "envelope.fill", tint: ParentTheme.orange)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(invite.email)
+                                                .font(.system(.callout, weight: .bold))
+                                                .foregroundStyle(ParentTheme.ink)
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.8)
+                                            Text(invite.expiresText)
+                                                .font(.system(.caption, weight: .semibold))
+                                                .foregroundStyle(ParentTheme.body)
+                                        }
+                                        Spacer(minLength: 8)
+                                        Button {
+                                            revokeInvite(invite)
+                                        } label: {
+                                            Text(revokingInviteId == invite.id ? "Revoking…" : "Revoke")
+                                                .font(.system(.footnote, weight: .bold))
+                                                .foregroundStyle(ParentTheme.red)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(revokingInviteId != nil)
+                                    }
+                                    if invite.id != model.invites.last?.id {
+                                        Divider()
+                                    }
+                                }
+                            }
+                            Text("They get an email. On their phone they open Netlock, set it up as Parent, and sign up with this email. Type the 6-digit code from the email to finish.")
+                                .font(.system(.caption, weight: .semibold))
+                                .foregroundStyle(ParentTheme.body)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
 
                         Divider()
@@ -387,6 +487,21 @@ struct ParentSettingsView: View {
                     )
                     .contentShape(Rectangle())
                     .onTapGesture { ownerTap() }
+
+                    if model.isOwner {
+                        Divider()
+                        Button {
+                            showOwner = true
+                        } label: {
+                            ParentCardRow(
+                                symbol: "key.horizontal.fill",
+                                title: "Owner console",
+                                value: "Admin"
+                            )
+                        }
+                        .buttonStyle(ParentPressableStyle())
+                        .tint(.primary)
+                    }
                 }
 
                 ParentCardGroup(title: "What the server stores") {
@@ -450,7 +565,10 @@ struct ParentSettingsView: View {
                 }
             }
             .refreshable { await model.refresh() }
-            .task { await refreshAuthStatus() }
+            .task {
+                await refreshAuthStatus()
+                await model.loadInvites()
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     Task { await refreshAuthStatus() }
@@ -458,8 +576,11 @@ struct ParentSettingsView: View {
             }
             .pinGate($resetPINRequest)
             .sheet(isPresented: $showOwner) {
-                ParentOwnerView(workerURL: model.workerURL)
-                    .presentationDetents([.large])
+                ParentOwnerView(
+                    workerURL: model.workerURL,
+                    adminToken: model.isOwner ? model.token : nil
+                )
+                .presentationDetents([.large])
             }
             .sheet(isPresented: $showCreateAccount) {
                 CreateAccountView()
@@ -563,6 +684,44 @@ struct ParentSettingsView: View {
                 Task { await model.saveAlertFilters(next) }
             }
         )
+    }
+
+    private func sendInvite() {
+        guard !inviteWorking else { return }
+        let email = ParentModel.cleanEmail(inviteEmail)
+        inviteError = nil
+        inviteSuccess = nil
+        guard email.contains("@"), email.contains(".") else {
+            inviteError = "Enter a valid email address."
+            return
+        }
+        inviteWorking = true
+        Task {
+            let result = await model.inviteParent(email: email)
+            inviteWorking = false
+            if result.ok {
+                inviteSuccess = "Invite sent to \(email)."
+                inviteEmail = ""
+            } else if let error = result.error {
+                inviteError = error
+            }
+        }
+    }
+
+    private func revokeInvite(_ invite: ParentInviteRecord) {
+        guard revokingInviteId == nil else { return }
+        inviteError = nil
+        inviteSuccess = nil
+        revokingInviteId = invite.id
+        Task {
+            let result = await model.revokeInvite(id: invite.id)
+            revokingInviteId = nil
+            if result.ok {
+                inviteSuccess = "Invite for \(invite.email) was revoked."
+            } else if let error = result.error {
+                inviteError = error
+            }
+        }
     }
 
     private func refreshAuthStatus() async {

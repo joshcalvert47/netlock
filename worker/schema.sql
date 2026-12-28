@@ -102,3 +102,21 @@ CREATE TABLE IF NOT EXISTS email_codes (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (email, purpose)
 );
+
+-- Email invitations to join a family as another parent phone. The invitee
+-- signs up with this email and joins the inviting family after verification.
+CREATE TABLE IF NOT EXISTS family_invites (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  family_id TEXT NOT NULL,
+  invited_by TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  accepted_at INTEGER,
+  revoked_at INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_family_invites_email
+  ON family_invites(email);
+CREATE INDEX IF NOT EXISTS idx_family_invites_family
+  ON family_invites(family_id);

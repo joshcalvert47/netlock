@@ -116,9 +116,9 @@ existing KV namespace and its data; do only steps 4 to 7.
 2. The child phone shows an 8-character code and a 10-minute countdown.
 3. On the parent iPhone, open Netlock in Parent mode and tap **+**. Type the code and
    tap **Add Child**.
-4. The first code creates the family and returns a parent token. Every later
-   code adds another child to the same family. The parent app keeps the token
-   on the phone.
+4. The parent signs up with an email address first. The 6-digit code confirms
+   the email and signs the phone in. Each child code then adds a child to that
+   family. The parent app keeps the token on the phone.
 5. The child phone shows **Linked to <parent name>** and applies the settings
    the parent phone sends.
 
@@ -139,12 +139,19 @@ existing KV namespace and its data; do only steps 4 to 7.
 
 ## Parent email accounts (sign up, verify, sign in, forgot password)
 
-Accounts are optional. The Worker needs a mail sender for the `/auth/*` routes:
+A parent must sign up and sign in before adding a child. The Worker needs a
+mail sender for the `/auth/*` routes and for parent invitations:
 
 | Secret | Used for |
 |---|---|
 | `RESEND_API_KEY` | Resend API key. The free plan sends 100 emails a day and 3,000 a month. |
 | `MAIL_FROM` | Sender address, for example `Netlock <no-reply@your-domain>`. Without it the Worker uses `Netlock <onboarding@resend.dev>`, which can only send to your own Resend account email. |
+| `OWNER_EMAIL` | Optional. The parent account email that gets the owner console with its normal sign-in. Default `joshuacalvert1@gmail.com`. |
+
+The admin email account signs up like any other parent. After the 6-digit code
+it gets `isOwner: true` from `GET /children`, and its parent token works on the
+owner routes with no separate owner login. The owner password login still works
+for any other account.
 
 First apply the new tables: run `wrangler d1 execute netlock-admin --remote --file=schema.sql`
 (or paste `schema.sql` into the D1 console) so `accounts` and `email_codes`
@@ -203,13 +210,13 @@ refused with 401. Request bodies over 64 KB get 413.
 - `POST /pair/start` - child starts linking. Body `{ name, platform, model, settings? }`.
   Returns `{ childId, secret, code, expiresIn }`. Limited to 10 per IP per hour.
   Unclaimed records expire after 24 hours.
-- `POST /pair/claim` - parent sends `{ code, parentName }` (optional bearer to add
-  to an existing family). Returns `{ token, expiresAt, familyId, childId, child, children }`.
+- `POST /pair/claim` - parent sends `{ code, parentName }` with a required parent
+  bearer. Without one it answers 403. Returns `{ token, expiresAt, familyId, childId, child, children }`.
   5 guesses per code, 20 wrong codes per IP per hour, 409 if another claim holds the code.
 - `GET /children` - parent lists every linked child, also returns `expiresAt`,
   `renewSoon`, `extraChildren`, `maxChildren`, `childCount`, `accountEmail`
-  (null when the family has no account yet) and this phone's alert filters.
-  `maxChildren` is `2 + extraChildren`.
+  (the signed-in account email), `isOwner` (true for the admin email account)
+  and this phone's alert filters. `maxChildren` is `2 + extraChildren`.
 - `POST /auth/signup` - body `{ email, password, name? }` with an optional parent
   bearer to attach a linked family. Mails a 6-digit verify code and returns
   `{ ok, email, verifyRequired: true }`. 409 when the email or family already
@@ -269,9 +276,13 @@ refused with 401. Request bodies over 64 KB get 413.
   `{ code, record }` once. Only the hash is stored.
 - `POST /owner/codes/{id}/revoke` - revokes an unused code. A used code cannot
   be revoked.
-- `POST /family/invite` and `POST /family/join` are removed and answer `410`.
-  A second parent phone joins by signing in with the family's email and
-  password on the same app, in Parent mode.
+- `POST /family/invite` - body `{ email }`. Mails an invitation to join this
+  family as another parent phone. The invited email signs up, enters the
+  6-digit code and joins the family. 409 when the email has an account, is
+  already invited, or the family has 5 parent phones or invitations.
+- `GET /family/invites` - pending invites for this family.
+- `POST /family/invites/{id}/revoke` - cancels a pending invite.
+- `POST /family/join` is removed and answers `410`.
 - `POST /family/reset-parents` - removes every other parent phone. This phone stays linked.
 - `POST /family/delete` - deletes the family, all children, tokens, push devices, its account and its email codes.
 - `GET /sync` - child reads link state, parent name, settings and `requests`.
@@ -364,8 +375,9 @@ refused with 401. Request bodies over 64 KB get 413.
 - `family:{familyId}:parent:{deviceId}` - parent phone marker.
 - `family:{familyId}:push:{deviceId}` - parent push token.
 - `family:{familyId}:alerts:{deviceId}` - alert filters for one parent phone.
-- `signupip:{ip}`, `resendip:{ip}`, `resetip:{ip}`, `loginfail:email:{hash}`,
-  `loginfail:ip:{ip}` - short-lived limits for parent email accounts.
+- `signupip:{ip}`, `resendip:{ip}`, `resetip:{ip}`, `inviteip:{ip}`,
+  `loginfail:email:{hash}`, `loginfail:ip:{ip}` - short-lived limits for parent
+  email accounts and invitations.
 - `child:{childId}:meta` - child name, platform, model, secret hash, family id.
 - `child:{childId}:settings` - the settings record above.
 - `child:{childId}:status` - last reported state.
@@ -387,3 +399,4 @@ refused with 401. Request bodies over 64 KB get 413.
 - `owner_audit` - login, logout, code created, code revoked and code redeemed events. It holds no owner password or full code.
 - `accounts` - parent email account: email, name, salted PBKDF2 password hash, family id, verify time.
 - `email_codes` - hashed 6-digit verify and reset codes with expiry and wrong-try count.
+- `family_invites` - email invitations to join a family, with expiry, accepted time and revoked time.

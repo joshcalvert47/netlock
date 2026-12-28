@@ -222,7 +222,7 @@ fun ParentApp(
                                 ParentTab.CHILDREN -> ChildrenPage(
                                     state = state,
                                     onRefresh = { model.refresh(silent = state.children.isNotEmpty()) },
-                                    onAddChild = { showAdd = true },
+                                    onAddChild = { if (state.token != null) showAdd = true },
                                     onConnectFamily = if (state.token == null) ({ model.clearAuth(); showConnect = true }) else null,
                                     onOpenChild = { openChildId = it }
                                 )
@@ -323,7 +323,7 @@ fun ParentApp(
                     LaunchedEffect(openChildId) { openChildId = null }
                 }
 
-                if (showAdd) {
+                if (showAdd && state.token != null) {
                     AddChildSheet(
                         state = state,
                         onCancel = {
@@ -361,51 +361,20 @@ private fun ConnectScreen(
     state: ParentModel.State,
     onBack: () -> Unit
 ) {
-    var code by remember { mutableStateOf("") }
     ParentDetailScreen(
         symbol = Icons.Rounded.Link,
         title = "Connect a family",
-        subtitle = "Add a child phone, or sign in with your email",
+        subtitle = "Sign in or create an account",
         isBusy = state.isSaving,
         onBack = onBack,
         insets = false
     ) {
-                CardGroup(
-                    title = "Code from the child phone",
-                    footer = "On the child's phone, open Netlock, go to Settings, then Family link, then Link to a Parent. Tap Get Link Code. Type that code here."
-                ) {
-                    OutlinedTextField(
-                        value = code,
-                        onValueChange = { raw ->
-                            code = raw.uppercase(Locale.US)
-                                .replace(Regex("[^A-Z0-9]"), "")
-                                .take(8)
-                        },
-                        label = { Text("8-character code") },
-                        singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            textAlign = TextAlign.Center,
-                            color = palette.ink
-                        ),
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Characters,
-                            keyboardType = KeyboardType.Ascii
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (state.error != null) {
-                        Text(state.error, color = palette.red, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    GlassButton(
-                        text = "Link Child Phone",
-                        onClick = { model.claimCode(code) },
-                        enabled = code.length == 8 && !state.isSaving,
-                        busy = state.isSaving
-                    )
-                }
+                Text(
+                    "Sign in or create a parent account first. After that you can add a child phone with the 8-character code from it.",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.body
+                )
 
                 ParentAuthContent(
                     model = model,
@@ -769,22 +738,24 @@ private fun ChildrenPage(
                 CardGroup(title = "Children") {
                     NoticeCard(
                         symbol = Icons.Rounded.Add,
-                        title = if (state.token == null) "No family linked yet" else "No children yet",
+                        title = if (state.token == null) "Sign in required" else "No children yet",
                         message = if (state.token == null) {
-                            "Add a child with the 8-character code from their phone, or sign in with your email for the family. You can also protect this phone from the Protection tab."
+                            "Sign in or create a parent account first. Then you can add a child phone with the 8-character code from it. You can also protect this phone from the Protection tab."
                         } else {
                             "Tap Add a Child and type the 8-character code from the child phone."
                         },
                         tint = palette.accent
                     )
-                    GlassButton(text = "Add a Child", onClick = onAddChild, icon = Icons.Rounded.Add)
-                    if (onConnectFamily != null) {
-                        GlassButton(
-                            text = "Connect a Family",
-                            onClick = onConnectFamily,
-                            prominent = false,
-                            icon = Icons.Rounded.Link
-                        )
+                    if (state.token == null) {
+                        if (onConnectFamily != null) {
+                            GlassButton(
+                                text = "Sign In or Create Account",
+                                onClick = onConnectFamily,
+                                icon = Icons.Rounded.Link
+                            )
+                        }
+                    } else {
+                        GlassButton(text = "Add a Child", onClick = onAddChild, icon = Icons.Rounded.Add)
                     }
                 }
             }
@@ -806,7 +777,7 @@ private fun ChildrenPage(
                         message = "This family has ${state.childCount} of ${state.maxChildren} children. Redeem an extra-child code in Settings to add more places.",
                         tint = palette.orange
                     )
-                } else {
+                } else if (state.token != null) {
                     GlassButton(text = "Add a Child", onClick = onAddChild, icon = Icons.Rounded.Add)
                 }
             }
@@ -1120,8 +1091,8 @@ private fun SettingsPage(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         notificationsOn = NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
-    LaunchedEffect(showOwner, state.ownerToken) {
-        if (showOwner && state.ownerToken != null) onOwnerRefresh()
+    LaunchedEffect(showOwner, state.ownerToken, state.isOwner) {
+        if (showOwner && (state.ownerToken != null || state.isOwner)) onOwnerRefresh()
     }
     ParentScreen(
         symbol = Icons.Rounded.Settings,
@@ -1287,7 +1258,7 @@ private fun SettingsPage(
         if (state.token != null) {
         CardGroup(
             title = "Parent phones",
-            footer = "To add another parent phone, set up Netlock on it as Parent, then sign in with the same email and password. Up to 5 parent phones per family."
+            footer = "Another parent phone joins in the same Netlock app: set it up as Parent, then sign in with the same email and password. Or invite a parent by email. Up to 5 parent phones per family."
         ) {
             val accountEmail = state.accountEmail
             if (accountEmail != null) {
@@ -1297,6 +1268,71 @@ private fun SettingsPage(
                     value = accountEmail,
                     isOn = true
                 )
+                ParentDivider()
+                var inviteEmail by remember { mutableStateOf("") }
+                Text(
+                    "Invite a parent",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.ink
+                )
+                OutlinedTextField(
+                    value = inviteEmail,
+                    onValueChange = { inviteEmail = it.trim().take(254) },
+                    label = { Text("Parent email") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    enabled = !state.inviteBusy,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                state.inviteError?.let { message ->
+                    Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.red)
+                }
+                state.inviteMessage?.let { message ->
+                    Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
+                }
+                GlassButton(
+                    text = if (state.inviteBusy) "Sending…" else "Send Invite",
+                    onClick = {
+                        model.inviteParent(inviteEmail)
+                        inviteEmail = ""
+                    },
+                    enabled = inviteEmail.isNotBlank() && !state.inviteBusy,
+                    busy = state.inviteBusy,
+                    icon = Icons.Rounded.Person
+                )
+                if (state.invites.isNotEmpty()) {
+                    ParentDivider()
+                    Text(
+                        "Pending invites",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.ink
+                    )
+                    state.invites.forEachIndexed { index, invite ->
+                        if (index > 0) ParentDivider()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(invite.email, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = palette.ink)
+                                Text(
+                                    "Expires ${dateTimeText(invite.expiresAt)}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.body
+                                )
+                            }
+                            TextButton(
+                                onClick = { model.revokeInvite(invite.id) },
+                                enabled = !state.inviteBusy
+                            ) {
+                                Text("Revoke", color = palette.red, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
             } else {
                 NoticeCard(
                     symbol = Icons.Rounded.Info,
@@ -1448,6 +1484,22 @@ private fun SettingsPage(
                         tint = palette.accent
                     )
                 }
+            }
+        }
+
+        if (state.isOwner) {
+            CardGroup(
+                title = "Owner",
+                footer = "This account is the admin email, so the owner console opens without a separate sign-in."
+            ) {
+                CardRow(
+                    symbol = Icons.Rounded.Lock,
+                    title = "Owner Console",
+                    onClick = {
+                        onOwnerClose()
+                        showOwner = true
+                    }
+                )
             }
         }
 
@@ -3435,7 +3487,7 @@ private fun OwnerConsoleDialog(
     var note by remember { mutableStateOf("") }
     var formError by remember { mutableStateOf<String?>(null) }
     var copied by remember { mutableStateOf(false) }
-    val signedIn = state.ownerToken != null
+    val signedIn = state.ownerToken != null || state.isOwner
     val expiresDate = remember(state.ownerExpiresAt) {
         if (state.ownerExpiresAt > 0) dateTimeText(state.ownerExpiresAt) else ""
     }
@@ -3443,6 +3495,7 @@ private fun OwnerConsoleDialog(
     // Never keep the owner password when the app goes to the background.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { ownerPassword = "" }
     LaunchedEffect(state.ownerToken, state.ownerExpiresAt) {
+        if (state.isOwner) return@LaunchedEffect
         if (state.ownerToken == null) return@LaunchedEffect
         val remaining = state.ownerExpiresAt - System.currentTimeMillis()
         if (remaining > 0) delay(remaining + 50)
@@ -3533,19 +3586,33 @@ private fun OwnerConsoleDialog(
                     )
                 }
             } else {
-                CardGroup(
-                    title = "Owner session",
-                    footer = "The owner password is never saved on this phone."
-                ) {
-                    Text("Signed in as owner", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = p.ink)
-                    Text("Session ends: $expiresDate", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
-                    GlassButton(
-                        text = "Sign Out",
-                        onClick = onLogout,
-                        prominent = false,
-                        enabled = !state.ownerBusy,
-                        icon = Icons.Rounded.Lock
-                    )
+                if (state.isOwner) {
+                    CardGroup(
+                        title = "Owner session",
+                        footer = "Signed in with the admin email. No separate owner sign-in is needed."
+                    ) {
+                        Text(
+                            "Signed in as ${state.accountEmail ?: "owner"}",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.ink
+                        )
+                    }
+                } else {
+                    CardGroup(
+                        title = "Owner session",
+                        footer = "The owner password is never saved on this phone."
+                    ) {
+                        Text("Signed in as owner", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = p.ink)
+                        Text("Session ends: $expiresDate", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+                        GlassButton(
+                            text = "Sign Out",
+                            onClick = onLogout,
+                            prominent = false,
+                            enabled = !state.ownerBusy,
+                            icon = Icons.Rounded.Lock
+                        )
+                    }
                 }
 
                 state.ownerMessage?.let { message ->

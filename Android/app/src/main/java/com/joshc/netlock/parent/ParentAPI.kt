@@ -328,7 +328,16 @@ data class ChildrenPage(
     val maxChildren: Int = 2,
     val childCount: Int = children.size,
     val alertFilters: ParentAlertFilters = ParentAlertFilters(),
-    val accountEmail: String? = null
+    val accountEmail: String? = null,
+    val isOwner: Boolean = false
+)
+
+/** A pending invitation for another parent phone, sent by email. */
+data class ParentInvite(
+    val id: String,
+    val email: String,
+    val createdAt: Long = 0,
+    val expiresAt: Long = 0
 )
 
 data class ClaimResult(
@@ -397,7 +406,8 @@ object ParentAPI {
             alertFilters = ParentAlertFilters.fromJson(data.optJSONObject("alertFilters")),
             accountEmail = if (data.has("accountEmail") && !data.isNull("accountEmail")) {
                 data.optString("accountEmail").takeIf { it.isNotBlank() }
-            } else null
+            } else null,
+            isOwner = data.optBoolean("isOwner", false)
         )
     }
 
@@ -432,6 +442,35 @@ object ParentAPI {
         val body = JSONObject().put("email", email).put("code", code).put("newPassword", newPassword)
         return parseAuthResult(send("POST", "/auth/reset/confirm", null, body))
     }
+
+    // MARK: - Invite another parent by email
+
+    suspend fun createInvite(token: String, email: String): ParentInvite {
+        val data = send("POST", "/family/invite", token, JSONObject().put("email", email))
+        return parseInvite(data.optJSONObject("invite") ?: JSONObject())
+    }
+
+    suspend fun invites(token: String): List<ParentInvite> {
+        val data = send("GET", "/family/invites", token, null)
+        val list = ArrayList<ParentInvite>()
+        data.optJSONArray("invites")?.let { array ->
+            for (index in 0 until array.length()) {
+                array.optJSONObject(index)?.let { list.add(parseInvite(it)) }
+            }
+        }
+        return list
+    }
+
+    suspend fun revokeInvite(token: String, id: String) {
+        send("POST", "/family/invites/${android.net.Uri.encode(id)}/revoke", token, JSONObject())
+    }
+
+    private fun parseInvite(item: JSONObject): ParentInvite = ParentInvite(
+        id = item.optString("id"),
+        email = item.optString("email"),
+        createdAt = item.optLong("createdAt", 0),
+        expiresAt = item.optLong("expiresAt", 0)
+    )
 
     private fun parseAuthResult(data: JSONObject): AuthResult = AuthResult(
         token = data.optString("token"),

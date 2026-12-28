@@ -70,6 +70,10 @@ const LOGIN_IP_TRIES = 20;
 const LOGIN_WINDOW_SECONDS = 15 * 60;
 const AUTH_WINDOW_SECONDS = 60 * 60;
 const MAIL_FROM_DEFAULT = "Netlock <onboarding@resend.dev>";
+// This email account gets the owner console with its normal parent sign-in.
+const OWNER_EMAIL_DEFAULT = "joshuacalvert1@gmail.com";
+const INVITE_LIFE_MS = 7 * 24 * 60 * 60 * 1000;
+const INVITE_IP_LIMIT = 20;
 // An open site request older than this stops counting as open.
 const REQUEST_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 // Largest request body the API accepts. Every valid body is a few kilobytes.
@@ -914,10 +918,16 @@ async function writeOwnerAudit(env, action, targetId = null, familyId = null, de
 }
 
 async function ownerSession(env, request) {
-  if (!ownerIsConfigured(env)) return null;
+  if (!env.ADMIN_DB) return null;
   const header = request.headers.get("authorization") || "";
   const token = header.replace(/^Bearer\s+/i, "").trim();
   if (!token) return null;
+  // The admin email account uses its normal parent sign-in as owner access.
+  const parent = await parentSession(env, request);
+  if (parent && parent.email && parent.email === adminEmail(env)) {
+    return { token, tokenHash: await sha256(token), expiresAt: parent.expiresAt, admin: true };
+  }
+  if (!parseOwnerHash(env.OWNER_PASSWORD_HASH)) return null;
   const tokenHash = await sha256(token);
   const row = await env.ADMIN_DB.prepare(
     "SELECT password_version, expires_at FROM owner_sessions WHERE token_hash = ?"
@@ -1050,10 +1060,52 @@ async function endFamilyParentSessions(env, familyId) {
   }
 }
 
-async function startParentSession(env, familyId) {
-  const created = await createParentToken(env, familyId);
+async function startParentSession(env, familyId, email = null) {
+  const created = await createParentToken(env, familyId, email);
   const children = await listChildren(env, familyId);
   return { token: created.token, expiresAt: created.expiresAt, familyId, children };
+}
+
+/// The one account email that gets the owner console with its parent sign-in.
+function adminEmail(env) {
+  return normaliseEmail(env.OWNER_EMAIL) || OWNER_EMAIL_DEFAULT;
+}
+
+function publicInvite(row) {
+  return {
+    id: row.id,
+    email: row.email,
+    createdAt: Number(row.created_at),
+    expiresAt: Number(row.expires_at),
+    status: "pending",
+  };
+}
+
+/// Newest open invitation for an email, or null. An invited email joins that
+/// family when it signs up and verifies.
+async function findOpenInvite(env, email) {
+  if (!env.ADMIN_DB || !email) return null;
+  try {
+    const row = await env.ADMIN_DB.prepare(
+      "SELECT * FROM family_invites WHERE email = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at ASC LIMIT 1"
+    ).bind(email, Date.now()).first();
+    return row || null;
+  } catch (error) {
+    console.warn("Could not read family invitations.");
+    return null;
+  }
+}
+
+async function pendingInviteCount(env, familyId) {
+  if (!env.ADMIN_DB) return 0;
+  try {
+    const row = await env.ADMIN_DB.prepare(
+      "SELECT COUNT(*) AS n FROM family_invites WHERE family_id = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?"
+    ).bind(familyId, Date.now()).first();
+    return Number(row?.n) || 0;
+  } catch (error) {
+    return 0;
+  }
 }
 
 function normaliseDomain(raw) {
@@ -1349,6 +1401,7 @@ const keyLoginIpFail = (ip) => `loginfail:ip:${ip}`;
 const keySignupIp = (ip) => `signupip:${ip}`;
 const keyResendIp = (ip) => `resendip:${ip}`;
 const keyResetIp = (ip) => `resetip:${ip}`;
+const keyInviteIp = (ip) => `inviteip:${ip}`;
 const keyMeta = (childId) => `child:${childId}:meta`;
 const keySettings = (childId) => `child:${childId}:settings`;
 const keyStatus = (childId) => `child:${childId}:status`;
@@ -1378,7 +1431,13 @@ async function parentSession(env, request) {
   const hash = await sha256(token);
   const entry = await env.NETLOCK.get(keyParent(hash), "json");
   if (!entry || !entry.familyId || entry.expiresAt < Date.now()) return null;
-  return { token, familyId: entry.familyId, expiresAt: entry.expiresAt, deviceId: hash.slice(0, 16) };
+  return {
+    token,
+    familyId: entry.familyId,
+    expiresAt: entry.expiresAt,
+    deviceId: hash.slice(0, 16),
+    email: entry.email || null,
+  };
 }
 
 /// Child auth. The secret and child id come only from headers, never the URL.
@@ -1631,14 +1690,14 @@ async function parentCount(env, familyId) {
 }
 
 /// Creates a parent token for a family, hashed at rest.
-async function createParentToken(env, familyId) {
+async function createParentToken(env, familyId, email = null) {
   const token = randomToken();
   const hash = await sha256(token);
   const expiresAt = Date.now() + TOKEN_LIFE_MS;
   const deviceId = hash.slice(0, 16);
   await Promise.all([
-    env.NETLOCK.put(keyParent(hash), JSON.stringify({ familyId, expiresAt, deviceId })),
-    env.NETLOCK.put(keyParentMember(familyId, deviceId), JSON.stringify({ at: Date.now(), hash })),
+    env.NETLOCK.put(keyParent(hash), JSON.stringify({ familyId, expiresAt, deviceId, email: email || null })),
+    env.NETLOCK.put(keyParentMember(familyId, deviceId), JSON.stringify({ at: Date.now(), hash, email: email || null })),
   ]);
   return { token, hash, expiresAt, deviceId };
 }
@@ -2028,22 +2087,35 @@ async function route(request, env, ctx) {
       if (await getAccount(env, email)) {
         return fail("An account with this email already exists. Sign in instead.", 409);
       }
+      if (session && session.email) {
+        return fail("This phone is already signed in with an email account.", 409);
+      }
       const now = Date.now();
-      const familyId = session ? session.familyId : randomToken().slice(0, 16);
+      let familyId;
+      let invite = null;
       if (session) {
+        familyId = session.familyId;
         const family = (await env.NETLOCK.get(keyFamily(familyId), "json")) || {
           name: cleanName(body.name, "Parent phone"),
           createdAt: now,
         };
-        if (family.accountEmail) {
-          return fail("This family already has an account. Sign in with that email instead.", 409);
-        }
-        await env.NETLOCK.put(keyFamily(familyId), JSON.stringify({ ...family, accountEmail: email }));
-      } else {
         await env.NETLOCK.put(
           keyFamily(familyId),
-          JSON.stringify({ name: cleanName(body.name, "Parent phone"), createdAt: now, accountEmail: email })
+          JSON.stringify(family.accountEmail ? family : { ...family, accountEmail: email })
         );
+      } else {
+        // An invited email joins the inviting family. Any other email starts
+        // a new family.
+        invite = await findOpenInvite(env, email);
+        if (invite) {
+          familyId = invite.family_id;
+        } else {
+          familyId = randomToken().slice(0, 16);
+          await env.NETLOCK.put(
+            keyFamily(familyId),
+            JSON.stringify({ name: cleanName(body.name, "Parent phone"), createdAt: now, accountEmail: email })
+          );
+        }
       }
       try {
         await env.ADMIN_DB.prepare(
@@ -2051,6 +2123,10 @@ async function route(request, env, ctx) {
         ).bind(email, cleanName(body.name, ""), await hashAccountPassword(password), familyId, now, now).run();
       } catch (error) {
         return fail("An account with this email already exists. Sign in instead.", 409);
+      }
+      if (invite) {
+        await env.ADMIN_DB.prepare("UPDATE family_invites SET accepted_at = ? WHERE id = ?")
+          .bind(now, invite.id).run();
       }
       await bumpCounter(env, keySignupIp(ip), SIGNUP_IP_LIMIT, AUTH_WINDOW_SECONDS * 1000);
       try {
@@ -2083,7 +2159,7 @@ async function route(request, env, ctx) {
       const now = Date.now();
       await env.ADMIN_DB.prepare("UPDATE accounts SET verified_at = ?, updated_at = ? WHERE email = ?")
         .bind(now, now, email).run();
-      return ok(await startParentSession(env, account.family_id));
+      return ok(await startParentSession(env, account.family_id, account.email));
     }
 
     // Mails a fresh verify code. The answer is always ok so it does not say
@@ -2152,7 +2228,7 @@ async function route(request, env, ctx) {
         }
         return json({ error: "Verify your email first. We sent a new code.", verifyRequired: true }, 403, env, request);
       }
-      return ok(await startParentSession(env, account.family_id));
+      return ok(await startParentSession(env, account.family_id, account.email));
     }
 
     // Mails a reset code when the email has an account. Always answers ok.
@@ -2205,7 +2281,7 @@ async function route(request, env, ctx) {
         "UPDATE accounts SET password_hash = ?, verified_at = COALESCE(verified_at, ?), updated_at = ? WHERE email = ?"
       ).bind(await hashAccountPassword(newPassword), now, now, email).run();
       await endFamilyParentSessions(env, account.family_id);
-      return ok(await startParentSession(env, account.family_id));
+      return ok(await startParentSession(env, account.family_id, account.email));
     }
 
     // MARK: Owner console (owner password only; never a parent token)
@@ -2423,13 +2499,14 @@ async function route(request, env, ctx) {
         return fail("Too many tries for this code. Get a new code on the child phone.", 429);
       }
 
+      // A parent must have an account and be signed in before adding a child.
       const header = request.headers.get("authorization") || "";
-      let session = null;
-      if (header.trim().length > 0) {
-        session = await parentSession(env, request);
-        if (!session) {
-          return fail("This parent link has expired. Pair this child again.", 401);
-        }
+      if (!header.trim()) {
+        return fail("Create a parent account or sign in first.", 403);
+      }
+      const session = await parentSession(env, request);
+      if (!session) {
+        return fail("This parent link has expired. Pair this child again.", 401);
       }
 
       // Claim lock: KV has no transactions, so a second claim is refused once
@@ -2451,22 +2528,9 @@ async function route(request, env, ctx) {
         return fail("That child phone is no longer waiting.", 404);
       }
 
-      let familyId = session?.familyId;
-      let token = session?.token;
-      let expiresAt = session?.expiresAt;
-      if (!familyId) {
-        familyId = randomToken().slice(0, 16);
-        await env.NETLOCK.put(
-          keyFamily(familyId),
-          JSON.stringify({
-            name: cleanName(body.parentName, "Parent phone"),
-            createdAt: Date.now(),
-          })
-        );
-        const created = await createParentToken(env, familyId);
-        token = created.token;
-        expiresAt = created.expiresAt;
-      }
+      const familyId = session.familyId;
+      const token = session.token;
+      const expiresAt = session.expiresAt;
 
       const already = await env.NETLOCK.get(keyMember(familyId, childId), "json");
       if (!already) {
@@ -2525,11 +2589,10 @@ async function route(request, env, ctx) {
     if (path === "/children" && method === "GET") {
       const session = await parentSession(env, request);
       if (!session) return fail("This parent link has expired. Pair a child again.", 401);
-      const [children, alerts, extraChildren, family] = await Promise.all([
+      const [children, alerts, extraChildren] = await Promise.all([
         listChildren(env, session.familyId),
         env.NETLOCK.get(keyParentAlerts(session.familyId, session.deviceId), "json"),
         getExtraChildren(env, session.familyId),
-        env.NETLOCK.get(keyFamily(session.familyId), "json"),
       ]);
       return ok({
         familyId: session.familyId,
@@ -2539,7 +2602,8 @@ async function route(request, env, ctx) {
         extraChildren,
         maxChildren: MAX_CHILDREN + extraChildren,
         childCount: children.length,
-        accountEmail: family?.accountEmail || null,
+        accountEmail: session.email || null,
+        isOwner: !!session.email && session.email === adminEmail(env),
         children,
       });
     }
@@ -2659,7 +2723,7 @@ async function route(request, env, ctx) {
         env.NETLOCK.get(keyParentPush(session.familyId, deviceId), "json"),
         env.NETLOCK.get(keyParentAlerts(session.familyId, deviceId), "json"),
       ]);
-      const created = await createParentToken(env, session.familyId);
+      const created = await createParentToken(env, session.familyId, session.email);
       // Keep the old token valid for a day so a phone that loses the response
       // (for example a network drop) can retry the refresh.
       await env.NETLOCK.put(
@@ -2754,9 +2818,110 @@ async function route(request, env, ctx) {
       return ok({ ok: true, removed });
     }
 
-    // Invite codes are gone. A second parent phone joins by signing in with
-    // the family's email and password on the same app, in Parent mode.
-    if ((path === "/family/invite" || path === "/family/join") && method === "POST") {
+    // Parent: invite another parent by email. The invitee gets an email and
+    // joins this family by signing up with that email on their own phone.
+    if (path === "/family/invite" && method === "POST") {
+      const session = await parentSession(env, request);
+      if (!session) return fail("This parent link has expired. Pair this child again.", 401);
+      if (!authIsConfigured(env)) return fail("Email sign-in is not set up yet.", 503);
+      const ip = request.headers.get("cf-connecting-ip") || "unknown";
+      if (await counterOver(env, keyInviteIp(ip), INVITE_IP_LIMIT)) {
+        return fail("Too many invitations. Try again later.", 429);
+      }
+      const body = await readJson(request);
+      const email = normaliseEmail(body.email);
+      if (!email) return fail("Enter a valid email address.", 400);
+      if (session.email && email === session.email) {
+        return fail("That is your own email address.", 400);
+      }
+      const existingAccount = await getAccount(env, email);
+      if (existingAccount) {
+        return fail(
+          existingAccount.family_id === session.familyId
+            ? "That email is already in this family."
+            : "That email already has an account.",
+          409
+        );
+      }
+      const open = await findOpenInvite(env, email);
+      if (open) {
+        return fail(
+          open.family_id === session.familyId
+            ? "That email is already invited to this family."
+            : "That email already has an invitation from another family.",
+          409
+        );
+      }
+      const phones = await parentCount(env, session.familyId);
+      const pending = await pendingInviteCount(env, session.familyId);
+      if (phones + pending >= MAX_PARENTS) {
+        return fail(`This family already has ${MAX_PARENTS} parent phones or invitations.`, 409);
+      }
+      await bumpCounter(env, keyInviteIp(ip), INVITE_IP_LIMIT, AUTH_WINDOW_SECONDS * 1000);
+      const now = Date.now();
+      const invite = {
+        id: randomToken().slice(0, 16),
+        email,
+        family_id: session.familyId,
+        invited_by: session.email || "",
+        created_at: now,
+        expires_at: now + INVITE_LIFE_MS,
+      };
+      await env.ADMIN_DB.prepare(
+        "INSERT INTO family_invites (id, email, family_id, invited_by, created_at, expires_at, accepted_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)"
+      ).bind(invite.id, invite.email, invite.family_id, invite.invited_by, invite.created_at, invite.expires_at).run();
+      const family = await env.NETLOCK.get(keyFamily(session.familyId), "json");
+      const inviter = session.email || family?.name || "A parent";
+      try {
+        await sendAccountMail(
+          env,
+          email,
+          "You are invited to join a Netlock family",
+          `${inviter} invited you to join their family on Netlock.\n\nOpen Netlock, set this phone up as Parent, and sign up with this email address: ${email}. Your verification code arrives in this mailbox. If you were not expecting this, ignore this email.`
+        );
+      } catch (error) {
+        await env.ADMIN_DB.prepare("DELETE FROM family_invites WHERE id = ?").bind(invite.id).run();
+        return fail("Could not send the email. Try again later.", 502);
+      }
+      return ok({ invite: publicInvite(invite) });
+    }
+
+    // Parent: list pending invitations for this family.
+    if (path === "/family/invites" && method === "GET") {
+      const session = await parentSession(env, request);
+      if (!session) return fail("This parent link has expired. Pair this child again.", 401);
+      if (!env.ADMIN_DB) return ok({ invites: [] });
+      try {
+        const rows = await env.ADMIN_DB.prepare(
+          "SELECT * FROM family_invites WHERE family_id = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at ASC"
+        ).bind(session.familyId, Date.now()).all();
+        return ok({ invites: (rows.results || []).map(publicInvite) });
+      } catch (error) {
+        return fail("Invitations are not available. Try again.", 503);
+      }
+    }
+
+    // Parent: cancel a pending invitation before it is used.
+    const inviteRevoke = path.match(/^\/family\/invites\/([A-Za-z0-9]+)\/revoke$/);
+    if (inviteRevoke && method === "POST") {
+      const session = await parentSession(env, request);
+      if (!session) return fail("This parent link has expired. Pair this child again.", 401);
+      if (!env.ADMIN_DB) return fail("Invitations are not available. Try again.", 503);
+      const invite = await env.ADMIN_DB.prepare(
+        "SELECT * FROM family_invites WHERE id = ? AND family_id = ?"
+      ).bind(inviteRevoke[1], session.familyId).first();
+      if (!invite) return fail("That invitation was not found.", 404);
+      if (invite.accepted_at) return fail("That invitation was already used.", 409);
+      if (!invite.revoked_at) {
+        await env.ADMIN_DB.prepare("UPDATE family_invites SET revoked_at = ? WHERE id = ?")
+          .bind(Date.now(), invite.id).run();
+      }
+      return ok({ ok: true });
+    }
+
+    // The old invite-code join route is gone. A second parent phone joins by
+    // signing up with the email it was invited with.
+    if (path === "/family/join" && method === "POST") {
       return fail("Invite codes are gone. Sign in with your email instead. Update the app.", 410);
     }
 
@@ -2767,6 +2932,7 @@ async function route(request, env, ctx) {
       if (env.ADMIN_DB) {
         try {
           await env.ADMIN_DB.prepare("DELETE FROM family_credits WHERE family_id = ?").bind(session.familyId).run();
+          await env.ADMIN_DB.prepare("DELETE FROM family_invites WHERE family_id = ?").bind(session.familyId).run();
           const accounts = await env.ADMIN_DB.prepare(
             "SELECT email FROM accounts WHERE family_id = ?"
           ).bind(session.familyId).all();

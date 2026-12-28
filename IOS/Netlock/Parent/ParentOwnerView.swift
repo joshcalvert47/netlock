@@ -20,17 +20,44 @@ final class OwnerModel {
     private(set) var isLoading = false
     private(set) var isSubmitting = false
     var errorText: String?
+    /// The parent token of the admin account. The server accepts it on the
+    /// owner routes, so an admin needs no separate owner password or session.
+    private(set) var externalToken: String?
 
     init() {
         restoreSession()
     }
 
+    var isAdmin: Bool {
+        guard let externalToken else { return false }
+        return !externalToken.isEmpty
+    }
+
+    /// The token used for owner calls: the admin parent token when present,
+    /// else the separate owner password session.
+    var effectiveToken: String? {
+        if isAdmin { return externalToken }
+        return token
+    }
+
     var isSignedIn: Bool {
-        token != nil && (expiresAt ?? .distantPast) > Date()
+        if isAdmin { return true }
+        return token != nil && (expiresAt ?? .distantPast) > Date()
+    }
+
+    /// Switches to admin mode (parent token) or back to the owner password.
+    func useAdminToken(_ value: String?) {
+        if let value, !value.isEmpty {
+            externalToken = value
+        } else {
+            externalToken = nil
+        }
+        errorText = nil
     }
 
     /// Ends a local owner session when its expiry has passed.
     func checkSession() {
+        guard !isAdmin else { return }
         guard token != nil, !isSignedIn else { return }
         clearSession()
         errorText = "Owner sign-in expired. Sign in again."
@@ -64,6 +91,12 @@ final class OwnerModel {
     }
 
     func signOut(serverURL: String) async {
+        guard !isAdmin else {
+            // The admin is signed in with the parent account, not an owner
+            // session. Closing the screen is enough.
+            errorText = nil
+            return
+        }
         let current = token
         clearSession()
         errorText = nil
@@ -73,11 +106,11 @@ final class OwnerModel {
     }
 
     func loadCodes(serverURL: String, quiet: Bool = false) async {
-        if token != nil, !isSignedIn {
+        if !isAdmin, token != nil, !isSignedIn {
             checkSession()
             return
         }
-        guard isSignedIn, let token else { return }
+        guard isSignedIn, let callToken = effectiveToken else { return }
         guard let api = ParentAPI(urlString: serverURL) else {
             if !quiet { errorText = "The server address is not valid." }
             return
@@ -85,7 +118,7 @@ final class OwnerModel {
         isLoading = true
         defer { isLoading = false }
         do {
-            let response = try await api.ownerCodes(token: token)
+            let response = try await api.ownerCodes(token: callToken)
             if !isSignedIn {
                 checkSession()
                 return
@@ -109,11 +142,11 @@ final class OwnerModel {
         serverURL: String
     ) async -> String? {
         guard !isSubmitting else { return nil }
-        if token != nil, !isSignedIn {
+        if !isAdmin, token != nil, !isSignedIn {
             checkSession()
             return nil
         }
-        guard isSignedIn, let token else {
+        guard isSignedIn, let token = effectiveToken else {
             errorText = "Sign in with the owner password first."
             return nil
         }
@@ -152,11 +185,11 @@ final class OwnerModel {
 
     func revokeCode(id: String, serverURL: String) async -> Bool {
         guard !isSubmitting else { return false }
-        if token != nil, !isSignedIn {
+        if !isAdmin, token != nil, !isSignedIn {
             checkSession()
             return false
         }
-        guard isSignedIn, let token else {
+        guard isSignedIn, let token = effectiveToken else {
             errorText = "Sign in with the owner password first."
             return false
         }
@@ -223,6 +256,9 @@ final class OwnerModel {
 
     private func authenticatedMessage(_ error: Error) -> String {
         if let apiError = error as? ParentAPIError, apiError.status == 401 {
+            if isAdmin {
+                return apiError.message
+            }
             clearSession()
             return "Owner sign-in expired. Sign in again."
         }
@@ -232,6 +268,9 @@ final class OwnerModel {
 
 struct ParentOwnerView: View {
     let workerURL: String
+    /// Parent token of the admin account. When set, the owner console opens
+    /// directly without an owner password or a separate owner login.
+    var adminToken: String? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -245,27 +284,37 @@ struct ParentOwnerView: View {
     @State private var formError: String?
     @State private var revokingId: String?
 
+    /// True when the signed-in parent account is the admin account.
+    private var isAdminMode: Bool {
+        !(adminToken ?? "").isEmpty
+    }
+
+    private var isSignedIn: Bool {
+        isAdminMode || owner.isSignedIn
+    }
+
     var body: some View {
         ZStack {
         NavigationStack {
             ParentDetailScaffold(
                 symbol: "lock.shield.fill",
                 title: "Owner access",
-                subtitle: owner.isSignedIn ? "Signed in" : "Restricted",
+                subtitle: isAdminMode ? "Signed in as admin" : (owner.isSignedIn ? "Signed in" : "Restricted"),
                 isRefreshing: owner.isLoading,
-                onRefresh: owner.isSignedIn
+                onRefresh: isSignedIn
                     ? { Task { await owner.loadCodes(serverURL: workerURL) } }
                     : nil
             ) {
-                if owner.isSignedIn {
+                if isSignedIn {
                     signedInContent
                 } else {
                     signedOutContent
                 }
             }
             .task {
+                owner.useAdminToken(adminToken)
                 owner.checkSession()
-                if owner.isSignedIn {
+                if isSignedIn {
                     await owner.loadCodes(serverURL: workerURL)
                 }
                 while !Task.isCancelled {
@@ -288,6 +337,7 @@ struct ParentOwnerView: View {
             }
             .onDisappear {
                 password = ""
+                owner.useAdminToken(nil)
             }
         }
         if let code = oneTimeCode {
@@ -436,41 +486,55 @@ struct ParentOwnerView: View {
 
     @ViewBuilder
     private var signedInContent: some View {
-        ParentCardGroup(
-            title: "Owner session",
-            footer: "Owner sign-in can only make and revoke extra-child codes. It cannot read a family's children, settings, or reports."
-        ) {
-            ParentStatusRow(
-                symbol: "key.fill",
-                title: "Owner sign-in",
-                value: "On",
-                isOn: true
-            )
-            Divider()
-            ParentStatusRow(
-                symbol: "clock.fill",
-                title: "Valid until",
-                value: owner.expiresAt?.formatted(date: .abbreviated, time: .shortened) ?? "Soon"
-            )
-            Divider()
-            Button(role: .destructive) {
-                password = ""
-                oneTimeCode = nil
-                copied = false
-                formError = nil
-                Task { await owner.signOut(serverURL: workerURL) }
-            } label: {
-                ParentCardRow(
-                    symbol: "rectangle.portrait.and.arrow.right",
-                    tint: ParentTheme.red,
-                    title: "Sign Out",
-                    valueTint: ParentTheme.red,
-                    showsChevron: false
+        if isAdminMode {
+            ParentCardGroup(
+                title: "Admin account",
+                footer: "Signed in with the admin parent account. The owner console can make and revoke extra-child codes. Close this screen to return to your family; your parent sign-in stays on."
+            ) {
+                ParentStatusRow(
+                    symbol: "person.crop.circle.badge.checkmark",
+                    title: "Signed in as",
+                    value: "Admin",
+                    isOn: true
                 )
             }
-            .buttonStyle(ParentPressableStyle())
-            .tint(ParentTheme.red)
-            .disabled(owner.isSubmitting)
+        } else {
+            ParentCardGroup(
+                title: "Owner session",
+                footer: "Owner sign-in can only make and revoke extra-child codes. It cannot read a family's children, settings, or reports."
+            ) {
+                ParentStatusRow(
+                    symbol: "key.fill",
+                    title: "Owner sign-in",
+                    value: "On",
+                    isOn: true
+                )
+                Divider()
+                ParentStatusRow(
+                    symbol: "clock.fill",
+                    title: "Valid until",
+                    value: owner.expiresAt?.formatted(date: .abbreviated, time: .shortened) ?? "Soon"
+                )
+                Divider()
+                Button(role: .destructive) {
+                    password = ""
+                    oneTimeCode = nil
+                    copied = false
+                    formError = nil
+                    Task { await owner.signOut(serverURL: workerURL) }
+                } label: {
+                    ParentCardRow(
+                        symbol: "rectangle.portrait.and.arrow.right",
+                        tint: ParentTheme.red,
+                        title: "Sign Out",
+                        valueTint: ParentTheme.red,
+                        showsChevron: false
+                    )
+                }
+                .buttonStyle(ParentPressableStyle())
+                .tint(ParentTheme.red)
+                .disabled(owner.isSubmitting)
+            }
         }
 
         errorCard

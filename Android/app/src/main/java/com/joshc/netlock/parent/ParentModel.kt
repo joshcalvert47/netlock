@@ -42,6 +42,11 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         val error: String? = null,
         val message: String? = null,
         val accountEmail: String? = null,
+        val isOwner: Boolean = false,
+        val invites: List<ParentInvite> = emptyList(),
+        val inviteBusy: Boolean = false,
+        val inviteError: String? = null,
+        val inviteMessage: String? = null,
         val authBusy: Boolean = false,
         val authStep: AuthStep = AuthStep.IDLE,
         val authEmail: String = "",
@@ -176,11 +181,13 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                         childCount = page.childCount,
                         alertFilters = page.alertFilters,
                         accountEmail = page.accountEmail,
+                        isOwner = page.isOwner,
                         isLoading = false,
                         error = null,
                         isOffline = false
                     )
                 }
+                refreshInvites()
                 if (page.renewSoon) renewToken(token)
             } catch (error: CancellationException) {
                 _state.update { it.copy(isLoading = false) }
@@ -394,10 +401,93 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // MARK: - Invite another parent by email
+
+    /** Sends an invitation email. The invitee joins this family by signing up with that email. */
+    fun inviteParent(rawEmail: String) {
+        val token = _state.value.token ?: return
+        val email = cleanEmail(rawEmail) ?: run {
+            _state.update { it.copy(inviteError = "Enter a valid email address.", inviteMessage = null) }
+            return
+        }
+        if (_state.value.inviteBusy) return
+        _state.update { it.copy(inviteBusy = true, inviteError = null, inviteMessage = null) }
+        viewModelScope.launch {
+            try {
+                val invite = ParentAPI.createInvite(token, email)
+                _state.update { current ->
+                    if (current.token != token) current
+                    else current.copy(
+                        inviteBusy = false,
+                        inviteError = null,
+                        inviteMessage = "Invite sent to ${invite.email.ifBlank { email }}.",
+                        invites = if (invite.id.isBlank()) current.invites else listOf(invite) + current.invites.filterNot { it.id == invite.id }
+                    )
+                }
+            } catch (error: CancellationException) {
+                _state.update { it.copy(inviteBusy = false) }
+                throw error
+            } catch (error: Exception) {
+                _state.update { it.copy(inviteBusy = false, inviteError = error.message ?: "Could not send the invite.") }
+            }
+        }
+    }
+
+    /** Removes a pending invitation before it is accepted. */
+    fun revokeInvite(id: String) {
+        val token = _state.value.token ?: return
+        if (_state.value.inviteBusy) return
+        _state.update { it.copy(inviteBusy = true, inviteError = null, inviteMessage = null) }
+        viewModelScope.launch {
+            try {
+                ParentAPI.revokeInvite(token, id)
+                _state.update { current ->
+                    if (current.token != token) current
+                    else current.copy(
+                        inviteBusy = false,
+                        inviteMessage = "Invite removed.",
+                        invites = current.invites.filterNot { it.id == id }
+                    )
+                }
+            } catch (error: CancellationException) {
+                _state.update { it.copy(inviteBusy = false) }
+                throw error
+            } catch (error: Exception) {
+                _state.update { it.copy(inviteBusy = false, inviteError = error.message ?: "Could not remove the invite.") }
+            }
+        }
+    }
+
+    /** Loads pending invitations for this family. */
+    fun refreshInvites() {
+        val token = _state.value.token ?: return
+        viewModelScope.launch {
+            try {
+                val list = ParentAPI.invites(token)
+                _state.update { current ->
+                    if (current.token != token) current else current.copy(invites = list)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // The invite list is optional. A failed load keeps the last list.
+            }
+        }
+    }
+
+    fun clearInviteNotice() {
+        _state.update { it.copy(inviteError = null, inviteMessage = null) }
+    }
+
     // MARK: - Owner console
+
+    /** The admin email account uses the parent token itself for owner routes. */
+    private fun ownerTokenFor(state: State): String? =
+        if (state.isOwner) state.token else state.ownerToken
 
     private fun validOwnerToken(): String? {
         val current = _state.value
+        if (current.isOwner) return current.token
         val token = current.ownerToken ?: return null
         if (current.ownerExpiresAt <= System.currentTimeMillis()) {
             expireOwnerSessionIfNeeded()
@@ -409,6 +499,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
     /** Ends the owner session locally when its expiry time has passed. */
     fun expireOwnerSessionIfNeeded() {
         val current = _state.value
+        if (current.isOwner) return
         if (current.ownerToken == null) return
         if (current.ownerExpiresAt > System.currentTimeMillis()) return
         clearOwnerSession("Owner sign-in expired. Sign in again.")
@@ -472,6 +563,21 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun ownerLogout() {
+        if (_state.value.isOwner) {
+            // The admin account signs in with the parent session, so closing the
+            // console must not end that session or the family link.
+            _state.update {
+                it.copy(
+                    ownerCodes = emptyList(),
+                    ownerTotals = OwnerTotals(),
+                    ownerBusy = false,
+                    ownerError = null,
+                    ownerMessage = null,
+                    lastCreatedOwnerCode = null
+                )
+            }
+            return
+        }
         val token = validOwnerToken()
         clearOwnerSession()
         if (token == null) return
@@ -497,11 +603,11 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         try {
             val page = ParentAPI.ownerCodes(token)
             _state.update { current ->
-                if (current.ownerToken != token) current
+                if (ownerTokenFor(current) != token) current
                 else current.copy(ownerCodes = page.codes, ownerTotals = page.totals, ownerBusy = false)
             }
         } catch (error: CancellationException) {
-            _state.update { if (it.ownerToken == token) it.copy(ownerBusy = false) else it }
+            _state.update { if (ownerTokenFor(it) == token) it.copy(ownerBusy = false) else it }
             throw error
         } catch (error: Exception) {
             val apiError = error as? ParentApiError
@@ -509,7 +615,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                 clearOwnerSession("Owner sign-in expired. Sign in again.")
             } else {
                 _state.update { current ->
-                    if (current.ownerToken != token) current
+                    if (ownerTokenFor(current) != token) current
                     else current.copy(ownerBusy = false, ownerError = error.message ?: "Could not load owner codes.")
                 }
             }
@@ -536,7 +642,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 _state.update { current ->
-                    if (current.ownerToken != token) current
+                    if (ownerTokenFor(current) != token) current
                     else current.copy(
                         lastCreatedOwnerCode = created.code,
                         ownerCodes = listOf(created.record) + current.ownerCodes.filterNot { it.id == created.record.id },
@@ -546,7 +652,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             } catch (error: CancellationException) {
-                _state.update { if (it.ownerToken == token) it.copy(ownerBusy = false) else it }
+                _state.update { if (ownerTokenFor(it) == token) it.copy(ownerBusy = false) else it }
                 throw error
             } catch (error: Exception) {
                 val apiError = error as? ParentApiError
@@ -554,7 +660,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                     clearOwnerSession("Owner sign-in expired. Sign in again.")
                 } else {
                     _state.update { current ->
-                        if (current.ownerToken != token) current
+                        if (ownerTokenFor(current) != token) current
                         else current.copy(ownerBusy = false, ownerError = error.message ?: "Could not create the extra-child code.")
                     }
                 }
@@ -570,7 +676,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
             try {
                 val record = ParentAPI.ownerRevokeCode(token, id)
                 _state.update { current ->
-                    if (current.ownerToken != token) current
+                    if (ownerTokenFor(current) != token) current
                     else current.copy(
                         ownerCodes = current.ownerCodes.map { if (it.id == record.id) record else it },
                         ownerMessage = "Code revoked.",
@@ -579,7 +685,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             } catch (error: CancellationException) {
-                _state.update { if (it.ownerToken == token) it.copy(ownerBusy = false) else it }
+                _state.update { if (ownerTokenFor(it) == token) it.copy(ownerBusy = false) else it }
                 throw error
             } catch (error: Exception) {
                 val apiError = error as? ParentApiError
@@ -587,7 +693,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                     clearOwnerSession("Owner sign-in expired. Sign in again.")
                 } else {
                     _state.update { current ->
-                        if (current.ownerToken != token) current
+                        if (ownerTokenFor(current) != token) current
                         else current.copy(ownerBusy = false, ownerError = error.message ?: "Could not revoke the extra-child code.")
                     }
                 }

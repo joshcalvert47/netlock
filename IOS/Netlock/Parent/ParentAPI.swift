@@ -532,7 +532,34 @@ struct ChildrenResponse: Codable {
     let childCount: Int?
     let alertFilters: AlertFilters?
     let accountEmail: String?
+    /// True when the signed-in account is the admin account. The parent token
+    /// then works on the owner routes, so no separate owner login is needed.
+    let isOwner: Bool?
     let children: [ChildRecord]
+}
+
+/// One pending invitation for another parent phone, sent by email.
+struct ParentInviteRecord: Codable, Equatable, Identifiable {
+    let id: String
+    let email: String
+    let createdAt: Double?
+    let expiresAt: Double?
+    let status: String?
+
+    var expiresText: String {
+        guard let expiresAt else { return "Expires soon" }
+        let date = Date(timeIntervalSince1970: expiresAt / 1000)
+        if date <= .now { return "Expired" }
+        return "Expires \(date.formatted(date: .abbreviated, time: .shortened))"
+    }
+}
+
+struct FamilyInviteResponse: Codable {
+    let invite: ParentInviteRecord
+}
+
+struct FamilyInvitesResponse: Codable {
+    let invites: [ParentInviteRecord]
 }
 
 struct RedeemCodeResponse: Codable {
@@ -788,6 +815,23 @@ struct ParentAPI {
     func resetOtherParents(token: String) async throws -> Int {
         let data = try await send("POST", "/family/reset-parents", token: token)
         return try JSONDecoder().decode(ResetParentsResponse.self, from: data).removed
+    }
+
+    /// Invites another parent by email. They join this family by signing up
+    /// with that email and typing the 6-digit code the server mails them.
+    func inviteParent(token: String, email: String) async throws -> ParentInviteRecord {
+        let data = try await send("POST", "/family/invite", token: token, body: ["email": email])
+        return try JSONDecoder().decode(FamilyInviteResponse.self, from: data).invite
+    }
+
+    /// Pending invitations for other parents in this family.
+    func familyInvites(token: String) async throws -> [ParentInviteRecord] {
+        let data = try await send("GET", "/family/invites", token: token)
+        return try JSONDecoder().decode(FamilyInvitesResponse.self, from: data).invites
+    }
+
+    func revokeInvite(token: String, id: String) async throws {
+        _ = try await send("POST", "/family/invites/\(id)/revoke", token: token)
     }
 
     func saveAlertFilters(token: String, filters: AlertFilters) async throws -> AlertFilters {

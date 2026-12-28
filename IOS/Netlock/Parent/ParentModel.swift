@@ -37,6 +37,7 @@ final class ParentModel {
         static let cachedExtraChildren = "cachedExtraChildren"
         static let cachedMaxChildren = "cachedMaxChildren"
         static let accountEmail = "accountEmail"
+        static let isOwner = "accountIsOwner"
         static func seen(_ childId: String) -> String { "seenEvents.\(childId)" }
         static func viewed(_ childId: String) -> String { "viewedEvents.\(childId)" }
     }
@@ -71,6 +72,11 @@ final class ParentModel {
     /// Email address of the parent account this family is linked to, when one
     /// exists. nil means the family is linked without an email account yet.
     private(set) var accountEmail: String?
+    /// True when the signed-in account is the admin account. The parent token
+    /// then opens the owner console without a separate owner password.
+    private(set) var isOwner = false
+    /// Pending invitations for other parents in this family.
+    private(set) var invites: [ParentInviteRecord] = []
     var message: String?
 
     init() {
@@ -96,6 +102,7 @@ final class ParentModel {
             extraChildren = max(0, defaults.integer(forKey: Key.cachedExtraChildren))
             maxChildren = Self.baseChildLimit + extraChildren
             accountEmail = defaults.string(forKey: Key.accountEmail)
+            isOwner = defaults.bool(forKey: Key.isOwner)
         }
         ParentNotifier.onForegroundPush = { [weak self] childId, eventId in
             self?.markPushedSeen(childId: childId, eventId: eventId)
@@ -137,6 +144,8 @@ final class ParentModel {
         childCount = 0
         alertFilters = .defaults
         accountEmail = nil
+        isOwner = false
+        invites = []
         ParentKeychain.set(nil, for: Key.tokenAccount)
         defaults.removeObject(forKey: Key.token)
         defaults.removeObject(forKey: Key.tokenExpiresAt)
@@ -144,6 +153,7 @@ final class ParentModel {
         defaults.removeObject(forKey: Key.cachedExtraChildren)
         defaults.removeObject(forKey: Key.cachedMaxChildren)
         defaults.removeObject(forKey: Key.accountEmail)
+        defaults.removeObject(forKey: Key.isOwner)
     }
 
     /// Ends this phone's server link and removes its push device, then forgets
@@ -203,6 +213,10 @@ final class ParentModel {
     func claim(code: String, parentName: String) async -> Bool {
         guard let api else {
             message = "The server address is not valid."
+            return false
+        }
+        guard token != nil else {
+            message = "Create a parent account or sign in first."
             return false
         }
         let cleaned = code.uppercased().filter { $0.isLetter || $0.isNumber }
@@ -497,6 +511,73 @@ final class ParentModel {
         }
     }
 
+    // MARK: - Invite another parent
+
+    /// Invites another parent by email. They join this family by signing up
+    /// with that email and typing the 6-digit code the server mails them.
+    @discardableResult
+    func inviteParent(email rawEmail: String) async -> (ok: Bool, error: String?) {
+        guard let api, let token else {
+            return (false, "Sign in with your parent account first.")
+        }
+        let email = Self.cleanEmail(rawEmail)
+        guard email.contains("@"), email.contains("."), email.count <= 254 else {
+            return (false, "Enter a valid email address.")
+        }
+        guard !isWorking else { return (false, nil) }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            _ = try await api.inviteParent(token: token, email: email)
+            await loadInvites()
+            return (true, nil)
+        } catch is CancellationError {
+            return (false, nil)
+        } catch let error as ParentAPIError where error.status == 401 {
+            handle(error)
+            return (false, error.message)
+        } catch {
+            return (false, error.localizedDescription)
+        }
+    }
+
+    /// Loads pending invitations for other parents in this family.
+    func loadInvites() async {
+        guard let api, let token else { return }
+        do {
+            invites = try await api.familyInvites(token: token)
+        } catch is CancellationError {
+            return
+        } catch let error as ParentAPIError where error.status == 401 {
+            handle(error)
+        } catch {
+            // Keep the last list; invite errors show when sending.
+        }
+    }
+
+    /// Takes back an invitation that has not been used yet.
+    @discardableResult
+    func revokeInvite(id: String) async -> (ok: Bool, error: String?) {
+        guard let api, let token else {
+            return (false, "Sign in with your parent account first.")
+        }
+        guard !isWorking else { return (false, nil) }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await api.revokeInvite(token: token, id: id)
+            invites.removeAll { $0.id == id }
+            return (true, nil)
+        } catch is CancellationError {
+            return (false, nil)
+        } catch let error as ParentAPIError where error.status == 401 {
+            handle(error)
+            return (false, error.message)
+        } catch {
+            return (false, error.localizedDescription)
+        }
+    }
+
     /// Saves this parent phone's alert choices. Changes show at once and go
     /// back to the old choice if the server cannot save them.
     func saveAlertFilters(_ filters: AlertFilters) async {
@@ -605,12 +686,15 @@ final class ParentModel {
             } else {
                 defaults.removeObject(forKey: Key.accountEmail)
             }
+            isOwner = response.isOwner == true
+            defaults.set(isOwner, forKey: Key.isOwner)
             saveCapacity()
             if let filters = response.alertFilters {
                 alertFilters = filters
             }
             isOffline = false
             saveCache()
+            await loadInvites()
             // Keep this phone registered for remote push, so alerts arrive
             // while the app is closed as well as when it is open. Ask APNs
             // again in case the first request ran before the app was active.
@@ -1127,7 +1211,7 @@ final class ParentModel {
     private func handle(_ error: Error) {
         if let apiError = error as? ParentAPIError, apiError.status == 401 {
             disconnect()
-            message = "The parent link expired. Add a child again to get a new link."
+            message = "You were signed out. Sign in again with your email and password."
             return
         }
         message = error.localizedDescription

@@ -179,12 +179,14 @@ function authIp() {
   return `20.0.${Math.floor(authIpCounter / 250)}.${(authIpCounter % 250) + 1}`;
 }
 
-async function signUp(email, password, { token, ip } = {}) {
-  return call("POST", "/auth/signup", { body: { email, password }, token, ip: ip || authIp() });
+async function signUp(email, password, { token, ip, name } = {}) {
+  const body = { email, password };
+  if (name) body.name = name;
+  return call("POST", "/auth/signup", { body, token, ip: ip || authIp() });
 }
 
-async function signUpVerified(email, password, { token, ip } = {}) {
-  const res = await signUp(email, password, { token, ip });
+async function signUpVerified(email, password, { token, ip, name } = {}) {
+  const res = await signUp(email, password, { token, ip, name });
   if (res.status !== 200) return res;
   const code = lastCodeFor(email, "verification");
   return call("POST", "/auth/verify", { body: { email, code }, ip: ip || authIp() });
@@ -386,22 +388,31 @@ check(
   }
 }
 
-// 1. Pair first child and create the family.
+// 1. Pair first child. A parent must sign up first; claiming without an
+// account is refused.
 const childA = await startChild("Mia's iPhone");
 check("pair start returns code and secret", childA.code?.length === 8 && !!childA.secret && !!childA.childId);
 
-const badCode = await call("POST", "/pair/claim", { body: { code: "ZZZZZZZZ" }, ip: "2.2.2.2" });
+const signedOutClaim = await call("POST", "/pair/claim", { body: { code: childA.code }, ip: "2.2.2.2" });
+check("claim without a signed-in parent is refused", signedOutClaim.status === 403);
+
+const firstParent = await signUpVerified("mum@example.com", "test-password-1", { ip: authIp(), name: "Mum's iPhone" });
+check("first parent signs up and verifies", firstParent.status === 200 && !!firstParent.data.token && firstParent.data.children.length === 0);
+
+const badCode = await call("POST", "/pair/claim", { body: { code: "ZZZZZZZZ" }, token: firstParent.data.token, ip: "2.2.2.2" });
 check("wrong code is refused", badCode.status === 404);
 
 const claimA = await call("POST", "/pair/claim", {
   body: { code: childA.code, parentName: "Mum's iPhone" },
+  token: firstParent.data.token,
   ip: "2.2.2.2",
 });
-check("first claim returns token and child", claimA.status === 200 && !!claimA.data.token && claimA.data.children.length === 1);
+check("first claim returns token and child", claimA.status === 200 && claimA.data.token === firstParent.data.token && claimA.data.children.length === 1);
 check("claim returns token expiry", claimA.data.expiresAt > Date.now());
 const token = claimA.data.token;
+const tokenFamilyId = firstParent.data.familyId;
 
-const reuse = await call("POST", "/pair/claim", { body: { code: childA.code }, ip: "2.2.2.2" });
+const reuse = await call("POST", "/pair/claim", { body: { code: childA.code }, token, ip: "2.2.2.2" });
 check("code works only once", reuse.status === 404);
 
 // 2. Add a second and third child to the same family. The default cap is two,
@@ -530,8 +541,10 @@ check("changed status is written at once", changedStatus.status === 200 && !chan
 
 // 6. Ownership: another parent family cannot read or change this child.
 const otherChild = await startChild("Other child");
-const otherClaim = await call("POST", "/pair/claim", { body: { code: otherChild.code }, ip: "3.3.3.3" });
-const otherToken = otherClaim.data.token;
+const otherParent = await signUpVerified("other-parent@example.com", "test-password-1", { ip: authIp() });
+const otherToken = otherParent.data.token;
+const otherClaim = await call("POST", "/pair/claim", { body: { code: otherChild.code }, token: otherToken, ip: "3.3.3.3" });
+check("another parent account claims its own child", otherClaim.status === 200 && otherClaim.data.familyId !== firstParent.data.familyId);
 const peek = await call("GET", `/child/${childA.childId}`, { token: otherToken });
 check("other family cannot read the child", peek.status === 404);
 const poke = await call("POST", `/child/${childA.childId}/settings`, { token: otherToken, body: { skinMask: true } });
@@ -672,9 +685,11 @@ check(
 
 // 12. Moving a child to another family removes it from the old family.
 const childE = await startChild("E's iPhone");
-const familyOne = await call("POST", "/pair/claim", { body: { code: childE.code }, ip: "6.6.6.6" });
+const familyOneAcc = await signUpVerified("family-one@example.com", "test-password-1", { ip: authIp() });
+const familyOne = await call("POST", "/pair/claim", { body: { code: childE.code }, token: familyOneAcc.data.token, ip: "6.6.6.6" });
 const familyTwoChild = await startChild("F's iPhone");
-const familyTwo = await call("POST", "/pair/claim", { body: { code: familyTwoChild.code }, ip: "7.7.7.7" });
+const familyTwoAcc = await signUpVerified("family-two@example.com", "test-password-1", { ip: authIp() });
+const familyTwo = await call("POST", "/pair/claim", { body: { code: familyTwoChild.code }, token: familyTwoAcc.data.token, ip: "7.7.7.7" });
 const moveCode = "ABCDEFGH";
 await env.NETLOCK.put(`pair:${moveCode}`, JSON.stringify({ childId: childE.childId, expiresAt: Date.now() + 600_000 }));
 const move = await call("POST", "/pair/claim", { body: { code: moveCode }, token: familyTwo.data.token, ip: "7.7.7.7" });
@@ -712,9 +727,8 @@ const login = await call("POST", "/auth/login", { body: { email: accountEmail, p
 check("login signs in on a second phone", login.status === 200 && !!login.data.token && login.data.familyId === verified.data.familyId && login.data.token !== verified.data.token);
 const loginList = await call("GET", "/children", { token: login.data.token });
 check("second signed-in phone sees the same family", loginList.status === 200 && loginList.data.accountEmail === accountEmail);
-const oldInvite = await call("POST", "/family/invite", { token });
 const oldJoin = await call("POST", "/family/join", { body: { code: "ABCDEFGH" }, ip: "8.8.8.8" });
-check("invite and join routes are gone", oldInvite.status === 410 && oldJoin.status === 410);
+check("the old join route is gone", oldJoin.status === 410);
 
 // 12c. Parent token refresh and revoke.
 const refreshed = await call("POST", "/parent/refresh", { token: login.data.token });
@@ -756,6 +770,75 @@ check("reset ends old parent sessions on every phone", oldSessionAfterReset.stat
 const oldPassLogin = await call("POST", "/auth/login", { body: { email: accountEmail, password: accountPassword }, ip: authIp() });
 const newPassLogin = await call("POST", "/auth/login", { body: { email: accountEmail, password: "new-password-1" }, ip: authIp() });
 check("only the new password works after reset", oldPassLogin.status === 401 && newPassLogin.status === 200 && newPassLogin.data.familyId === verified.data.familyId);
+
+// 12f. Admin email gets the owner console with its normal parent sign-in.
+const adminAcc = await signUpVerified("joshuacalvert1@gmail.com", "admin-password-1", { ip: authIp() });
+check("admin email account signs up", adminAcc.status === 200 && !!adminAcc.data.token);
+const adminChildren = await call("GET", "/children", { token: adminAcc.data.token });
+check("admin account is marked as owner", adminChildren.status === 200 && adminChildren.data.isOwner === true && adminChildren.data.accountEmail === "joshuacalvert1@gmail.com");
+const normalChildren = await call("GET", "/children", { token });
+check("normal parent is not owner", normalChildren.status === 200 && normalChildren.data.isOwner === false);
+const adminOnOwner = await call("GET", "/owner/codes", { token: adminAcc.data.token, ip: "30.30.30.1" });
+check("admin parent token reads owner codes without a separate login", adminOnOwner.status === 200 && Array.isArray(adminOnOwner.data.codes));
+const adminMakes = await call("POST", "/owner/codes", {
+  token: adminAcc.data.token,
+  body: { extraChildren: 1, expiresInDays: 7, note: "Admin console" },
+  ip: "30.30.30.2",
+});
+check("admin parent token makes an extra-child code", adminMakes.status === 201 && !!adminMakes.data.code);
+const adminRevoke = await call("POST", `/owner/codes/${adminMakes.data.record.id}/revoke`, { token: adminAcc.data.token, ip: "30.30.30.3" });
+check("admin parent token revokes a code", adminRevoke.status === 200 && adminRevoke.data.record?.status === "revoked");
+const normalOnOwner = await call("GET", "/owner/codes", { token });
+check("a normal parent token is not accepted on owner routes", normalOnOwner.status === 401);
+const adminLogout = await call("POST", "/owner/logout", { token: adminAcc.data.token, ip: "30.30.30.4" });
+const adminStill = await call("GET", "/children", { token: adminAcc.data.token });
+check("admin owner sign out does not end the parent session", adminLogout.status === 200 && adminStill.status === 200);
+
+// 12g. Invite another parent by email. They sign up with that email, join this
+// family, and see all children on any device they sign in on.
+const inviteEmail = "co-parent@example.com";
+const badInvite = await call("POST", "/family/invite", { token, body: { email: "not-an-email" } });
+check("invite needs a valid email", badInvite.status === 400);
+const ownInvite = await call("POST", "/family/invite", { token, body: { email: "mum@example.com" } });
+check("invite refuses your own email", ownInvite.status === 400);
+const takenInvite = await call("POST", "/family/invite", { token, body: { email: "parent@example.com" } });
+check("invite refuses an email that already has an account", takenInvite.status === 409);
+const invite = await call("POST", "/family/invite", { token, body: { email: inviteEmail } });
+check(
+  "invite mails the invited email and returns the invite",
+  invite.status === 200 && invite.data.invite?.email === inviteEmail && sentMails.some((m) => Array.isArray(m.to) && m.to.includes(inviteEmail) && /invited/i.test(m.subject || ""))
+);
+const inviteAgain = await call("POST", "/family/invite", { token, body: { email: inviteEmail } });
+check("the same email cannot be invited twice", inviteAgain.status === 409);
+const inviteList = await call("GET", "/family/invites", { token });
+check("pending invites are listed", inviteList.status === 200 && inviteList.data.invites.some((i) => i.email === inviteEmail));
+const inviteNoAuth = await call("GET", "/family/invites");
+check("pending invites need a parent token", inviteNoAuth.status === 401);
+const revokedEmail = "revoked-invite@example.com";
+const toRevoke = await call("POST", "/family/invite", { token, body: { email: revokedEmail } });
+const revokeRes = await call("POST", `/family/invites/${toRevoke.data.invite.id}/revoke`, { token });
+check("an invite can be revoked", revokeRes.status === 200 && revokeRes.data.ok === true);
+const revokedSignup = await signUpVerified(revokedEmail, "test-password-1", { ip: authIp() });
+check("a revoked invite does not join the family", revokedSignup.status === 200 && revokedSignup.data.familyId !== tokenFamilyId);
+const invitedParent = await signUpVerified(inviteEmail, "co-parent-password", { ip: authIp() });
+check("the invited email signs up and joins the inviting family", invitedParent.status === 200 && invitedParent.data.familyId === tokenFamilyId);
+const invitedList = await call("GET", "/children", { token: invitedParent.data.token });
+const ownerList = await call("GET", "/children", { token });
+check(
+  "the invited parent sees all family children",
+  invitedList.status === 200 && ownerList.status === 200 && ownerList.data.children.length > 0 && invitedList.data.children.length === ownerList.data.children.length
+);
+check("the invited parent is not owner", invitedList.data.isOwner === false);
+const invitedAfter = await call("GET", "/family/invites", { token });
+check("the used invite is no longer pending", invitedAfter.status === 200 && !invitedAfter.data.invites.some((i) => i.email === inviteEmail));
+const invitedOnOwner = await call("GET", "/owner/codes", { token: invitedParent.data.token });
+check("the invited parent cannot use owner routes", invitedOnOwner.status === 401);
+const invitedLogin = await call("POST", "/auth/login", { body: { email: inviteEmail, password: "co-parent-password" }, ip: authIp() });
+const invitedNewPhone = await call("GET", "/children", { token: invitedLogin.data.token });
+check(
+  "an invited parent can sign in on another device and sees all children",
+  invitedLogin.status === 200 && invitedNewPhone.status === 200 && invitedNewPhone.data.familyId === tokenFamilyId && invitedNewPhone.data.children.length === ownerList.data.children.length
+);
 
 // 13. Family cap: 2 children by default, plus one place from the early code.
 for (let i = 0; i < 2; i += 1) {
@@ -920,7 +1003,10 @@ check("child above the new cap is refused", thirteenthClaim.status === 409);
 // A second parent phone shares the cap and can redeem, but cannot make codes.
 // The first linked phone creates an account for its family; the second phone
 // signs in with the same email and password.
-const secondJoin = await signUpVerified("second-parent@example.com", "second-parent-pw", { token, ip: "15.0.0.7" });
+const secondJoin = await call("POST", "/auth/login", {
+  body: { email: "mum@example.com", password: "test-password-1" },
+  ip: "15.0.0.7",
+});
 const secondToken = secondJoin.data.token;
 const secondList = await call("GET", "/children", { token: secondToken });
 check("second parent sees the same cap", secondList.status === 200 && secondList.data.maxChildren === 5);
@@ -1030,8 +1116,10 @@ check(
 
 // A family can hold at most 500 extra places, and deleting it removes credits.
 const capStart = await startChild("Cap start");
+const capAcc = await signUpVerified("cap-parent@example.com", "test-password-1", { ip: authIp() });
 const capClaim = await call("POST", "/pair/claim", {
   body: { code: capStart.code, parentName: "Cap family" },
+  token: capAcc.data.token,
   ip: "15.0.1.1",
 });
 const capToken = capClaim.data.token;
@@ -1069,8 +1157,10 @@ check("family delete removes its credits", !orphanCredit);
 
 // Wrong redemption codes are rate limited per family and IP.
 const rateStart = await startChild("Rate start");
+const rateAcc = await signUpVerified("rate-parent@example.com", "test-password-1", { ip: authIp() });
 const rateClaim = await call("POST", "/pair/claim", {
   body: { code: rateStart.code, parentName: "Rate family" },
+  token: rateAcc.data.token,
   ip: "15.0.2.1",
 });
 const rateToken = rateClaim.data.token;
@@ -1098,7 +1188,8 @@ check("code redemption is rate limited", blockedRedeem.status === 429);
 // 13b. New family features: extra places, alert filters, reset other parents,
 // backups, report, extra schedules.
 const featureFirst = await startChild("Feature first");
-const featureClaim = await call("POST", "/pair/claim", { body: { code: featureFirst.code }, ip: "16.16.16.16" });
+const featureAcc = await signUpVerified("feature@example.com", "test-password-1", { ip: authIp() });
+const featureClaim = await call("POST", "/pair/claim", { body: { code: featureFirst.code }, token: featureAcc.data.token, ip: "16.16.16.16" });
 const featureToken = featureClaim.data.token;
 const featureChild = featureFirst;
 for (let i = 0; i < 1; i += 1) {
@@ -1157,15 +1248,13 @@ check("children list carries alert filters", listedFilters.data.alertFilters?.pi
 
 // Reset other parent phones keeps this phone linked. The first phone creates
 // the family account; the second phone signs in with it.
-const featureSignup = await signUpVerified("feature-parent@example.com", "feature-parent-pw", { token: featureToken, ip: authIp() });
-if (featureSignup.status !== 200) check("feature family account is created", false, JSON.stringify(featureSignup.data));
 const joinedReset = await call("POST", "/auth/login", {
-  body: { email: "feature-parent@example.com", password: "feature-parent-pw" },
+  body: { email: "feature@example.com", password: "test-password-1" },
   ip: authIp(),
 });
 const joinedToken = joinedReset.data.token;
 const resetParents = await call("POST", "/family/reset-parents", { token: featureToken });
-check("reset other parents removes the other phones", resetParents.status === 200 && resetParents.data.removed === 2);
+check("reset other parents removes the other phones", resetParents.status === 200 && resetParents.data.removed === 1);
 const joinedAfterReset = await call("GET", "/children", { token: joinedToken });
 check("removed parent token no longer works", joinedAfterReset.status === 401);
 const keptAfterReset = await call("GET", "/children", { token: featureToken });
@@ -1238,18 +1327,19 @@ const pairKey = `pair:${expired.code}`;
 const stored = await env.NETLOCK.get(pairKey, "json");
 stored.expiresAt = Date.now() - 1;
 await env.NETLOCK.put(pairKey, JSON.stringify(stored));
-const expiredClaim = await call("POST", "/pair/claim", { body: { code: expired.code }, ip: "5.5.5.5" });
+const expiredClaim = await call("POST", "/pair/claim", { body: { code: expired.code }, token, ip: "5.5.5.5" });
 check("expired code is refused", expiredClaim.status === 404);
 
 // 16. Concurrent claim: the lock stops the second claimant.
 const raceChild = await startChild("Race");
 await env.NETLOCK.put(`pairlock:${raceChild.code}`, JSON.stringify({ at: Date.now() }), { expirationTtl: 60 });
-const raceClaim = await call("POST", "/pair/claim", { body: { code: raceChild.code }, ip: "13.13.13.13" });
+const raceClaim = await call("POST", "/pair/claim", { body: { code: raceChild.code }, token, ip: "13.13.13.13" });
 check("claim lock refuses a parallel claim", raceClaim.status === 409);
 
 // 17. Delete family removes children and parent access.
 const deleteChildX = await startChild("To delete");
-const delClaim = await call("POST", "/pair/claim", { body: { code: deleteChildX.code }, ip: "14.14.14.14" });
+const delAcc = await signUpVerified("delete-parent@example.com", "test-password-1", { ip: authIp() });
+const delClaim = await call("POST", "/pair/claim", { body: { code: deleteChildX.code }, token: delAcc.data.token, ip: "14.14.14.14" });
 const delToken = delClaim.data.token;
 const delBefore = await call("POST", "/parent/push", { token: delToken, body: { platform: "ios", token: "b".repeat(64) } });
 check("push registered before delete", delBefore.status === 200);
@@ -1385,8 +1475,10 @@ const genericStart = await call("POST", "/pair/start", {
   body: { name: "iPhone", deviceName: "iPhone", platform: "ios", model: "iPhone16,2" },
   ip: "10.7.7.1",
 });
+const genericAcc = await signUpVerified("generic@example.com", "test-password-1", { ip: authIp() });
 const genericClaim = await call("POST", "/pair/claim", {
   body: { code: genericStart.data.code, parentName: "Mum's iPhone" },
+  token: genericAcc.data.token,
   ip: "4.4.4.1",
 });
 const genericChild = { childId: genericStart.data.childId, secret: genericStart.data.secret };

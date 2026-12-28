@@ -263,22 +263,28 @@ Setup:
 2. On the child iPhone: Netlock -> Settings -> Family link -> Link to a Parent.
    (Android: Netlock -> Settings -> Family link.)
    Tap **Get Link Code**. The phone shows an 8-character code for 10 minutes.
-3. On the parent iPhone: open Netlock, set it up as **Parent** → **+** → type the
-   code → **Add Child**. Repeat for each child; every code adds to the same family.
+3. On the parent iPhone: open Netlock, set it up as **Parent**, then **Create
+   Account** (or **Sign In**). A parent must have an email account before
+   adding a child. Then tap **+**, type the code, and tap **Add Child**. Repeat
+   for each child; every code adds to the same family.
 4. The child phone shows **Linked to <parent name>**. It checks for changes
 automatically while the app is open, on each background refresh, and at once
 when a push arrives from the family server. When a parent change is applied,
 the child phone shows a **Synced with parent** notification and a matching
 line in the family link sheet. Without push it still works by polling.
    The parent app code is open source and lives under `IOS/Netlock/Parent`.
-5. To sign in with an email account, open **Settings -> Parent phones** on a
-   linked parent phone and tap **Create Account**. The Worker mails a 6-digit
-   code to confirm the email. A second parent phone joins the same family by
-   setting itself up as **Parent** and choosing **Sign In** with the same email
-   and password. **Forgot password** mails a reset code; a new password ends
-   every old parent phone session. Invite codes are gone. Email sending needs
-   the Worker secret `RESEND_API_KEY` and `MAIL_FROM` (see `worker/README.md`);
-   a family without an account keeps working with its parent token.
+5. A parent can sign in to the same account on another phone and see every
+   child in the family. To add another parent, open **Settings -> Parent
+   phones** and send an invitation to their email. They set up Netlock as
+   **Parent** and **Create Account** with that email; after the 6-digit code
+   they join the same family as parents. Pending invitations can be revoked
+   from the same card. Email sending needs the Worker secrets `RESEND_API_KEY`
+   and `MAIL_FROM` (see `worker/README.md`).
+6. The admin email account (`joshuacalvert1@gmail.com` by default, set with the
+   Worker variable `OWNER_EMAIL`) gets the Owner console with its normal parent
+   sign-in, with no separate owner login. Other accounts still use the owner
+   password. A linked family phone from before accounts can tap **Create
+   Account** in **Settings -> Parent phones** to add an account to its family.
 
 What the parent app can see and change for each child:
 
