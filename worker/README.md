@@ -146,6 +146,8 @@ mail sender for the `/auth/*` routes and for parent invitations:
 |---|---|
 | `RESEND_API_KEY` | Resend API key. The free plan sends 100 emails a day and 3,000 a month. |
 | `MAIL_FROM` | Sender address, for example `Netlock <no-reply@your-domain>`. Without it the Worker uses `Netlock <onboarding@resend.dev>`, which can only send to your own Resend account email. |
+| `MAIL_MINUTE_LIMIT` | Optional. Most emails the Worker sends in one minute. Default `20`. |
+| `MAIL_DAILY_LIMIT` | Optional. Most emails the Worker sends in one day. Default `200`. Keep it under the mail plan limit. |
 | `OWNER_EMAIL` | Optional. The parent account email that gets the owner console with its normal sign-in. Default `joshuacalvert1@gmail.com`. |
 
 The admin email account signs up like any other parent. After the 6-digit code
@@ -154,8 +156,10 @@ owner routes with no separate owner login. The owner password login still works
 for any other account.
 
 First apply the new tables: run `wrangler d1 execute netlock-admin --remote --file=schema.sql`
-(or paste `schema.sql` into the D1 console) so `accounts` and `email_codes`
-exist. Codes are 6 digits and live 10 minutes. Five wrong tries end a code.
+(or paste `schema.sql` into the D1 console) so `accounts`, `email_codes`,
+`family_invites` and `rate_limits` exist. Without `rate_limits` the Worker still
+works and keeps rate limit counters in KV. Codes are 6 digits and live 10
+minutes. Five wrong tries end a code.
 
 **Moving to Workers Paid email later:** buy the Workers Paid plan, add a
 Cloudflare Email Service sending domain, and add a send Email binding named
@@ -356,6 +360,20 @@ refused with 401. Request bodies over 64 KB get 413.
 - A pair code works once and expires after 10 minutes. A code gets 5 guesses,
   then it is dead. 20 wrong codes per IP address per hour, then a wait.
 - `POST /pair/start` is limited to 10 per IP per hour.
+- Every API route except `/health` and the DNS routes is limited to 300
+  requests per IP per minute and 120 requests per signed-in token per minute:
+  429. DNS routes are left out so a phone can send its DNS queries freely.
+- Mail limits run before any email is sent. One address gets one mail per
+  purpose (verify, reset, invite) per 60 seconds, 5 per hour and 20 per day.
+  All mail together is capped at 20 per minute and 200 per day (change these
+  with `MAIL_MINUTE_LIMIT` and `MAIL_DAILY_LIMIT`). When a limit is reached the
+  mail is not sent: signup and invite answer 429, and resend and reset still
+  answer `{ ok: true }`. A repeated login for an unverified email still answers
+  403 without sending a new mail.
+- Invites are capped at 2 pending per family, 10 per account per day and 20
+  per IP per hour.
+- Rate limit counters live in D1 `rate_limits`, so each count is one atomic
+  upsert and two requests cannot both pass a limit at the same moment.
 - A child that links to a new family is removed from the old one.
 - Settings and status live in separate keys, so a child status write cannot
   overwrite parent settings.
@@ -376,8 +394,8 @@ refused with 401. Request bodies over 64 KB get 413.
 - `family:{familyId}:push:{deviceId}` - parent push token.
 - `family:{familyId}:alerts:{deviceId}` - alert filters for one parent phone.
 - `signupip:{ip}`, `resendip:{ip}`, `resetip:{ip}`, `inviteip:{ip}`,
-  `loginfail:email:{hash}`, `loginfail:ip:{ip}` - short-lived limits for parent
-  email accounts and invitations.
+  `loginfail:email:{hash}`, `loginfail:ip:{ip}` - fallback counters for parent
+  email accounts and invitations, used only when D1 `rate_limits` is not ready.
 - `child:{childId}:meta` - child name, platform, model, secret hash, family id.
 - `child:{childId}:settings` - the settings record above.
 - `child:{childId}:status` - last reported state.
@@ -400,3 +418,4 @@ refused with 401. Request bodies over 64 KB get 413.
 - `accounts` - parent email account: email, name, salted PBKDF2 password hash, family id, verify time.
 - `email_codes` - hashed 6-digit verify and reset codes with expiry and wrong-try count.
 - `family_invites` - email invitations to join a family, with expiry, accepted time and revoked time.
+- `rate_limits` - short-lived rate limit counters: key, count and expiry. Covers mail limits, invite limits and general API limits. Expired rows are cleared as new windows start.

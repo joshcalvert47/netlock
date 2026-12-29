@@ -12,6 +12,12 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
 - Owner routes: `Authorization: Bearer <ownerToken>`. A parent token is not
   accepted. The owner password is sent only to `POST /owner/login`.
 - Request bodies are limited to 64 KB; larger bodies get 413.
+- Every API route except `/health` and the DNS routes has a general limit of
+  300 requests per IP per minute and 120 requests per bearer token per minute.
+  Over the limit answers `429 { "error": "Too many requests. Try again later." }`.
+- Mail limits: one mail per address per purpose (verify, reset, invite) per 60
+  seconds, 5 per hour and 20 per day per address, plus 20 per minute and 200
+  per day for all mail together (`MAIL_MINUTE_LIMIT`, `MAIL_DAILY_LIMIT`).
 - Child secret, parent token and owner token are stored hashed on the server.
   Owner data, codes, family credits, parent accounts and email codes live in D1 (`ADMIN_DB`).
 - Parent accounts use email + password. Verify and reset codes are 6 digits and
@@ -34,19 +40,21 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
   attaches an already-linked family to the new account. Password must be 8 to
   128 characters. -> `200 { ok, email, verifyRequired: true }` and a 6-digit
   code is mailed. 400 bad email or short password, 409 email already has an
-  account (or the family already has an account), 429 rate limit, 503 not set up.
+  account (or the family already has an account), 429 rate limit or mail limit
+  (no account is made when the mail limit stops the signup), 503 not set up.
 - `POST /auth/verify` body `{ email, code }` -> `200 { token, expiresAt, familyId, children }`.
   Marks the email verified and signs this phone in. 400 wrong or expired code,
   409 already verified, 429 too many tries (5 wrong tries end a code).
 - `POST /auth/resend` body `{ email }` -> `200 { ok: true }` always. Sends a
-  fresh verify code only when the account exists and is not verified. 10 per IP
-  per hour: 429.
+  fresh verify code only when the account exists, is not verified and the mail
+  limits allow it. 10 per IP per hour: 429.
 - `POST /auth/login` body `{ email, password }` -> `200 { token, expiresAt, familyId, children }`.
   401 wrong email or password, 403 `{ error, verifyRequired: true }` when the
-  email is not verified (a fresh code is mailed), 429 after 5 wrong tries per
-  email or 20 per IP in 15 minutes.
+  email is not verified (a fresh code is mailed when the mail limits allow it),
+  429 after 5 wrong tries per email or 20 per IP in 15 minutes.
 - `POST /auth/reset/request` body `{ email }` -> `200 { ok: true }` always. Mails
-  a reset code only when the account exists. 10 per IP per hour: 429.
+  a reset code only when the account exists and the mail limits allow it. 10 per
+  IP per hour: 429.
 - `POST /auth/reset/confirm` body `{ email, code, newPassword }` ->
   `200 { token, expiresAt, familyId, children }`. Sets the new password, marks
   the email verified, and ends every old parent phone session in the family.
@@ -140,7 +148,8 @@ login returns 503.
   invited email. They join this family by signing up with that email and
   entering the 6-digit code. 400 bad email or your own email, 409 email
   already has an account / already in this family / already invited / family
-  already has 5 parent phones or invitations, 502 mail failed.
+  already has 2 pending invitations / family already has 5 parent phones or
+  invitations, 429 mail limit or 10 invites per account per day, 502 mail failed.
 - `GET /family/invites` -> `{ invites }` pending invites for this family.
 - `POST /family/invites/{id}/revoke` -> `{ ok: true }`. A used invite answers 409.
 - `POST /family/join` is removed and answers `410`. A second parent phone joins

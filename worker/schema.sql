@@ -120,3 +120,15 @@ CREATE INDEX IF NOT EXISTS idx_family_invites_email
   ON family_invites(email);
 CREATE INDEX IF NOT EXISTS idx_family_invites_family
   ON family_invites(family_id);
+
+-- Short-lived rate limit counters. Each row counts hits for one key in one
+-- window. One upsert updates the count, so two requests cannot both pass a
+-- limit at the same moment.
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_rate_limits_expires
+  ON rate_limits(expires_at);

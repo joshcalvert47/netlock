@@ -198,12 +198,22 @@ struct ParentSettingsView: View {
             footer: "Use the same email and password on every parent phone. Signing out keeps children linked on the server."
         ) {
             if let email = model.accountEmail {
-                ParentStatusRow(
-                    symbol: "envelope.fill",
-                    title: "Signed in as",
-                    value: email,
-                    isOn: true
-                )
+                HStack(spacing: 12) {
+                    ParentSymbolTile(symbol: "envelope.fill", tint: ParentTheme.accent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Signed in as")
+                            .font(.system(.callout, weight: .bold))
+                            .foregroundStyle(ParentTheme.ink)
+                        Text(email)
+                            .font(.system(.subheadline, weight: .semibold))
+                            .foregroundStyle(ParentTheme.accent)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .truncationMode(.middle)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
             } else if model.isPaired {
                 ParentNoticeCard(
                     symbol: "envelope.badge",

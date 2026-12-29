@@ -179,17 +179,17 @@ function authIp() {
   return `20.0.${Math.floor(authIpCounter / 250)}.${(authIpCounter % 250) + 1}`;
 }
 
-async function signUp(email, password, { token, ip, name } = {}) {
+async function signUp(email, password, { token, ip, name, useEnv } = {}) {
   const body = { email, password };
   if (name) body.name = name;
-  return call("POST", "/auth/signup", { body, token, ip: ip || authIp() });
+  return call("POST", "/auth/signup", { body, token, ip: ip || authIp(), useEnv });
 }
 
-async function signUpVerified(email, password, { token, ip, name } = {}) {
-  const res = await signUp(email, password, { token, ip, name });
+async function signUpVerified(email, password, { token, ip, name, useEnv } = {}) {
+  const res = await signUp(email, password, { token, ip, name, useEnv });
   if (res.status !== 200) return res;
   const code = lastCodeFor(email, "verification");
-  return call("POST", "/auth/verify", { body: { email, code }, ip: ip || authIp() });
+  return call("POST", "/auth/verify", { body: { email, code }, ip: ip || authIp(), useEnv });
 }
 
 let startIpCounter = 0;
@@ -1599,6 +1599,168 @@ check("CORS refuses other origins", !corsBadRes.headers.get("access-control-allo
   } finally {
     globalThis.fetch = realFetch;
   }
+}
+
+// 20. Rate limits for mail and general API use.
+{
+  const clearLimits = (pattern) =>
+    env.ADMIN_DB.db.prepare("DELETE FROM rate_limits WHERE key LIKE ?").run(pattern);
+  const sentCount = () => sentMails.length;
+
+  // 20a. A repeated verify mail to the same address waits for the cooldown.
+  clearLimits("mail:%");
+  const cooldownEmail = "mail-cooldown@example.com";
+  const cooldownSignup = await signUp(cooldownEmail, "test-password-1", { ip: "41.0.0.1" });
+  const afterSignup = sentCount();
+  const cooldownResend = await call("POST", "/auth/resend", { body: { email: cooldownEmail }, ip: "41.0.0.2" });
+  const cooldownLogin = await call("POST", "/auth/login", {
+    body: { email: cooldownEmail, password: "test-password-1" },
+    ip: "41.0.0.3",
+  });
+  check(
+    "repeated verify mail waits for the cooldown",
+    cooldownSignup.status === 200 &&
+      cooldownResend.status === 200 &&
+      cooldownResend.data.ok === true &&
+      cooldownLogin.status === 403 &&
+      cooldownLogin.data.verifyRequired === true &&
+      sentCount() === afterSignup
+  );
+  const cooldownCode = lastCodeFor(cooldownEmail, "verification");
+  const cooldownVerify = await call("POST", "/auth/verify", {
+    body: { email: cooldownEmail, code: cooldownCode },
+    ip: "41.0.0.4",
+  });
+  check("the first verification code still works during cooldown", cooldownVerify.status === 200);
+
+  // 20b. An invite mail does not block the invited person's verify mail.
+  clearLimits("mail:%");
+  const inviteOwner = await signUpVerified("mail-invite-owner@example.com", "test-password-1", { ip: "41.0.1.0" });
+  const inviteMailRes = await call("POST", "/family/invite", {
+    token: inviteOwner.data.token,
+    body: { email: "mail-invited@example.com" },
+    ip: "41.0.1.1",
+  });
+  const invitedSignup = await signUp("mail-invited@example.com", "test-password-1", { ip: "41.0.1.2" });
+  const invitedJoined = await call("POST", "/auth/verify", {
+    body: { email: "mail-invited@example.com", code: lastCodeFor("mail-invited@example.com", "verification") },
+    ip: "41.0.1.3",
+  });
+  check(
+    "an invite mail does not block the invited verify mail",
+    inviteMailRes.status === 200 &&
+      invitedSignup.status === 200 &&
+      invitedJoined.status === 200 &&
+      invitedJoined.data.familyId === inviteOwner.data.familyId
+  );
+
+  // 20c. A single address is capped each hour across mail purposes.
+  const hourlyEmail = "mail-hourly@example.com";
+  const hourlyAcc = await signUpVerified(hourlyEmail, "test-password-1", { ip: "41.0.2.1" });
+  const hourlyEnv = { ...env, MAIL_COOLDOWN_SECONDS: "0", MAIL_ADDRESS_HOURLY: "2" };
+  const hourlyBefore = sentCount();
+  const hourlyFirst = await call("POST", "/auth/reset/request", {
+    body: { email: hourlyEmail },
+    useEnv: hourlyEnv,
+    ip: "41.0.2.2",
+  });
+  const hourlyAfterFirst = sentCount();
+  const hourlySecond = await call("POST", "/auth/reset/request", {
+    body: { email: hourlyEmail },
+    useEnv: hourlyEnv,
+    ip: "41.0.2.3",
+  });
+  check(
+    "mail per address is capped each hour",
+    hourlyAcc.status === 200 &&
+      hourlyFirst.status === 200 &&
+      hourlyAfterFirst === hourlyBefore + 1 &&
+      hourlySecond.status === 200 &&
+      sentCount() === hourlyAfterFirst
+  );
+
+  // 20d. Global mail caps protect the mail plan.
+  clearLimits("mail:%");
+  const minuteEnv = { ...env, MAIL_MINUTE_LIMIT: "1" };
+  const minuteA = await signUp("mail-minute-a@example.com", "test-password-1", { ip: "41.0.3.1", useEnv: minuteEnv });
+  const minuteB = await signUp("mail-minute-b@example.com", "test-password-1", { ip: "41.0.3.2", useEnv: minuteEnv });
+  check(
+    "the global mail minute cap stops extra mail",
+    minuteA.status === 200 && minuteB.status === 429 && /too many emails/i.test(minuteB.data.error || ""),
+    JSON.stringify({ a: minuteA.status, aErr: minuteA.data.error, b: minuteB.status, bErr: minuteB.data.error })
+  );
+  clearLimits("mail:%");
+  const dayEnv = { ...env, MAIL_MINUTE_LIMIT: "100", MAIL_DAILY_LIMIT: "1" };
+  const dayA = await signUp("mail-day-a@example.com", "test-password-1", { ip: "41.0.3.3", useEnv: dayEnv });
+  const dayB = await signUp("mail-day-b@example.com", "test-password-1", { ip: "41.0.3.4", useEnv: dayEnv });
+  check(
+    "the global mail daily cap stops extra mail",
+    dayA.status === 200 && dayB.status === 429,
+    JSON.stringify({ a: dayA.status, aErr: dayA.data.error, b: dayB.status, bErr: dayB.data.error })
+  );
+
+  // 20e. Invites have a pending cap per family and a daily cap per account.
+  clearLimits("mail:%");
+  const capOwner = await signUpVerified("invite-cap-owner@example.com", "test-password-1", { ip: "41.0.4.1" });
+  const capToken = capOwner.data.token;
+  const pend1 = await call("POST", "/family/invite", {
+    token: capToken,
+    body: { email: "invite-cap-1@example.com" },
+    ip: "41.0.4.2",
+  });
+  const pend2 = await call("POST", "/family/invite", {
+    token: capToken,
+    body: { email: "invite-cap-2@example.com" },
+    ip: "41.0.4.3",
+  });
+  const pend3 = await call("POST", "/family/invite", {
+    token: capToken,
+    body: { email: "invite-cap-3@example.com" },
+    ip: "41.0.4.4",
+  });
+  check("a family can have only 2 pending invites", pend1.status === 200 && pend2.status === 200 && pend3.status === 409);
+
+  const dailyOwner = await signUpVerified("invite-daily-owner@example.com", "test-password-1", { ip: "41.0.5.1" });
+  const dailyToken = dailyOwner.data.token;
+  let lastInvite = null;
+  for (let i = 0; i < 10; i += 1) {
+    lastInvite = await call("POST", "/family/invite", {
+      token: dailyToken,
+      body: { email: `invite-daily-${i}@example.com` },
+      ip: "41.0.6.1",
+    });
+    if (lastInvite.status === 200) {
+      await call("POST", `/family/invites/${lastInvite.data.invite.id}/revoke`, { token: dailyToken, ip: "41.0.6.1" });
+    }
+  }
+  const overInvite = await call("POST", "/family/invite", {
+    token: dailyToken,
+    body: { email: "invite-daily-over@example.com" },
+    ip: "41.0.6.1",
+  });
+  check(
+    "an account can send only 10 invites a day",
+    lastInvite.status === 200 && overInvite.status === 429 && /too many invitations/i.test(overInvite.data.error || "")
+  );
+
+  // 20f. General API limits per IP and per token.
+  const apiEnv = { ...env, API_IP_PER_MINUTE: "2", API_TOKEN_PER_MINUTE: "1000" };
+  const apiIp = "42.0.0.1";
+  const api1 = await call("GET", "/children", { useEnv: apiEnv, ip: apiIp });
+  const api2 = await call("GET", "/children", { useEnv: apiEnv, ip: apiIp });
+  const api3 = await call("GET", "/children", { useEnv: apiEnv, ip: apiIp });
+  check(
+    "API requests per IP are limited",
+    api1.status === 401 && api2.status === 401 && api3.status === 429 && /too many requests/i.test(api3.data.error || "")
+  );
+  const apiHealth = await call("GET", "/health", { useEnv: apiEnv, ip: apiIp });
+  check("health check is not rate limited", apiHealth.status === 200);
+
+  const tokenEnv = { ...env, API_IP_PER_MINUTE: "1000", API_TOKEN_PER_MINUTE: "1" };
+  const tokenIp = "42.0.0.2";
+  const tokenFirst = await call("GET", "/children", { useEnv: tokenEnv, token: "api-limit-token", ip: tokenIp });
+  const tokenSecond = await call("GET", "/children", { useEnv: tokenEnv, token: "api-limit-token", ip: tokenIp });
+  check("API requests per token are limited", tokenFirst.status === 401 && tokenSecond.status === 429);
 }
 
 console.log(failures === 0 ? "\nAll Worker tests passed." : `\n${failures} test(s) failed.`);

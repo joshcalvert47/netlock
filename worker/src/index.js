@@ -74,6 +74,20 @@ const MAIL_FROM_DEFAULT = "Netlock <onboarding@resend.dev>";
 const OWNER_EMAIL_DEFAULT = "joshuacalvert1@gmail.com";
 const INVITE_LIFE_MS = 7 * 24 * 60 * 60 * 1000;
 const INVITE_IP_LIMIT = 20;
+const INVITE_PENDING_LIMIT = 2;
+const INVITE_ACCOUNT_DAILY_LIMIT = 10;
+// Mail limits. An address gets one mail per purpose per cooldown, then a small
+// hourly and daily cap. All mail also shares a global minute and day cap so a
+// flood cannot use up the mail plan. The global caps can be changed with the
+// MAIL_MINUTE_LIMIT and MAIL_DAILY_LIMIT Worker variables.
+const MAIL_COOLDOWN_SECONDS = 60;
+const MAIL_ADDRESS_HOURLY = 5;
+const MAIL_ADDRESS_DAILY = 20;
+const MAIL_GLOBAL_MINUTE = 20;
+const MAIL_GLOBAL_DAILY = 200;
+// General request limits for every API route except DNS.
+const API_IP_PER_MINUTE = 300;
+const API_TOKEN_PER_MINUTE = 120;
 // An open site request older than this stops counting as open.
 const REQUEST_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 // Largest request body the API accepts. Every valid body is a few kilobytes.
@@ -1455,7 +1469,63 @@ async function childAuth(env, request) {
 
 // MARK: - Rate limits
 
+// Counters live in D1 when it is bound. One upsert updates the count in a
+// single step, so two requests at the same moment cannot both pass a limit.
+// If D1 is missing or the rate_limits table is not created yet, the older KV
+// counter is used so the API keeps working.
+const COUNTER_UPSERT =
+  "INSERT INTO rate_limits (key, count, expires_at) VALUES (?, 1, ?) " +
+  "ON CONFLICT(key) DO UPDATE SET " +
+  "count = CASE WHEN rate_limits.expires_at <= ? THEN 1 ELSE rate_limits.count + 1 END, " +
+  "expires_at = CASE WHEN rate_limits.expires_at <= ? THEN ? ELSE rate_limits.expires_at END " +
+  "RETURNING count";
+
+function limitInt(value, fallback, min = 1) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < min) return fallback;
+  return Math.floor(number);
+}
+
+/// Adds one to a counter and returns the new count. Returns null when D1 is
+/// not bound or the counter table is not ready.
+async function d1Bump(env, key, windowMs) {
+  if (!env.ADMIN_DB) return null;
+  try {
+    const now = Date.now();
+    const row = await env.ADMIN_DB.prepare(COUNTER_UPSERT)
+      .bind(key, now + windowMs, now, now, now + windowMs)
+      .first();
+    if (!row) return null;
+    const count = Number(row.count) || 0;
+    if (count === 1) {
+      // A new window started. Clear rows whose window has ended.
+      try {
+        await env.ADMIN_DB.prepare("DELETE FROM rate_limits WHERE expires_at <= ?").bind(now).run();
+      } catch (error) {
+        // Cleanup is best effort.
+      }
+    }
+    return count;
+  } catch (error) {
+    return null;
+  }
+}
+
+async function d1Read(env, key) {
+  if (!env.ADMIN_DB) return undefined;
+  try {
+    const row = await env.ADMIN_DB.prepare("SELECT count, expires_at FROM rate_limits WHERE key = ?")
+      .bind(key)
+      .first();
+    return row || null;
+  } catch (error) {
+    return undefined;
+  }
+}
+
 async function bumpCounter(env, key, limitSeconds, windowMs) {
+  const count = await d1Bump(env, key, windowMs);
+  if (count !== null) return count;
   const current = await env.NETLOCK.get(key, "json");
   const now = Date.now();
   const fresh = current && current.expiresAt > now ? current : { count: 0, expiresAt: now + windowMs };
@@ -1467,13 +1537,18 @@ async function bumpCounter(env, key, limitSeconds, windowMs) {
 }
 
 async function counterOver(env, key, limit) {
+  const row = await d1Read(env, key);
+  if (row !== undefined) {
+    return !!row && Number(row.expires_at) > Date.now() && Number(row.count) >= limit;
+  }
   const record = await env.NETLOCK.get(key, "json");
   return !!record && record.expiresAt > Date.now() && record.count >= limit;
 }
 
-/// One read and one write: counts a try if it is under the limit.
-/// Returns true when the limit is already reached (and writes nothing).
+/// Counts a try. Returns true when the limit is reached.
 async function takeTry(env, key, limit, windowMs) {
+  const count = await d1Bump(env, key, windowMs);
+  if (count !== null) return count > limit;
   const current = await env.NETLOCK.get(key, "json");
   const now = Date.now();
   const fresh = current && current.expiresAt > now ? current : { count: 0, expiresAt: now + windowMs };
@@ -1482,6 +1557,49 @@ async function takeTry(env, key, limit, windowMs) {
   await env.NETLOCK.put(key, JSON.stringify(fresh), {
     expirationTtl: Math.max(60, Math.ceil((fresh.expiresAt - now) / 1000)),
   });
+  return false;
+}
+
+/// Adds one to a D1 counter and says whether the limit is now passed.
+async function limitOver(env, key, limit, windowMs) {
+  const count = await d1Bump(env, key, windowMs);
+  return count !== null && count > limit;
+}
+
+/// Takes one mail slot for an address. Returns false when a limit says wait.
+/// The bucket is the mail purpose (verify, reset, invite), so an invite mail
+/// does not block the verify mail the invited person asks for right after.
+async function takeMailSlot(env, to, bucket) {
+  const hash = (await sha256(to)).slice(0, 32);
+  const cooldownMs = limitInt(env.MAIL_COOLDOWN_SECONDS, MAIL_COOLDOWN_SECONDS, 0) * 1000;
+  if (cooldownMs > 0) {
+    const waitCount = await d1Bump(env, `mail:addr:${hash}:${bucket}:cd`, cooldownMs);
+    if (waitCount !== null && waitCount > 1) return false;
+  }
+  const hourly = limitInt(env.MAIL_ADDRESS_HOURLY, MAIL_ADDRESS_HOURLY);
+  if (await limitOver(env, `mail:addr:${hash}:hour`, hourly, 60 * 60 * 1000)) return false;
+  const daily = limitInt(env.MAIL_ADDRESS_DAILY, MAIL_ADDRESS_DAILY);
+  if (await limitOver(env, `mail:addr:${hash}:day`, daily, 24 * 60 * 60 * 1000)) return false;
+  const minute = limitInt(env.MAIL_MINUTE_LIMIT, MAIL_GLOBAL_MINUTE);
+  if (await limitOver(env, "mail:global:minute", minute, 60 * 1000)) return false;
+  const day = limitInt(env.MAIL_DAILY_LIMIT, MAIL_GLOBAL_DAILY);
+  if (await limitOver(env, "mail:global:day", day, 24 * 60 * 60 * 1000)) return false;
+  return true;
+}
+
+/// General request limit for one API call: per IP and per bearer token.
+async function apiLimitOver(env, request) {
+  if (!env.ADMIN_DB) return false;
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const ipLimit = limitInt(env.API_IP_PER_MINUTE, API_IP_PER_MINUTE);
+  if (await limitOver(env, `api:ip:${ip}`, ipLimit, 60 * 1000)) return true;
+  const header = request.headers.get("authorization") || "";
+  const token = header.replace(/^Bearer\s+/i, "").trim();
+  if (token) {
+    const tokenLimit = limitInt(env.API_TOKEN_PER_MINUTE, API_TOKEN_PER_MINUTE);
+    const hash = (await sha256(token)).slice(0, 32);
+    if (await limitOver(env, `api:token:${hash}`, tokenLimit, 60 * 1000)) return true;
+  }
   return false;
 }
 
@@ -2015,6 +2133,12 @@ async function route(request, env, ctx) {
       return ok({ ok: true });
     }
 
+    // General request limit for every API route. The DNS routes are left
+    // alone: a phone can send many DNS queries and they do not touch D1.
+    if (path !== DNS_QUERY_PATH && path !== DNS_PROFILE_PATH && (await apiLimitOver(env, request))) {
+      return fail("Too many requests. Try again later.", 429);
+    }
+
     // Public DNS profile. Safari downloads it and the user approves the
     // install in Settings. It holds no secrets and needs no auth. With a
     // phone's rule token (`?t=`) it points at that phone's NextDNS profile, so
@@ -2089,6 +2213,9 @@ async function route(request, env, ctx) {
       }
       if (session && session.email) {
         return fail("This phone is already signed in with an email account.", 409);
+      }
+      if (!(await takeMailSlot(env, email, "verify"))) {
+        return fail("Too many emails sent. Try again later.", 429);
       }
       const now = Date.now();
       let familyId;
@@ -2175,7 +2302,7 @@ async function route(request, env, ctx) {
       const email = normaliseEmail(body.email);
       if (!email) return ok({ ok: true });
       const account = await getAccount(env, email);
-      if (account && !account.verified_at) {
+      if (account && !account.verified_at && (await takeMailSlot(env, email, "verify"))) {
         try {
           const code = await issueEmailCode(env, email, "verify");
           await sendAccountMail(
@@ -2215,6 +2342,14 @@ async function route(request, env, ctx) {
       }
       await Promise.all([env.NETLOCK.delete(emailFailKey), env.NETLOCK.delete(ipFailKey)]);
       if (!account.verified_at) {
+        if (!(await takeMailSlot(env, email, "verify"))) {
+          return json(
+            { error: "Verify your email first. Enter the code from your email, or tap Resend Code.", verifyRequired: true },
+            403,
+            env,
+            request
+          );
+        }
         try {
           const code = await issueEmailCode(env, email, "verify");
           await sendAccountMail(
@@ -2243,7 +2378,7 @@ async function route(request, env, ctx) {
       const email = normaliseEmail(body.email);
       if (email) {
         const account = await getAccount(env, email);
-        if (account) {
+        if (account && (await takeMailSlot(env, email, "reset"))) {
           try {
             const code = await issueEmailCode(env, email, "reset");
             await sendAccountMail(
@@ -2854,8 +2989,21 @@ async function route(request, env, ctx) {
       }
       const phones = await parentCount(env, session.familyId);
       const pending = await pendingInviteCount(env, session.familyId);
+      if (pending >= INVITE_PENDING_LIMIT) {
+        return fail(`This family already has ${INVITE_PENDING_LIMIT} pending invitations.`, 409);
+      }
       if (phones + pending >= MAX_PARENTS) {
         return fail(`This family already has ${MAX_PARENTS} parent phones or invitations.`, 409);
+      }
+      const accountLimit = limitInt(env.INVITE_ACCOUNT_DAILY_LIMIT, INVITE_ACCOUNT_DAILY_LIMIT);
+      if (session.email) {
+        const accountHash = (await sha256(session.email)).slice(0, 32);
+        if (await limitOver(env, `invite:account:${accountHash}`, accountLimit, 24 * 60 * 60 * 1000)) {
+          return fail("Too many invitations. Try again later.", 429);
+        }
+      }
+      if (!(await takeMailSlot(env, email, "invite"))) {
+        return fail("Too many emails sent. Try again later.", 429);
       }
       await bumpCounter(env, keyInviteIp(ip), INVITE_IP_LIMIT, AUTH_WINDOW_SECONDS * 1000);
       const now = Date.now();

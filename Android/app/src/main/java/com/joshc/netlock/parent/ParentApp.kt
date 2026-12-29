@@ -1109,12 +1109,29 @@ private fun SettingsPage(
             val accountEmail = state.accountEmail
             when {
                 state.token != null && accountEmail != null -> {
-                    StatusRow(
-                        symbol = Icons.Rounded.Person,
-                        title = "Signed in as",
-                        value = accountEmail,
-                        isOn = true
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SymbolTile(Icons.Rounded.Person, palette.accent)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Signed in as",
+                                color = palette.ink,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                accountEmail,
+                                color = palette.accent,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                     ParentDivider()
                     CardRow(
                         symbol = Icons.Rounded.ExitToApp,
