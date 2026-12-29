@@ -265,7 +265,7 @@ refused with 401. Request bodies over 64 KB get 413.
   `DELETE /parent/push` removes it.
 - `POST /parent/refresh` - rotates the parent token; the old token stays valid
   for 1 day. Returns `{ token, expiresAt, familyId }`.
-- `POST /parent/revoke` - ends this parent phone's link on the server.
+- `POST /parent/revoke` - ends this parent phone's link on the server. When no other parent phone stays signed in, the family's children are unlinked too.
 - `GET /parent/alerts` and `POST /parent/alerts` - read/save this parent phone's
   alert filters. Push skips kinds this phone turned off.
 - `POST /admin/unlock` and `POST /admin/lock` are removed and answer `410`.

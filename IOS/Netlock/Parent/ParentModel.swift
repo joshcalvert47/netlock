@@ -132,12 +132,18 @@ final class ParentModel {
         token != nil
     }
 
+    /// True when a parent email account is signed in on this phone. Parent
+    /// mode needs an account, so a link without one is not usable.
+    var isSignedIn: Bool {
+        token != nil && accountEmail != nil
+    }
+
     func child(_ id: String) -> ChildRecord? {
         children.first { $0.childId == id }
     }
 
-    /// Forgets this parent phone locally. Children stay linked on the server
-    /// until they are unlinked from the child phone or paired again.
+    /// Forgets this parent phone locally. Sign out also ends the session on
+    /// the server; when it was the last parent phone, the children unlink.
     func disconnect() {
         token = nil
         tokenExpiresAt = nil
@@ -162,8 +168,9 @@ final class ParentModel {
         defaults.removeObject(forKey: Key.isOwner)
     }
 
-    /// Ends this phone's server link and removes its push device, then forgets
-    /// the token locally.
+    /// Ends this phone's server link and removes its push device. When this
+    /// was the last signed-in parent phone, the server unlinks the children.
+    /// Then the token is forgotten locally.
     func disconnectAndRevoke() async {
         if let api, let token {
             try? await api.removePush(token: token)

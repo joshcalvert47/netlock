@@ -2878,6 +2878,8 @@ async function route(request, env, ctx) {
     }
 
     // Parent: end this phone's link on the server and forget its push device.
+    // When no other parent phone stays signed in, the children are unlinked
+    // from the family too, so they do not stay linked with nobody signed in.
     if (path === "/parent/revoke" && method === "POST") {
       const session = await parentSession(env, request);
       if (!session) return fail("This parent link has expired.", 401);
@@ -2890,6 +2892,20 @@ async function route(request, env, ctx) {
         keyParentAlerts(session.familyId, deviceId),
       ];
       await Promise.all(keys.map((key) => env.NETLOCK.delete(key)));
+      const remaining = await listKeys(env, `family:${session.familyId}:parent:`);
+      if (remaining.length === 0) {
+        const ids = await familyChildIds(env, session.familyId);
+        for (const childId of ids) {
+          await env.NETLOCK.delete(keyMember(session.familyId, childId));
+          await removeFamilyChild(env, session.familyId, childId);
+          await deleteChild(env, childId);
+          await notifyChild(env, ctx, childId, {
+            title: "Unlinked from parent",
+            body: "The parent signed out, so this phone is no longer linked.",
+            data: { kind: "unlink", childId },
+          });
+        }
+      }
       return ok({ ok: true });
     }
 

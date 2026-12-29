@@ -138,7 +138,7 @@ login returns 503.
 - `POST /parent/refresh` -> `{ token, expiresAt, familyId }`. New token; the old
   token stays valid for 1 day. The app must save the new token and re-register
   push with it.
-- `POST /parent/revoke` -> `{ ok }`. Ends this phone's server link (logout).
+- `POST /parent/revoke` -> `{ ok }`. Ends this phone's server link (logout). If no other parent phone stays signed in to the family, the children are unlinked from the family too.
 - `GET /parent/alerts` -> `{ filters }`. `POST /parent/alerts` body `{ filters }` -> `{ filters }`.
   Saves which alert kinds send push to this parent phone.
 - `POST /admin/unlock` and `POST /admin/lock` are removed and answer `410`.

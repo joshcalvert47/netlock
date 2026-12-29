@@ -159,7 +159,7 @@ struct ParentSettingsView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This phone forgets your sign-in. Your children stay linked to the family, and you can sign in again with your email and password.")
+                Text("This phone forgets your sign-in. If no other parent phone is signed in, your children are unlinked from this family. You must sign in again to use the app.")
             }
             .confirmationDialog(
                 "Reset this phone?",
@@ -195,7 +195,7 @@ struct ParentSettingsView: View {
     private var accountGroup: some View {
         ParentCardGroup(
             title: "Account",
-            footer: "Use the same email and password on every parent phone. Signing out keeps children linked on the server."
+            footer: "Use the same email and password on every parent phone. Signing out unlinks your children when no other parent phone is signed in."
         ) {
             if let email = model.accountEmail {
                 HStack(spacing: 12) {
@@ -265,7 +265,7 @@ struct ParentSettingsView: View {
                         symbol: "rectangle.portrait.and.arrow.right",
                         tint: ParentTheme.red,
                         title: "Sign Out",
-                        value: "Children stay linked",
+                        value: "Unlinks children",
                         valueTint: ParentTheme.body,
                         showsChevron: false
                     )

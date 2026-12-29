@@ -72,6 +72,10 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         val lastCreatedOwnerCode: String? = null,
         val alertFilters: ParentAlertFilters = ParentAlertFilters()
     ) {
+        /** True when a parent email account is signed in. Parent mode needs one. */
+        val isSignedIn: Boolean
+            get() = token != null && !accountEmail.isNullOrBlank()
+
         val alerts: List<AlertItem>
             get() = children
                 .flatMap { child ->
@@ -100,6 +104,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
     private var claiming = false
     private var redeeming = false
 
+    private val storedToken: String? = SecretStore.get(appContext, "netlock_parent", "token")
     private val cachedChildren: List<ChildRecord> = ParentAPI.parseCachedChildren(prefs.getString("cachedChildren", null))
     private val storedOwnerExpiry = prefs.getLong("ownerExpiresAt", 0L)
     private val storedOwnerToken: String? = SecretStore.get(appContext, "netlock_parent", "ownerToken")
@@ -123,7 +128,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
 
     private val _state = MutableStateFlow(
         State(
-            token = SecretStore.get(appContext, "netlock_parent", "token"),
+            token = storedToken,
             parentName = prefs.getString("parentName", null)
                 ?: defaultParentName,
             children = cachedChildren,
@@ -132,6 +137,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
             isOffline = cachedChildren.isNotEmpty(),
             ownerToken = storedOwnerToken,
             ownerExpiresAt = if (storedOwnerToken != null) storedOwnerExpiry else 0L,
+            accountEmail = if (storedToken != null) prefs.getString("accountEmail", null) else null,
             alertFilters = ParentAlertFiltersStore.load(appContext)
         )
     )
@@ -171,7 +177,10 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                 val page = ParentAPI.children(token)
                 ParentAlertFiltersStore.save(appContext, page.alertFilters)
                 handleChildEvents(page.children, page.alertFilters)
-                prefs.edit().putString("cachedChildren", ParentAPI.encodeChildren(page.children)).apply()
+                prefs.edit()
+                    .putString("cachedChildren", ParentAPI.encodeChildren(page.children))
+                    .putString("accountEmail", page.accountEmail)
+                    .apply()
                 _state.update {
                     it.copy(
                         children = page.children,
@@ -912,7 +921,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val result = ParentAPI.login(email, password)
-                completeAuth(result, "Signed in")
+                completeAuth(result, "Signed in", email)
             } catch (error: CancellationException) {
                 _state.update { it.copy(authBusy = false) }
                 throw error
@@ -948,7 +957,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val result = ParentAPI.verifyEmail(email, code)
-                completeAuth(result, "Email verified")
+                completeAuth(result, "Email verified", email)
             } catch (error: CancellationException) {
                 _state.update { it.copy(authBusy = false) }
                 throw error
@@ -1021,7 +1030,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val result = ParentAPI.confirmReset(email, code, newPassword)
-                completeAuth(result, "Password changed. You are signed in.")
+                completeAuth(result, "Password changed. You are signed in.", email)
             } catch (error: CancellationException) {
                 _state.update { it.copy(authBusy = false) }
                 throw error
@@ -1032,7 +1041,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Saves the token from sign-in, verify or reset, then loads the family. */
-    private suspend fun completeAuth(result: AuthResult, message: String) {
+    private suspend fun completeAuth(result: AuthResult, message: String, email: String) {
         if (result.token.isBlank()) {
             authFail("Could not sign in. Try again.")
             return
@@ -1040,10 +1049,14 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         SecretStore.put(appContext, "netlock_parent", "token", result.token)
         val list = result.children
         list.forEach(::seedIfNeeded)
-        prefs.edit().putString("cachedChildren", ParentAPI.encodeChildren(list)).apply()
+        prefs.edit()
+            .putString("cachedChildren", ParentAPI.encodeChildren(list))
+            .putString("accountEmail", email)
+            .apply()
         _state.update {
             it.copy(
                 token = result.token,
+                accountEmail = email,
                 children = list,
                 viewed = loadViewed(list),
                 isSaving = savingChildren.isNotEmpty(),
@@ -1355,6 +1368,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         }
         prefs.edit()
             .remove("cachedChildren")
+            .remove("accountEmail")
             .putBoolean("pushRegistered", false)
             .putString("registeredPush", null)
             .apply()

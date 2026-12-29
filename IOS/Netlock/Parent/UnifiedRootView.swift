@@ -95,6 +95,7 @@ extension Notification.Name {
 
 /// The single app root. Opens the chosen mode and its onboarding.
 struct UnifiedRootView: View {
+    @Environment(ParentModel.self) private var parent
     @AppStorage("appMode") private var appMode = ""
     @AppStorage("didCompleteParentOnboarding") private var didCompleteParentOnboarding = false
     @State private var showChildPreview = false
@@ -105,7 +106,9 @@ struct UnifiedRootView: View {
             case AppMode.child:
                 RootView()
             case AppMode.parent:
-                if didCompleteParentOnboarding {
+                if !parent.isSignedIn {
+                    ParentSignInGateView()
+                } else if didCompleteParentOnboarding {
                     ParentRootView()
                 } else {
                     ParentOnboardingView()
@@ -124,6 +127,62 @@ struct UnifiedRootView: View {
             appMode = ""
             didCompleteParentOnboarding = false
             showChildPreview = false
+        }
+    }
+}
+
+/// The first screen of parent mode when no parent account is signed in. The
+/// parent app cannot be used until an email account is signed in.
+struct ParentSignInGateView: View {
+    @State private var showSignIn = false
+    @State private var showCreateAccount = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 12) {
+                    ParentSymbolTile(symbol: "person.2.fill", tint: ParentTheme.accent)
+                    Text("Netlock")
+                        .font(.system(.largeTitle, weight: .bold))
+                        .foregroundStyle(ParentTheme.ink)
+                }
+                .padding(.top, 24)
+
+                ParentCard {
+                    Text("Sign in with your parent account to use the parent mode.")
+                        .font(.system(.callout, weight: .semibold))
+                        .foregroundStyle(ParentTheme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("The same email and password works on every parent phone in this family and shows every linked child.")
+                        .font(.system(.footnote, weight: .semibold))
+                        .foregroundStyle(ParentTheme.body)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Button {
+                        showSignIn = true
+                    } label: {
+                        Text("Sign In")
+                    }
+                    .buttonStyle(ParentGlassButtonStyle(prominent: true))
+
+                    Button {
+                        showCreateAccount = true
+                    } label: {
+                        Text("Create Account")
+                    }
+                    .buttonStyle(ParentGlassButtonStyle(prominent: false))
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .parentThemeBackdrop()
+        .sheet(isPresented: $showSignIn) {
+            SignInView()
+        }
+        .sheet(isPresented: $showCreateAccount) {
+            CreateAccountView()
         }
     }
 }

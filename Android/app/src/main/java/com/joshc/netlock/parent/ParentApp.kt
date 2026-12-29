@@ -139,6 +139,43 @@ fun ParentApp(
     val state by model.state.collectAsStateWithLifecycle()
     val hasProtectionTab = protectPhone && phoneProtectionContent != null
 
+    // Parent mode needs a signed-in email account. No other screen opens first.
+    if (!state.isSignedIn) {
+        NetlockTheme {
+            ParentBackdrop {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .imePadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        "Netlock",
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.ink
+                    )
+                    Text(
+                        "Sign in with your parent account to use the parent mode.",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.ink
+                    )
+                    ParentAuthContent(
+                        model = model,
+                        state = state,
+                        initialMode = ParentAuthMode.SIGN_IN,
+                        allowModeSwitch = true
+                    )
+                }
+            }
+        }
+        return
+    }
+
     NetlockTheme {
         Box(Modifier.fillMaxSize()) {
             run {
@@ -1104,7 +1141,7 @@ private fun SettingsPage(
     ) {
         CardGroup(
             title = "Account",
-            footer = "Use the same email and password on every parent phone. Signing out keeps your children linked on the server."
+            footer = "Use the same email and password on every parent phone. Signing out unlinks your children when no other parent phone is signed in."
         ) {
             val accountEmail = state.accountEmail
             when {
@@ -1137,7 +1174,7 @@ private fun SettingsPage(
                         symbol = Icons.Rounded.ExitToApp,
                         tint = palette.red,
                         title = "Sign Out",
-                        value = "Children stay linked",
+                        value = "Unlinks children",
                         valueTint = palette.body,
                         showsChevron = false,
                         onClick = { confirmDisconnect = true }
@@ -1740,7 +1777,7 @@ private fun SettingsPage(
         AlertDialog(
             onDismissRequest = { confirmDisconnect = false },
             title = { Text("Sign out on this phone?") },
-            text = { Text(                    "This phone forgets your sign-in. Your children stay linked to the family, and you can sign in again with your email and password.") },
+            text = { Text("This phone forgets your sign-in. If no other parent phone is signed in, your children are unlinked from this family. You must sign in again to use the app.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDisconnect = false

@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -141,6 +142,7 @@ fun UnifiedApp(
     var mode by remember { mutableStateOf(UnifiedPrefs.mode(context)) }
     var parentOnboarded by remember { mutableStateOf(UnifiedPrefs.parentOnboarded(context)) }
     var protectPhone by remember { mutableStateOf(UnifiedPrefs.protectThisPhone(context)) }
+    val parentState by parentModel.state.collectAsStateWithLifecycle()
 
     NetlockTheme {
         when (mode) {
@@ -162,7 +164,10 @@ fun UnifiedApp(
             )
 
             else -> {
-                if (!parentOnboarded) {
+                if (!parentState.isSignedIn) {
+                    // Parent mode needs a signed-in account before anything else.
+                    ParentApp(model = parentModel)
+                } else if (!parentOnboarded) {
                     ParentOnboardingScreen(
                         protectPhone = protectPhone,
                         onProtectPhone = {

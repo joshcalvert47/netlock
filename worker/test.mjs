@@ -742,6 +742,26 @@ check("revoke works", revoke.status === 200);
 const revoked = await call("GET", "/children", { token: refreshed.data.token });
 check("revoked token is refused", revoked.status === 401);
 
+// 12c2. Signing out the last parent phone unlinks the family's children.
+const signOutAcc = await signUpVerified("sign-out@example.com", "test-password-1", { ip: authIp() });
+const signOutChild = await startChild("Sign-out child");
+const signOutClaim = await call("POST", "/pair/claim", {
+  body: { code: signOutChild.code },
+  token: signOutAcc.data.token,
+  ip: "5.5.5.5",
+});
+check("child links before sign out", signOutClaim.status === 200);
+const signOutRevoke = await call("POST", "/parent/revoke", { token: signOutAcc.data.token });
+check("sign out ends the parent session", signOutRevoke.status === 200);
+const afterSignOutSync = await childCall("GET", "/sync", signOutChild);
+check("child is unlinked when the last parent signs out", afterSignOutSync.status === 401);
+const signOutLogin = await call("POST", "/auth/login", {
+  body: { email: "sign-out@example.com", password: "test-password-1" },
+  ip: authIp(),
+});
+const signOutKids = await call("GET", "/children", { token: signOutLogin.data.token });
+check("signed-in family has no linked children after sign out", signOutKids.status === 200 && signOutKids.data.children.length === 0);
+
 // 12d. Push device registration (no push credentials set: requests still succeed).
 const parentPush = await call("POST", "/parent/push", { token, body: { platform: "ios", token: "a".repeat(64) } });
 check("parent push device is accepted", parentPush.status === 200);
