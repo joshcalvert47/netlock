@@ -16,6 +16,7 @@ final class ProtectionModel {
         static let blockedDomains = "blockedDomains"
         static let blockedBrowserIDs = "blockedBrowserBundleIDs"
         static let hadAuthorization = "hadScreenTimeAuthorization"
+        static let authorizedMember = "screenTimeAuthorizedMember"
         static let filterVPN = "filterVPNWanted"
         static let tamperLog = "tamperLog"
         static let denyRemoval = "denyAppRemovalWanted"
@@ -907,6 +908,7 @@ final class ProtectionModel {
     // MARK: - Screen Time
 
     func authorize(as member: FamilyControlsMember) async {
+        defaults.set(member.rawValue, forKey: Key.authorizedMember)
         await perform {
             try await self.shields.authorize(as: member)
         }
@@ -918,7 +920,36 @@ final class ProtectionModel {
             // as access lands.
             enforceAppRemovalBlocked()
             enforceAppInstallsBlocked()
+            // A parent can only pick blocked apps from the list this phone
+            // sends, so sync again now that access may have changed.
+            await family.tick(model: self, force: true)
         }
+    }
+
+    /// True when iOS lets Netlock read the list of installed apps.
+    var hasAppListAccess: Bool {
+        if #available(iOS 26.4, *) {
+            return authorizationStatus == .approvedWithDataAccess
+        }
+        return false
+    }
+
+    /// True when Screen Time is on but app and usage data is not allowed yet.
+    /// Asking again shows the data-access prompt on iOS 26.4 and later.
+    var canAskForAppListAccess: Bool {
+        if #available(iOS 26.4, *) {
+            return authorizationStatus == .approved
+        }
+        return false
+    }
+
+    /// Asks iOS for Screen Time access again, so the person can allow app and
+    /// usage data. Without it the child phone can only share browsers.
+    func requestAppListAccess() async {
+        let raw = defaults.object(forKey: Key.authorizedMember) as? Int
+            ?? FamilyControlsMember.child.rawValue
+        let member = FamilyControlsMember(rawValue: raw) ?? .child
+        await authorize(as: member)
     }
 
     func setAdultFilter(_ enabled: Bool) async {

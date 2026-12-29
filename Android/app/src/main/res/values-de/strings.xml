@@ -461,6 +461,12 @@
     <string name="use_pin">PIN verwenden</string>
     <string name="ask_parent">Eltern fragen</string>
     <string name="pin_settings_title">Gib die Eltern-PIN ein, um Einstellungen zu ändern.</string>
+    <string name="pin_settings_allow_title">Gib die Eltern-PIN ein, um die Systemeinstellungen für 2 Minuten freizugeben.</string>
+    <string name="settings_system_title">Systemeinstellungen</string>
+    <string name="settings_system_footer">Die Systemeinstellungen sind gesperrt, damit App-Sperrdienst, Geräteadministrator und VPN nicht ausgeschaltet werden können. Gib die Eltern-PIN ein, um die Einstellungen für 2 Minuten zu öffnen.</string>
+    <string name="settings_allow_title">Systemeinstellungen freigeben</string>
+    <string name="settings_allow_value">2 Minuten</string>
+    <string name="settings_blocked_no_pin">Die Einstellungen sind gesperrt. Lege zuerst eine PIN in Netlock fest, um Änderungen zu erlauben.</string>
     <string name="parent_request_settings">Dein Kind möchte Einstellungen auf dem Kinder-Telefon ändern.</string>
     <string name="parent_request_sent">Anfrage an deine Eltern gesendet.</string>
     <string name="action_refresh">Aktualisieren</string>

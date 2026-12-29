@@ -152,29 +152,7 @@ fun rememberReduceMotion(): Boolean {
  * never feel slow. Turned off when system animations are off.
  */
 @Composable
-fun Modifier.cardEntrance(index: Int = 0, key: Any? = Unit): Modifier {
-    val reduceMotion = rememberReduceMotion()
-    val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
-    LaunchedEffect(key, reduceMotion) {
-        if (reduceMotion) {
-            progress.snapTo(1f)
-        } else {
-            progress.snapTo(0f)
-            progress.animateTo(
-                1f,
-                tween(
-                    durationMillis = 220,
-                    delayMillis = minOf(index, 5) * 40,
-                    easing = FastOutSlowInEasing
-                )
-            )
-        }
-    }
-    return this.graphicsLayer {
-        alpha = progress.value
-        translationY = (1f - progress.value) * 14.dp.toPx()
-    }
-}
+fun Modifier.cardEntrance(index: Int = 0, key: Any? = Unit): Modifier = this
 
 // MARK: - Backdrop
 
@@ -211,9 +189,6 @@ fun SectionCard(
         modifier = modifier
             .fillMaxWidth()
             .shadow(elevation = if (p.dark) 14.dp else 10.dp, shape = shape, ambientColor = Color.Black, spotColor = Color.Black)
-            .animateContentSize(
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.85f)
-            )
             .background(p.card, shape)
             .border(1.dp, p.cardLine.copy(alpha = 0.6f), shape)
             .padding(contentPadding),
@@ -264,14 +239,6 @@ fun TopBar(
     tint: Color = palette.accent
 ) {
     val p = palette
-    val bounce = remember { Animatable(1f) }
-    LaunchedEffect(title) {
-        bounce.snapTo(0.78f)
-        bounce.animateTo(
-            1f,
-            spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMediumLow)
-        )
-    }
     Row(
         modifier = Modifier
             .widthIn(max = 560.dp)
@@ -283,45 +250,28 @@ fun TopBar(
         Box(
             modifier = Modifier
                 .size(46.dp)
-                .scale(bounce.value)
                 .background(tint.copy(alpha = 0.16f), RoundedCornerShape(RadiusSmall)),
             contentAlignment = Alignment.Center
         ) {
             Icon(symbol, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            AnimatedContent(
-                targetState = title,
-                transitionSpec = {
-                    fadeIn(tween(200)) togetherWith fadeOut(tween(150))
-                },
-                label = "topTitle"
-            ) { text ->
-                Text(
-                    text,
-                    color = p.ink,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            AnimatedContent(
-                targetState = subtitle,
-                transitionSpec = {
-                    fadeIn(tween(200)) togetherWith fadeOut(tween(150))
-                },
-                label = "topSubtitle"
-            ) { text ->
-                Text(
-                    text,
-                    color = p.body,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                title,
+                color = p.ink,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                subtitle,
+                color = p.body,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         CircleIconButton(
             symbol = stringResource(R.string.action_refresh),
@@ -969,23 +919,12 @@ fun MascotFace(mood: MascotMood = MascotMood.HAPPY, size: Dp = 40.dp) {
         MascotMood.CALM -> 0.55f
         MascotMood.WORRIED -> -0.45f
     }
-    val phase = rememberInfiniteTransition(label = "breathing")
-    val breathing by phase.animateFloat(
-        initialValue = 0.98f,
-        targetValue = 1.03f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "breathe"
-    )
     val ink = Color(0xFF0D173D)
     val sizePx = with(androidx.compose.ui.platform.LocalDensity.current) { size.toPx() }
 
     Box(
         modifier = Modifier
             .size(size)
-            .scale(breathing)
             .clip(RoundedCornerShape(size / 2))
             .background(Brush.linearGradient(colors, start = Offset.Zero, end = Offset(sizePx, sizePx)))
     ) {

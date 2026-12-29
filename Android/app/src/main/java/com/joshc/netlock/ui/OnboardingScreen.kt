@@ -254,11 +254,7 @@ fun OnboardingScreen(
                                     .height(height)
                                     .clip(RoundedCornerShape(50))
                                     .background(Brush.horizontalGradient(listOf(startColor, endColor)))
-                            ) {
-                                if (current) {
-                                    ShimmerOverlay(Modifier.matchParentSize())
-                                }
-                            }
+                            )
                         }
                     }
                 }
@@ -301,7 +297,7 @@ fun OnboardingScreen(
                                 onEnableAppLock,
                                 onOpenUsageAccess
                             )
-                            SetupStep.APPS -> AppsContent(state, onToggleApp, onEnableAdmin, onEnableAppLock)
+                            SetupStep.APPS -> AppsContent(state, onToggleApp)
                             SetupStep.SCHEDULE -> ScheduleContent(state, onToggleSchedule)
                             SetupStep.PINLINK -> PinLinkContent(state, onSetPin, onOpenFamilyLink, forOwnDevice)
                             SetupStep.DONE -> DoneContent(state)
@@ -571,15 +567,14 @@ private fun PermsContent(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SectionCard {
-            StatusRow(
-                symbol = Icons.Rounded.Lock,
-                title = stringResource(R.string.onb_check_vpn),
-                value = if (state.running) stringResource(R.string.status_on)
-                else stringResource(R.string.status_off),
-                isOn = state.running
-            )
-            if (!state.running) {
-                Hairline()
+            if (state.running) {
+                StatusRow(
+                    symbol = Icons.Rounded.Lock,
+                    title = stringResource(R.string.onb_check_vpn),
+                    value = stringResource(R.string.status_on),
+                    isOn = true
+                )
+            } else {
                 CardRow(
                     symbol = Icons.Rounded.Lock,
                     title = stringResource(R.string.action_turn_on_filter),
@@ -588,15 +583,14 @@ private fun PermsContent(
                 )
             }
             Hairline()
-            StatusRow(
-                symbol = Icons.Rounded.Lock,
-                title = stringResource(R.string.app_lock_service_title),
-                value = if (state.appLockService) stringResource(R.string.status_on)
-                else stringResource(R.string.status_off),
-                isOn = state.appLockService
-            )
-            if (!state.appLockService) {
-                Hairline()
+            if (state.appLockService) {
+                StatusRow(
+                    symbol = Icons.Rounded.Lock,
+                    title = stringResource(R.string.app_lock_service_title),
+                    value = stringResource(R.string.status_on),
+                    isOn = true
+                )
+            } else {
                 CardRow(
                     symbol = Icons.Rounded.Lock,
                     title = stringResource(R.string.app_lock_service_turn_on),
@@ -605,15 +599,14 @@ private fun PermsContent(
                 )
             }
             Hairline()
-            StatusRow(
-                symbol = Icons.Rounded.Timer,
-                title = stringResource(R.string.limits_usage_access),
-                value = if (state.usageAccess) stringResource(R.string.status_on)
-                else stringResource(R.string.status_off),
-                isOn = state.usageAccess
-            )
-            if (!state.usageAccess) {
-                Hairline()
+            if (state.usageAccess) {
+                StatusRow(
+                    symbol = Icons.Rounded.Timer,
+                    title = stringResource(R.string.limits_usage_access),
+                    value = stringResource(R.string.status_on),
+                    isOn = true
+                )
+            } else {
                 CardRow(
                     symbol = Icons.Rounded.Timer,
                     title = stringResource(R.string.limits_usage_grant),
@@ -622,15 +615,14 @@ private fun PermsContent(
                 )
             }
             Hairline()
-            StatusRow(
-                symbol = Icons.Rounded.Shield,
-                title = stringResource(R.string.admin_title),
-                value = if (state.adminActive) stringResource(R.string.status_on)
-                else stringResource(R.string.status_off),
-                isOn = state.adminActive
-            )
-            if (!state.adminActive) {
-                Hairline()
+            if (state.adminActive) {
+                StatusRow(
+                    symbol = Icons.Rounded.Shield,
+                    title = stringResource(R.string.admin_title),
+                    value = stringResource(R.string.status_on),
+                    isOn = true
+                )
+            } else {
                 CardRow(
                     symbol = Icons.Rounded.Shield,
                     title = stringResource(R.string.admin_turn_on),
@@ -649,46 +641,11 @@ private fun PermsContent(
 @Composable
 private fun AppsContent(
     state: MainViewModel.UiState,
-    onToggleApp: (String) -> Unit,
-    onEnableAdmin: () -> Unit,
-    onEnableAppLock: () -> Unit
+    onToggleApp: (String) -> Unit
 ) {
     val p = palette
     var showPicker by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SectionCard {
-            StatusRow(
-                symbol = Icons.Rounded.Lock,
-                title = stringResource(R.string.admin_title),
-                value = if (state.adminActive) stringResource(R.string.status_on) else stringResource(R.string.status_off),
-                isOn = state.adminActive
-            )
-            if (!state.adminActive) {
-                Hairline()
-                CardRow(
-                    symbol = Icons.Rounded.Lock,
-                    title = stringResource(R.string.admin_turn_on),
-                    showsChevron = false,
-                    onClick = onEnableAdmin
-                )
-            }
-            Hairline()
-            StatusRow(
-                symbol = Icons.Rounded.Lock,
-                title = stringResource(R.string.app_lock_service_title),
-                value = if (state.appLockService) stringResource(R.string.status_on) else stringResource(R.string.status_off),
-                isOn = state.appLockService
-            )
-            if (!state.appLockService) {
-                Hairline()
-                CardRow(
-                    symbol = Icons.Rounded.Lock,
-                    title = stringResource(R.string.app_lock_service_turn_on),
-                    showsChevron = false,
-                    onClick = onEnableAppLock
-                )
-            }
-        }
         SectionCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),

@@ -2084,10 +2084,23 @@ async function notifyParents(env, ctx, familyId, message) {
   const send = async () => {
     const prefix = `family:${familyId}:push:`;
     const keys = await listKeys(env, prefix);
+    const records = await Promise.all(
+      keys.map(async (key) => ({ key, device: await env.NETLOCK.get(key, "json") }))
+    );
+    // A phone can have old push records left from an earlier sign-in or a
+    // reinstall. Send one push per device token, newest record wins, so the
+    // same phone never gets the same alert more than once.
+    records.sort((a, b) => (Number(b.device?.at) || 0) - (Number(a.device?.at) || 0));
+    const sent = new Set();
     await Promise.all(
-      keys.map(async (key) => {
-        const device = await env.NETLOCK.get(key, "json");
+      records.map(async ({ key, device }) => {
         if (!device || !device.token || !device.platform) return;
+        const tokenKey = `${device.platform}:${device.token}`;
+        if (sent.has(tokenKey)) {
+          await env.NETLOCK.delete(key);
+          return;
+        }
+        sent.add(tokenKey);
         const kind = message.data && message.data.kind;
         const deviceId = key.slice(prefix.length);
         const alerts = await env.NETLOCK.get(keyParentAlerts(familyId, deviceId), "json");
@@ -2919,14 +2932,23 @@ async function route(request, env, ctx) {
       if (!platform || !token) return fail("Send platform and push token.", 400);
       const deviceId = await pushDeviceId(session.token);
       const existing = await listKeys(env, `family:${session.familyId}:push:`);
-      const others = existing.filter((key) => key !== keyParentPush(session.familyId, deviceId));
+      const mine = keyParentPush(session.familyId, deviceId);
+      // Drop old records that point at this same phone and token, from an
+      // earlier sign-in or a reinstall.
+      const others = [];
+      for (const key of existing) {
+        if (key === mine) continue;
+        const record = await env.NETLOCK.get(key, "json");
+        if (record && record.platform === platform && record.token === token) {
+          await env.NETLOCK.delete(key);
+        } else if (record) {
+          others.push({ key, at: Number(record.at) || 0 });
+        }
+      }
       if (others.length >= MAX_PARENT_DEVICES) {
         // Drop the oldest device so a family can never grow without bound.
-        const records = await Promise.all(
-          others.map(async (key) => ({ key, at: (await env.NETLOCK.get(key, "json"))?.at || 0 }))
-        );
-        records.sort((a, b) => a.at - b.at);
-        await env.NETLOCK.delete(records[0].key);
+        others.sort((a, b) => a.at - b.at);
+        await env.NETLOCK.delete(others[0].key);
       }
       await env.NETLOCK.put(
         keyParentPush(session.familyId, deviceId),

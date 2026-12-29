@@ -562,6 +562,12 @@
     <string name="use_pin">Use PIN</string>
     <string name="ask_parent">Ask parent</string>
     <string name="pin_settings_title">Enter your parent PIN to change settings.</string>
+    <string name="pin_settings_allow_title">Enter your parent PIN to allow system Settings for 2 minutes.</string>
+    <string name="settings_system_title">System Settings</string>
+    <string name="settings_system_footer">System Settings are locked so the App lock service, Device Admin and VPN cannot be turned off. Enter the parent PIN to open Settings for 2 minutes.</string>
+    <string name="settings_allow_title">Allow system Settings</string>
+    <string name="settings_allow_value">2 minutes</string>
+    <string name="settings_blocked_no_pin">Settings are locked. Set a PIN in Netlock first to allow Settings changes.</string>
     <string name="parent_request_settings">Your child wants to change settings on the child phone.</string>
     <string name="parent_request_sent">Request sent to your parent.</string>
     <string name="action_refresh">Refresh</string>

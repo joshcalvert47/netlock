@@ -3,6 +3,7 @@ package com.joshc.netlock.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,9 +31,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -60,8 +63,10 @@ fun FamilyLinkSheet(
 ) {
     val p = palette
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(family.codeExpiresAt) {
-        while (family.linkCode != null) {
+    // Keyed on the code, so the tick stops as soon as the code is gone.
+    LaunchedEffect(family.linkCode, family.codeExpiresAt) {
+        if (family.linkCode == null) return@LaunchedEffect
+        while (true) {
             now = System.currentTimeMillis()
             delay(1000)
         }
@@ -189,20 +194,32 @@ private fun CodeCard(family: FamilyLink.State, now: Long, onCancel: () -> Unit) 
     val p = palette
     val secondsLeft = ((family.codeExpiresAt - now) / 1000L).coerceAtLeast(0L)
     val countdown = String.format("%d:%02d", secondsLeft / 60, secondsLeft % 60)
+    val codeText = family.linkCode.orEmpty().map { it.toString() }.joinToString(" ")
+    val fontScale = LocalDensity.current.fontScale
     CardGroup(title = stringResource(R.string.family_code_title)) {
         SelectionContainer {
-            Text(
-                family.linkCode.orEmpty().map { it.toString() }.joinToString(" "),
-                color = p.accent,
-                fontSize = 32.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(p.accent.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
-                    .padding(vertical = 14.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
+                    .padding(horizontal = 10.dp, vertical = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                // Monospace glyphs are about 0.62 of the font size. Shrink the
+                // code so it stays on one line, even with large system fonts.
+                val chars = codeText.length.coerceAtLeast(1)
+                val fit = (maxWidth.value / (chars * 0.62f * fontScale)).coerceIn(12f, 32f)
+                Text(
+                    codeText,
+                    color = p.accent,
+                    fontSize = fit.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
         Text(
             if (secondsLeft > 0) stringResource(R.string.family_expires_in, countdown)

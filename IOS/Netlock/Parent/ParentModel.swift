@@ -211,12 +211,21 @@ final class ParentModel {
     /// Marks a pushed event as seen, so the polling refresh does not raise a
     /// second local notification for the same event.
     private func markPushedSeen(childId: String, eventId: String) {
-        guard let child = child(childId) else { return }
+        guard !childId.isEmpty, !eventId.isEmpty else { return }
         let key = Key.seen(childId)
         var ids = defaults.stringArray(forKey: key) ?? []
         if !ids.contains(eventId) {
             ids.append(eventId)
             store(ids, key: key)
+        }
+    }
+
+    /// Marks events whose push is still in Notification Center as seen, so a
+    /// refresh does not post a local notification for an alert already shown.
+    private func markDeliveredPushesSeen() async {
+        let delivered = await ParentNotifier.deliveredPushes()
+        for (childId, eventId) in delivered {
+            markPushedSeen(childId: childId, eventId: eventId)
         }
     }
 
@@ -688,6 +697,7 @@ final class ParentModel {
             if response.renewSoon == true {
                 await rotateToken(api: api, token: token)
             }
+            await markDeliveredPushesSeen()
             handleChildEvents(response.children)
             children = response.children
             extraChildren = max(0, response.extraChildren ?? 0)

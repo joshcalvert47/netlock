@@ -361,12 +361,7 @@ fun ProtectionScreen(
             modifier = Modifier.cardEntrance(5)
         )
 
-        DailyGoalCard(
-            usageAccess = state.usageAccess,
-            modifier = Modifier.cardEntrance(6)
-        )
-
-        FocusModeCard(modifier = Modifier.cardEntrance(7))
+        FocusModeCard(modifier = Modifier.cardEntrance(6))
     }
 
     if (showReport) {
@@ -376,112 +371,6 @@ fun ProtectionScreen(
             usageAccess = state.usageAccess,
             onDismiss = { showReport = false }
         )
-    }
-}
-
-/** Child-local daily screen-time goal and today's progress. */
-@Composable
-private fun DailyGoalCard(usageAccess: Boolean, modifier: Modifier = Modifier) {
-    val p = palette
-    val context = LocalContext.current
-    var tick by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(20_000)
-            tick = System.currentTimeMillis()
-        }
-    }
-    val goal = AppRules.dailyGoalMinutes
-    val used = remember(usageAccess, tick) {
-        if (usageAccess) (AppRules.totalUsedTodayMillis(context) / 60_000L).toInt().coerceAtLeast(0) else 0
-    }
-    val progress = if (goal > 0) (used.toFloat() / goal).coerceIn(0f, 1f) else 0f
-    CardGroup(
-        title = "Daily goal",
-        footer = if (usageAccess) {
-            "Tap the Daily goal row in Settings to change your goal."
-        } else {
-            "Turn on Usage access to see today's screen time."
-        },
-        modifier = modifier
-    ) {
-        StatusRow(
-            symbol = Icons.Rounded.Timer,
-            title = "Screen time today",
-            value = if (usageAccess) "$used min of $goal min" else "Usage access off",
-            isOn = if (usageAccess) used <= goal else null
-        )
-        Hairline()
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .background(p.track, RoundedCornerShape(50))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(progress)
-                    .height(8.dp)
-                    .background(if (used <= goal) p.accent else p.orange, RoundedCornerShape(50))
-            )
-        }
-        if (usageAccess) {
-            Text(
-                if (used <= goal) "${goal - used} min left to reach your goal" else "Goal reached · ${used - goal} min over",
-                color = p.body,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-    }
-}
-
-/** Tap the goal to cycle through common values. */
-@Composable
-private fun DailyGoalSettingsCard(usageAccess: Boolean) {
-    val p = palette
-    val context = LocalContext.current
-    val goals = listOf(30, 45, 60, 90, 120, 150, 180, 240, 300, 360)
-    var goal by remember { mutableStateOf(AppRules.dailyGoalMinutes) }
-    val used = if (usageAccess) (AppRules.totalUsedTodayMillis(context) / 60_000L).toInt().coerceAtLeast(0) else 0
-    CardGroup(
-        title = "Daily goal",
-        footer = "Tap the goal to change it. Screen time today comes from Android Usage access."
-    ) {
-        StatusRow(
-            symbol = Icons.Rounded.Timer,
-            title = "Screen time today",
-            value = if (usageAccess) "$used min of $goal min" else "Usage access off",
-            isOn = if (usageAccess) used <= goal else null
-        )
-        Hairline()
-        CardRow(
-            symbol = Icons.Rounded.Timer,
-            title = "Daily screen-time goal",
-            value = "$goal min",
-            showsChevron = false,
-            onClick = {
-                val index = goals.indexOf(goal).coerceAtLeast(0)
-                goal = goals[(index + 1) % goals.size]
-                AppRules.dailyGoalMinutes = goal
-            }
-        )
-        if (!usageAccess) {
-            Hairline()
-            CardRow(
-                symbol = Icons.Rounded.Timer,
-                title = stringResource(R.string.limits_usage_grant),
-                showsChevron = false,
-                onClick = {
-                    AdminManager.allowSystemSettings()
-                    try {
-                        context.startActivity(AppRules.usageAccessIntent())
-                    } catch (_: Exception) {
-                        // Some phones do not expose this screen.
-                    }
-                }
-            )
-        }
     }
 }
 
@@ -904,8 +793,6 @@ fun BlockersScreen(
     onRefresh: () -> Unit,
     onEnableAdmin: () -> Unit,
     onEnableAppLock: () -> Unit,
-    onDisableAdmin: () -> Unit,
-    onDisableAppLock: () -> Unit,
     onAppsLock: (Boolean) -> Unit,
     onToggleApp: (String) -> Unit,
     onAlwaysOn: (Boolean) -> Unit,
@@ -1053,9 +940,7 @@ fun BlockersScreen(
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
             )
-            if (state.sites.isEmpty()) {
-                EmptyLine(stringResource(R.string.sites_empty))
-            } else {
+            if (state.sites.isNotEmpty()) {
                 // Bounded height: the list scrolls on its own, so 50 sites do not
                 // make the card grow without a limit.
                 LazyColumn(
@@ -1104,9 +989,7 @@ fun BlockersScreen(
                     fontSize = 13.sp
                 )
             }
-            if (state.keywords.isEmpty()) {
-                EmptyLine(stringResource(R.string.keywords_empty))
-            } else {
+            if (state.keywords.isNotEmpty()) {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1294,34 +1177,36 @@ fun BlockersScreen(
             item(key = "access") {
                 CardGroup(
                     title = stringResource(R.string.section_access),
-                    footer = stringResource(R.string.managed_off_body),
+                    footer = stringResource(
+                        if (!state.appLockService && Prefs.appLockServiceWanted) R.string.app_lock_service_lost_body
+                        else R.string.managed_off_body
+                    ),
                     modifier = Modifier.cardEntrance(5)
                 ) {
-                    if (!state.adminActive) {
-                        NoticeCard(
-                            symbol = Icons.Rounded.Warning,
+                    if (state.adminActive) {
+                        StatusRow(
+                            symbol = Icons.Rounded.Shield,
                             title = stringResource(R.string.admin_title),
-                            message = stringResource(R.string.admin_off_body)
+                            value = stringResource(R.string.status_on),
+                            isOn = true
                         )
-                        Hairline()
+                    } else {
                         CardRow(
-                            symbol = Icons.Rounded.Lock,
+                            symbol = Icons.Rounded.Shield,
                             title = stringResource(R.string.admin_turn_on),
                             showsChevron = false,
                             onClick = onEnableAdmin
                         )
                     }
-                    if (!state.appLockService) {
-                        if (!state.adminActive) Hairline()
-                        NoticeCard(
+                    Hairline()
+                    if (state.appLockService) {
+                        StatusRow(
                             symbol = Icons.Rounded.Lock,
                             title = stringResource(R.string.app_lock_service_title),
-                            message = stringResource(
-                                if (Prefs.appLockServiceWanted) R.string.app_lock_service_lost_body
-                                else R.string.app_lock_service_off_body
-                            )
+                            value = stringResource(R.string.status_on),
+                            isOn = true
                         )
-                        Hairline()
+                    } else {
                         CardRow(
                             symbol = Icons.Rounded.Lock,
                             title = stringResource(R.string.app_lock_service_turn_on),
@@ -1356,26 +1241,6 @@ fun BlockersScreen(
                         showsChevron = false,
                         onClick = onLockNow
                     )
-                    if (!state.owner && state.adminActive) {
-                        Hairline()
-                        CardRow(
-                            symbol = Icons.Rounded.Lock,
-                            title = stringResource(R.string.admin_turn_off),
-                            tint = p.red,
-                            showsChevron = false,
-                            onClick = onDisableAdmin
-                        )
-                    }
-                    if (!state.owner && state.appLockService) {
-                        Hairline()
-                        CardRow(
-                            symbol = Icons.Rounded.Lock,
-                            title = stringResource(R.string.app_lock_service_turn_off),
-                            tint = p.red,
-                            showsChevron = false,
-                            onClick = onDisableAppLock
-                        )
-                    }
                 }
             }
         }
@@ -2182,6 +2047,7 @@ fun SettingsScreen(
     onRecoveryShow: () -> Unit,
     onRecoveryRemove: () -> Unit,
     onOpenFamilyLink: () -> Unit,
+    onAllowSystemSettings: () -> Unit,
     onRunSetup: () -> Unit
 ) {
     val p = palette
@@ -2286,9 +2152,20 @@ fun SettingsScreen(
             )
         }
 
-        DailyGoalSettingsCard(usageAccess = state.usageAccess)
-
         FocusModeCard()
+
+        CardGroup(
+            title = stringResource(R.string.settings_system_title),
+            footer = stringResource(R.string.settings_system_footer)
+        ) {
+            CardRow(
+                symbol = Icons.Rounded.Settings,
+                title = stringResource(R.string.settings_allow_title),
+                value = stringResource(R.string.settings_allow_value),
+                showsChevron = false,
+                onClick = onAllowSystemSettings
+            )
+        }
 
         CardGroup(title = stringResource(R.string.onb_welcome_title)) {
             CardRow(

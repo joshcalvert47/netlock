@@ -57,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +69,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.activity.compose.BackHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.joshc.netlock.R
+import com.joshc.netlock.admin.AdminManager
 import com.joshc.netlock.data.Totp
 import com.joshc.netlock.vm.MainViewModel
 
@@ -78,6 +80,19 @@ fun NetlockApp(
     onResume: () -> Unit
 ) {
     val state by model.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    // Device Admin opens from the activity. Android refuses it as a new task.
+    LaunchedEffect(state.adminSetupRequest) {
+        if (state.adminSetupRequest == 0) return@LaunchedEffect
+        model.adminSetupHandled()
+        val intent = AdminManager.adminActivationIntent() ?: return@LaunchedEffect
+        try {
+            context.startActivity(intent)
+        } catch (error: Exception) {
+            model.adminSetupFailed()
+        }
+    }
     // "Only parent changes settings": a linked child phone shows only the
     // read-only protection summary. No tabs, no controls.
     val settingsLocked = state.parentOnly
@@ -111,23 +126,10 @@ fun NetlockApp(
             ) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     Box(Modifier.fillMaxSize()) {
-                    AnimatedContent(
-                        targetState = if (settingsLocked) AppTab.PROTECTION else tab,
-                        transitionSpec = {
-                            // Slide a short way in the direction of the tab change,
-                            // so the page feels like it moved sideways instead of blinking.
-                            val forward = targetState.ordinal >= initialState.ordinal
-                            if (forward) {
-                                (slideInHorizontally(tween(220)) { it / 10 } + fadeIn(tween(200)))
-                                    .togetherWith(slideOutHorizontally(tween(180)) { -it / 10 } + fadeOut(tween(140)))
-                            } else {
-                                (slideInHorizontally(tween(220)) { -it / 10 } + fadeIn(tween(200)))
-                                    .togetherWith(slideOutHorizontally(tween(180)) { it / 10 } + fadeOut(tween(140)))
-                            }
-                        },
-                        label = "tabPage"
-                    ) { currentTab ->
-                        when (currentTab) {
+                    // Switch tabs at once. Sliding two full pages at the same
+                    // time made the phone stutter on slower devices.
+                    val currentTab = if (settingsLocked) AppTab.PROTECTION else tab
+                    when (currentTab) {
                         AppTab.PROTECTION -> ProtectionScreen(
                             state = state,
                             locked = settingsLocked,
@@ -146,8 +148,6 @@ fun NetlockApp(
                             onRefresh = model::refresh,
                             onEnableAdmin = model::openAdminSetup,
                             onEnableAppLock = model::openAppLockSetup,
-                            onDisableAdmin = model::requestAdminOff,
-                            onDisableAppLock = model::requestDisableAppLock,
                             onAppsLock = model::requestAppsLock,
                             onToggleApp = model::toggleLockedApp,
                             onAlwaysOn = model::setAlwaysOn,
@@ -196,12 +196,12 @@ fun NetlockApp(
                             onRecoveryShow = model::showRecovery,
                             onRecoveryRemove = model::removeRecovery,
                             onOpenFamilyLink = model::openFamilyLink,
+                            onAllowSystemSettings = model::requestAllowSystemSettings,
                             onRunSetup = {
                                 onboardingIncomplete = false
                                 showOnboarding = true
                             }
                         )
-                        }
                     }
                     }
                 }
@@ -364,20 +364,12 @@ private fun TabBar(current: AppTab, onSelect: (AppTab) -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    AnimatedContent(
-                        targetState = selected,
-                        transitionSpec = {
-                            fadeIn(tween(200)) togetherWith fadeOut(tween(150))
-                        },
-                        label = "tabIcon"
-                    ) { isSelected ->
-                        Icon(
-                            imageVector = if (isSelected) item.filled else item.outline,
-                            contentDescription = null,
-                            tint = tint,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = if (selected) item.filled else item.outline,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(21.dp)
+                    )
                     Text(
                         stringResource(item.title),
                         color = tint,

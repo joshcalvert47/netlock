@@ -7,7 +7,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.joshc.netlock.data.FocusMode
 import com.joshc.netlock.data.Prefs
 import com.joshc.netlock.MainActivity
+import com.joshc.netlock.R
 import com.joshc.netlock.data.EventLog
+import com.joshc.netlock.family.FamilyLink
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -32,6 +34,8 @@ class AppLockService : AccessibilityService() {
 
     private var lastBlockedPackage: String? = null
     private var lastBlockedAt = 0L
+    private var lastContentPackage: String? = null
+    private var lastContentCheckAt = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -55,39 +59,53 @@ class AppLockService : AccessibilityService() {
             type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         ) return
         val packageName = event.packageName?.toString() ?: return
+        // Never block or check Netlock itself.
+        if (packageName == applicationContext.packageName) return
+        // Apps send many content events a second. Checking half a second apart
+        // keeps blocking quick without burning the main thread.
+        val nowMs = System.currentTimeMillis()
+        if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+            packageName == lastContentPackage && nowMs - lastContentCheckAt < 500L
+        ) return
+        lastContentPackage = packageName
+        lastContentCheckAt = nowMs
 
-        if (packageName == SETTINGS && !AdminManager.isSystemSettingsAllowed()) {
-            val label = settingsLabel(event)
-            if (label != null) {
-                val adminTarget = AdminManager.isAdminActive && isAdminPage(label)
-                val accessTarget = AdminManager.isAppLockServiceOn() &&
-                    label.contains("accessibility")
-                val usageTarget = AdminManager.isAppLockServiceOn() &&
-                    (label.contains("usageaccess") || label.contains("usage access"))
-                val vpnTarget = Prefs.wanted && isVpnPage(label)
-                if (adminTarget || accessTarget || usageTarget || vpnTarget) {
-                    if (blockedRecently()) return
-                    EventLog.log("admin", "System settings blocked: PIN required")
-                    sendHomeAndOpenApp()
-                    return
-                }
+        val settingsPage = if (packageName == SETTINGS) settingsText() else ""
+        val eventText = event.text?.joinToString(" ") ?: ""
+
+        // Close every Settings page that could turn off Netlock: App lock
+        // service, Device Admin, VPN, Usage access, notifications and battery.
+        // Netlock itself can open one of these pages for 2 minutes.
+        if (packageName == SETTINGS) {
+            val title = settingsLabel(event) ?: ""
+            val target = blockedSettingsTarget(title, settingsPage)
+            if (target != null && !AdminManager.isSystemSettingsAllowed(target)) {
+                if (blockedRecently()) return
+                AdminManager.noteSettingsBlocked()
+                EventLog.log("admin", "System settings blocked: PIN required")
+                sendHomeAndOpenApp()
+                return
             }
         }
 
         // Uninstall protection without Device Owner: close the system screens
         // that show Netlock's uninstall or app info. The app label is in the
         // screen text, so other apps' pages stay reachable.
-        if ((AdminManager.isUninstallBlocked() || AdminManager.isAdminActive) &&
-            !AdminManager.isSystemSettingsAllowed()
+        if ((AdminManager.isUninstallBlocked() || AdminManager.isAdminActive ||
+                AdminManager.isAppLockServiceOn()) &&
+            !AdminManager.isSystemSettingsAllowed(AdminManager.SettingsPass.APP_INFO)
         ) {
-            val page = if (packageName == SETTINGS) settingsText() else event.text?.joinToString(" ") ?: ""
+            val page = if (packageName == SETTINGS) settingsPage else eventText
             val appInfo = packageName == SETTINGS &&
-                (page.contains("force stop") || page.contains("app info") || page.contains("uninstall")) &&
+                (page.contains("force stop", ignoreCase = true) ||
+                    page.contains("app info", ignoreCase = true) ||
+                    page.contains("uninstall", ignoreCase = true)) &&
                 page.contains("netlock", ignoreCase = true)
             val installer = packageName.contains("packageinstaller") &&
                 page.contains("netlock", ignoreCase = true)
             if (appInfo || installer) {
                 if (!blockedRecently()) {
+                    AdminManager.noteSettingsBlocked()
                     EventLog.log("admin", "Uninstall blocked: PIN required")
                     sendHomeAndOpenApp()
                 }
@@ -148,10 +166,70 @@ class AppLockService : AccessibilityService() {
         return false
     }
 
-    private fun isAdminPage(label: String): Boolean =
-        label.contains("deviceadmin") ||
-            label.contains("device admin") ||
-            label.contains("device administrator")
+    /**
+     * The Settings page that could turn off protection, or null when this is
+     * some other page. The whole visible page is checked, because the toggle
+     * for the service is on a page whose title does not always say
+     * "Accessibility".
+     */
+    private fun blockedSettingsTarget(
+        title: String,
+        page: String
+    ): AdminManager.SettingsPass? {
+        val full = (title + " " + page).lowercase()
+        val mentionsNetlock = full.contains("netlock")
+        val serviceOn = AdminManager.isAppLockServiceOn()
+        val wanted = Prefs.wanted
+
+        // The App info screen is handled by the uninstall check below.
+        if (mentionsNetlock && (full.contains("force stop") || full.contains("uninstall"))) {
+            return null
+        }
+
+        val adminPage = title.contains("device admin") ||
+            title.contains("device administrator") ||
+            title.contains("deviceadmin") ||
+            title.contains("device administration") ||
+            (mentionsNetlock && full.contains("deactivate this device admin"))
+        if (AdminManager.isAdminActive && adminPage) return AdminManager.SettingsPass.ADMIN
+
+        val serviceLabel = getString(R.string.app_lock_service_label).lowercase()
+        val accessPage = title.contains("accessibility") ||
+            (mentionsNetlock && (full.contains("accessibility") || full.contains(serviceLabel)))
+        if (serviceOn && accessPage) return AdminManager.SettingsPass.ACCESSIBILITY
+
+        val usagePage = title.contains("usage access") ||
+            title.contains("usage data access") ||
+            title.contains("usageaccess") ||
+            (mentionsNetlock &&
+                (full.contains("usage access") || full.contains("usage data access")))
+        if (serviceOn && usagePage) return AdminManager.SettingsPass.USAGE
+
+        val vpnPage = isVpnPage(title) || title.contains("vpn") ||
+            (wanted && mentionsNetlock && full.contains("vpn"))
+        if (wanted && vpnPage) return AdminManager.SettingsPass.VPN
+
+        val notifPage = title.contains("notification access") ||
+            title.contains("device & app notifications") ||
+            title.contains("notification listener") ||
+            (mentionsNetlock && full.contains("notification access"))
+        if ((FamilyLink.state.value.linked || wanted) && notifPage) {
+            return AdminManager.SettingsPass.NOTIFICATIONS
+        }
+
+        val batteryPage = mentionsNetlock && (
+            full.contains("optimize") ||
+                full.contains("optimization") ||
+                full.contains("unrestricted") ||
+                full.contains("battery usage") ||
+                full.contains("background activity") ||
+                full.contains("put app to sleep") ||
+                full.contains("sleeping apps")
+            )
+        if ((serviceOn || wanted) && batteryPage) return AdminManager.SettingsPass.BATTERY
+
+        return null
+    }
 
     private fun isVpnPage(label: String): Boolean {
         val title = label.trim()

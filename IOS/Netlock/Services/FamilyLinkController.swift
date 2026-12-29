@@ -601,7 +601,7 @@ final class FamilyLinkController {
                 appliedVersion = response.settings.version
                 defaults.set(appliedVersion, forKey: Key.appliedVersion)
                 await postStatus(model: model, force: true)
-                await postApps()
+                await postApps(model: model)
                 registerForPushIfPossible()
                 await postPushIfNeeded()
                 return true
@@ -785,7 +785,7 @@ final class FamilyLinkController {
             }
             registerForPushIfPossible()
             await postStatus(model: model, force: force)
-            await postApps()
+            await postApps(model: model)
             await postPushIfNeeded()
         } catch let error as FamilyAPIError where error.status == 401 || error.status == 404 {
             clearCredentials()
@@ -1117,7 +1117,7 @@ final class FamilyLinkController {
 
     /// Sends the list of apps on this phone so the parent can pick which ones
     /// to block. Only sent again when the list changes.
-    private func postApps() async {
+    private func postApps(model: ProtectionModel) async {
         guard linked, hasCredentials else { return }
         let apps = await AppDetector.installedForParent()
         guard !apps.isEmpty else { return }

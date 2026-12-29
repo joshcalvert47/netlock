@@ -61,6 +61,23 @@ enum ParentNotifier {
         }
     }
 
+    /// Event ids of parent notifications still shown on this phone. A refresh
+    /// uses them to skip a second local notification for a push that already
+    /// arrived while the app was in the background.
+    static func deliveredPushes() async -> [(String, String)] {
+        let delivered = await center.deliveredNotifications()
+        var out: [(String, String)] = []
+        for item in delivered {
+            let info = item.request.content.userInfo
+            guard let childId = info["childId"] as? String,
+                  let eventId = info["eventId"] as? String,
+                  !childId.isEmpty, !eventId.isEmpty
+            else { continue }
+            out.append((childId, eventId))
+        }
+        return out
+    }
+
     static func post(
         title: String,
         body: String,
@@ -84,8 +101,11 @@ enum ParentNotifier {
             if isRequest {
                 content.categoryIdentifier = requestCategory
             }
+            // The same event always uses the same id, so a repeat replaces
+            // the old banner instead of adding a second one.
+            let identifier = eventId.map { "local-\($0)" } ?? UUID().uuidString
             let request = UNNotificationRequest(
-                identifier: UUID().uuidString,
+                identifier: identifier,
                 content: content,
                 trigger: nil
             )

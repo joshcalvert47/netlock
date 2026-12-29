@@ -1,6 +1,8 @@
 package com.joshc.netlock.vm
 
 import android.app.Application
+import android.content.Intent
+import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.joshc.netlock.R
@@ -20,6 +22,7 @@ import com.joshc.netlock.data.Totp
 import com.joshc.netlock.vpn.FilterState
 import com.joshc.netlock.vpn.FilterVpnService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -44,14 +47,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         data class RemoveKeyword(val keyword: String) : After
         data class AdultFilter(val enabled: Boolean) : After
         data class SafeSearch(val enabled: Boolean) : After
-        data object AdminOff : After
-        data object OpenAccessibility : After
         data class SetLimit(val packageName: String, val minutes: Int?) : After
         data class SetScheduleEnabled(val enabled: Boolean) : After
         data class SetScheduleTime(val start: Int, val end: Int) : After
         data class SetScheduleApps(val apps: Set<String>) : After
         data object UnlinkFamily : After
         data object UnlockParentOnly : After
+        data object AllowSettings : After
     }
 
     data class PinDialog(
@@ -103,6 +105,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val safeSearch: Boolean = true,
         val allowOtherVPN: Boolean = false,
         val adminActive: Boolean = false,
+        val adminSetupRequest: Int = 0,
         val appLockService: Boolean = false,
         val appLockDialog: Boolean = false,
         val restrictedGuide: Boolean = false,
@@ -157,11 +160,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             FilterState.revoked.collect { revoked -> _state.update { it.copy(revoked = revoked) } }
         }
+        // The counters change on every lookup. Read them once a second so a
+        // busy network does not recompose the screens on every packet.
         viewModelScope.launch {
-            FilterState.queries.collect { queries -> _state.update { it.copy(queries = queries) } }
-        }
-        viewModelScope.launch {
-            FilterState.blocked.collect { blocked -> _state.update { it.copy(blocked = blocked) } }
+            while (true) {
+                _state.update {
+                    it.copy(queries = FilterState.queries.value, blocked = FilterState.blocked.value)
+                }
+                delay(1_000)
+            }
         }
         viewModelScope.launch {
             Sites.flow.collect { sites -> _state.update { it.copy(sites = sites) } }
@@ -187,6 +194,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         refreshFlags()
         refreshManaged()
+        checkSettingsBlocked()
         FamilyLink.tick(getApplication())
     }
 
@@ -221,8 +229,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         refreshFlags()
         refreshManaged()
+        checkSettingsBlocked()
         if (_state.value.running) runCanary()
         FamilyLink.tick(getApplication())
+    }
+
+    /** After a Settings page was closed, ask for the PIN to allow it for 2 minutes. */
+    private fun checkSettingsBlocked() {
+        if (!AdminManager.consumeSettingsBlocked()) return
+        val title = text(R.string.pin_settings_allow_title)
+        if (_state.value.pinSet) {
+            _state.update {
+                it.copy(
+                    pinDialog = PinDialog(
+                        mode = PinMode.VERIFY,
+                        title = title,
+                        after = After.AllowSettings
+                    )
+                )
+            }
+        } else {
+            _state.update { it.copy(message = text(R.string.settings_blocked_no_pin)) }
+        }
+    }
+
+    /** Asks for the parent PIN, then opens system Settings for 2 minutes. */
+    fun requestAllowSystemSettings() {
+        if (!PinStore.isSet) {
+            _state.update { it.copy(message = text(R.string.settings_blocked_no_pin)) }
+            return
+        }
+        requirePin(After.AllowSettings, text(R.string.pin_settings_allow_title)) {
+            openSystemSettings()
+        }
+    }
+
+    private fun openSystemSettings() {
+        AdminManager.allowAllSystemSettings()
+        try {
+            getApplication<Application>().startActivity(
+                Intent(Settings.ACTION_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (error: Exception) {
+            _state.update { it.copy(message = text(R.string.admin_open_error)) }
+        }
     }
 
     // MARK: - Family link
@@ -540,7 +591,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // MARK: - App limits and schedule
 
     fun openUsageAccess() {
-        AdminManager.allowSystemSettings()
+        AdminManager.allowSystemSettings(AdminManager.SettingsPass.USAGE)
         try {
             getApplication<Application>().startActivity(
                 AppRules.usageAccessIntent()
@@ -634,16 +685,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val serviceOn = AdminManager.isAppLockServiceOn()
         if (serviceOn) Prefs.appLockServiceWanted = true
         val owner = AdminManager.isOwner
-        if (owner) {
-            AdminManager.syncAppsUninstallBlock()
-            AdminManager.setInstallsBlocked(AdminManager.isInstallsBlocked())
-        }
         _state.update {
             it.copy(
                 owner = owner,
                 adminActive = AdminManager.isAdminActive,
-                appLockService = serviceOn && AppLockService.connected.value,
-                managedApps = AdminManager.launchableApps(),
+                appLockService = serviceOn,
                 selectedApps = AdminManager.selectedApps(),
                 parentBlockedApps = AdminManager.effectiveParentBlockedApps(),
                 appsLocked = AdminManager.appsLocked(),
@@ -654,12 +700,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         maybeShowAppLockPrompt(owner)
+        // Reading every app label is slow, so keep it off the main thread.
+        viewModelScope.launch {
+            val apps = withContext(Dispatchers.IO) {
+                if (owner) {
+                    AdminManager.syncAppsUninstallBlock()
+                    AdminManager.setInstallsBlocked(AdminManager.isInstallsBlocked())
+                }
+                AdminManager.launchableApps()
+            }
+            _state.update { it.copy(managedApps = apps) }
+        }
     }
 
     /** Android turns off the App lock service on some updates. Prompt to fix it. */
     private fun maybeShowAppLockPrompt(owner: Boolean) {
-        if (AdminManager.isAppLockServiceWorking()) {
+        // The system setting is the truth. A service that is on but still
+        // binding is not off, so do not warn about it.
+        if (AdminManager.isAppLockServiceOn()) {
             appLockPromptShown = false
+            if (_state.value.appLockDialog) _state.update { it.copy(appLockDialog = false) }
             return
         }
         if (Prefs.appLockServiceWanted && !owner && !appLockPromptShown) {
@@ -677,49 +737,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(appLockDialog = false) }
     }
 
-    /** Opens the system dialog that turns on Device Admin for Netlock. */
+    /**
+     * Asks the screen to open the system dialog that turns on Device Admin.
+     * Android closes that dialog when it starts as a new task, so the screen
+     * starts it from the activity instead of from here.
+     */
     fun openAdminSetup() {
-        val intent = AdminManager.adminActivationIntent() ?: return
-        AdminManager.allowSystemSettings()
-        try {
-            getApplication<Application>().startActivity(
-                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        } catch (error: Exception) {
-            _state.update { it.copy(message = text(R.string.admin_open_error)) }
-        }
+        if (AdminManager.adminActivationIntent() == null) return
+        _state.update { it.copy(adminSetupRequest = it.adminSetupRequest + 1) }
     }
 
-    /** Turning off Device Admin needs the PIN when one is set. */
-    fun requestAdminOff() {
-        if (_state.value.pinSet) {
-            requirePin(After.AdminOff, text(R.string.pin_admin_off_title)) { adminOffNow() }
-        } else {
-            adminOffNow()
-        }
+    fun adminSetupHandled() {
+        _state.update { it.copy(adminSetupRequest = 0) }
     }
 
-    private fun adminOffNow() {
-        AdminManager.deactivateAdmin()
-        EventLog.log("admin", "Device Admin off")
-        refreshManaged()
-    }
-
-    /** Opening Accessibility settings to change the service needs the PIN when one is set. */
-    fun requestDisableAppLock() {
-        if (_state.value.pinSet) {
-            requirePin(After.OpenAccessibility, text(R.string.pin_app_lock_off_title)) {
-                turnOffAppLockSetup()
-            }
-        } else {
-            turnOffAppLockSetup()
-        }
-    }
-
-    /** The user chose to turn the service off, so do not prompt if it stays off. */
-    private fun turnOffAppLockSetup() {
-        Prefs.appLockServiceWanted = false
-        openAppLockSetup()
+    fun adminSetupFailed() {
+        _state.update { it.copy(message = text(R.string.admin_open_error)) }
     }
 
     /**
@@ -728,7 +761,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * so a guide shows once before the Accessibility screen.
      */
     fun openAppLockSetup() {
-        if (!AdminManager.isAppLockServiceWorking() &&
+        if (!AdminManager.isAppLockServiceOn() &&
             AdminManager.needsRestrictedSettingsUnlock() &&
             !restrictedGuideShown
         ) {
@@ -747,7 +780,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openAppInfoFromGuide() {
         _state.update { it.copy(restrictedGuide = false) }
         val intent = AdminManager.appDetailsIntent() ?: return
-        AdminManager.allowSystemSettings()
+        AdminManager.allowSystemSettings(AdminManager.SettingsPass.APP_INFO)
         try {
             getApplication<Application>().startActivity(
                 intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -764,7 +797,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun openAccessibilitySettings() {
-        AdminManager.allowSystemSettings()
         try {
             getApplication<Application>().startActivity(
                 AdminManager.accessibilitySettingsIntent()
@@ -1132,14 +1164,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             is After.AdultFilter -> setAdultFilterNow(after.enabled)
             is After.SafeSearch -> setSafeSearchNow(after.enabled)
-            is After.AdminOff -> adminOffNow()
-            is After.OpenAccessibility -> openAccessibilitySettings()
             is After.SetLimit -> setAppLimitNow(after.packageName, after.minutes)
             is After.SetScheduleEnabled -> setScheduleEnabledNow(after.enabled)
             is After.SetScheduleTime -> setScheduleTimeNow(after.start, after.end)
             is After.SetScheduleApps -> setScheduleAppsNow(after.apps)
             After.UnlinkFamily -> unlinkFamilyNow()
             After.UnlockParentOnly -> _state.update { it.copy(parentOnlyUnlocked = true) }
+            After.AllowSettings -> openSystemSettings()
         }
     }
 
@@ -1207,7 +1238,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 weekly = Stats.recent(),
                 topHosts = Stats.topHosts(),
                 lastWeekBlocked = Stats.comparison().lastWeek,
-                topApps = AppRules.topUsedApps(getApplication()),
                 appLimits = AppRules.limits(),
                 usageAccess = AppRules.hasUsageAccess(getApplication()),
                 appScheduleOn = AppRules.scheduleEnabled,
@@ -1217,7 +1247,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 family = FamilyLink.state.value
             )
         }
-        com.joshc.netlock.widget.NetlockWidget.update(getApplication())
+        // Usage stats, app labels and the widget update are slow, so keep them
+        // off the main thread.
+        viewModelScope.launch {
+            val apps = withContext(Dispatchers.IO) {
+                com.joshc.netlock.widget.NetlockWidget.update(getApplication())
+                AppRules.topUsedApps(getApplication())
+            }
+            _state.update { it.copy(topApps = apps) }
+        }
     }
 
     private fun lockoutMessage(millis: Long): String {

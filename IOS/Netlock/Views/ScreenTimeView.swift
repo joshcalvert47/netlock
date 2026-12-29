@@ -72,6 +72,22 @@ struct ScreenTimeView: View {
                     .cardEntrance(index: 0)
                 }
 
+                if model.canAskForAppListAccess {
+                    CardGroup(
+                        title: "Share this phone's app list",
+                        footer: "Your parent can only choose apps to block from this list. Allow app and usage data in the Screen Time prompt."
+                    ) {
+                        Button {
+                            Task { await model.requestAppListAccess() }
+                        } label: {
+                            CardRow(symbol: "square.and.arrow.up", title: "Allow App List Sharing")
+                        }
+                        .buttonStyle(PressableStyle())
+                        .tint(.primary)
+                    }
+                    .cardEntrance(index: 1)
+                }
+
                 CardGroup(
                     title: "Safari extensions",
                     footer: model.safariExtensionsOff
@@ -474,9 +490,7 @@ struct ScreenTimeView: View {
 
     @ViewBuilder
     private var blockSiteList: some View {
-        if model.blockedDomains.isEmpty {
-            EmptyListLine(symbol: "globe", text: "No blocked sites yet. Add a site below.")
-        } else {
+        if !model.blockedDomains.isEmpty {
             SearchField(placeholder: "Search blocked sites", text: $listSearch)
             let matches = filterList(model.blockedDomains)
             if matches.isEmpty {
@@ -496,9 +510,7 @@ struct ScreenTimeView: View {
 
     @ViewBuilder
     private var allowSiteList: some View {
-        if model.allowedSites.isEmpty {
-            EmptyListLine(symbol: "checkmark.circle", text: "No allowed sites. Add a site below to let it through.")
-        } else {
+        if !model.allowedSites.isEmpty {
             SearchField(placeholder: "Search allowed sites", text: $listSearch)
             let matches = filterList(model.allowedSites.map(\.domain))
             if matches.isEmpty {
@@ -532,12 +544,7 @@ struct ScreenTimeView: View {
                 .foregroundStyle(.secondary)
         }
 
-        if model.userKeywords.isEmpty {
-            EmptyListLine(
-                symbol: "text.magnifyingglass",
-                text: "No extra words yet. Built-in words are always on."
-            )
-        } else {
+        if !model.userKeywords.isEmpty {
             SearchField(placeholder: "Search blocked words", text: $listSearch)
             let matches = filterList(model.userKeywords)
             if matches.isEmpty {

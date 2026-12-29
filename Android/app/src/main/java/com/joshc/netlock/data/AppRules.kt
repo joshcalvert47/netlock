@@ -30,12 +30,8 @@ object AppRules {
     private const val KEY_SCHEDULE_END = "appScheduleEnd"
     private const val KEY_SCHEDULE_APPS = "appScheduleApps"
     private const val KEY_EXTRA_SCHEDULES = "appExtraSchedules"
-    private const val KEY_DAILY_GOAL = "dailyGoalMinutes"
 
     const val STEP = 15
-    const val MIN_DAILY_GOAL = 30
-    const val MAX_DAILY_GOAL = 360
-    const val DEFAULT_DAILY_GOAL = 120
     const val DEFAULT_MINUTES = 60
     const val MIN_MINUTES = 15
     const val MAX_MINUTES = 720
@@ -176,15 +172,6 @@ object AppRules {
             }
             prefs.edit().putString(KEY_EXTRA_SCHEDULES, array.toString()).apply()
         }
-
-    /** Child-local daily screen-time goal in minutes. */
-    var dailyGoalMinutes: Int
-        get() = if (::prefs.isInitialized) {
-            prefs.getInt(KEY_DAILY_GOAL, DEFAULT_DAILY_GOAL).coerceIn(MIN_DAILY_GOAL, MAX_DAILY_GOAL)
-        } else {
-            DEFAULT_DAILY_GOAL
-        }
-        set(value) = prefs.edit().putInt(KEY_DAILY_GOAL, value.coerceIn(MIN_DAILY_GOAL, MAX_DAILY_GOAL)).apply()
 
     private fun inWindow(start: Int, end: Int, minute: Int): Boolean {
         if (start == end) return false

@@ -1,15 +1,18 @@
 package com.joshc.netlock.admin
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
+import android.view.accessibility.AccessibilityManager
 import android.os.Build
 import android.os.UserManager
 import android.provider.Settings
 import com.joshc.netlock.data.AppRules
+import com.joshc.netlock.data.EventLog
 import org.json.JSONArray
 
 /**
@@ -38,20 +41,53 @@ object AdminManager {
     private var context: Context? = null
     private var prefs: SharedPreferences? = null
 
-    /** A short pass for the Settings screens Netlock itself opens after the PIN. */
+    /** Parsed package lists, so the app lock service does not parse JSON on every event. */
+    private val listCache = HashMap<String, List<String>>()
+
+    /** The one Settings page Netlock itself opens after the PIN. */
+    enum class SettingsPass { ALL, ADMIN, ACCESSIBILITY, USAGE, VPN, NOTIFICATIONS, BATTERY, APP_INFO }
+
+    @Volatile
+    private var settingsPass: SettingsPass? = null
     @Volatile
     private var settingsGraceUntil = 0L
+    @Volatile
+    private var settingsBlockedAt = 0L
 
-    fun allowSystemSettings() {
+    /** Lets only this one Settings page stay open for 2 minutes. */
+    fun allowSystemSettings(pass: SettingsPass) {
+        settingsPass = pass
         settingsGraceUntil = System.currentTimeMillis() + 120_000L
     }
 
-    fun isSystemSettingsAllowed(): Boolean =
-        System.currentTimeMillis() < settingsGraceUntil
+    /** After the parent PIN: lets every protected Settings page open for a short time. */
+    fun allowAllSystemSettings(seconds: Int = 120) {
+        settingsPass = SettingsPass.ALL
+        settingsGraceUntil = System.currentTimeMillis() + seconds * 1_000L
+        EventLog.log("admin", "System settings allowed for $seconds seconds")
+    }
+
+    /** True only for the Settings page Netlock itself opened, or any page after the PIN. */
+    fun isSystemSettingsAllowed(pass: SettingsPass): Boolean =
+        System.currentTimeMillis() < settingsGraceUntil &&
+            (settingsPass == pass || settingsPass == SettingsPass.ALL)
+
+    /** Remembers that a Settings page was closed, so the app can ask for the PIN. */
+    fun noteSettingsBlocked() {
+        settingsBlockedAt = System.currentTimeMillis()
+    }
+
+    /** True once after a Settings page was closed. */
+    fun consumeSettingsBlocked(): Boolean {
+        if (settingsBlockedAt == 0L) return false
+        settingsBlockedAt = 0L
+        return true
+    }
 
     fun init(context: Context) {
         this.context = context.applicationContext
         prefs = context.getSharedPreferences("netlock", Context.MODE_PRIVATE)
+        listCache.clear()
     }
 
     val isOwner: Boolean
@@ -80,13 +116,32 @@ object AdminManager {
     /** True when the accessibility service is switched on in system settings. */
     fun isAppLockServiceOn(): Boolean {
         val app = context ?: return false
+        val component = ComponentName(app, AppLockService::class.java)
+        // Ask the system which accessibility services are on. This works on
+        // phones that store the setting text in a different format.
+        val listed = try {
+            app.getSystemService(AccessibilityManager::class.java)
+                ?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+        } catch (error: Exception) {
+            null
+        }
+        if (listed?.any { info ->
+                val service = info.resolveInfo?.serviceInfo ?: return@any false
+                service.packageName == component.packageName &&
+                    ComponentName(service.packageName, service.name) == component
+            } == true) return true
+        // Fallback: read the enabled services setting.
         val enabled = try {
             Settings.Secure.getString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
         } catch (error: Exception) {
             null
         } ?: return false
-        val component = ComponentName(app, AppLockService::class.java)
-        return enabled.split(':').any { ComponentName.unflattenFromString(it.trim()) == component }
+        return enabled.split(':').any { raw ->
+            val parsed = ComponentName.unflattenFromString(raw.trim()) ?: return@any false
+            parsed.packageName == component.packageName &&
+                (parsed.className == component.className ||
+                    component.className.endsWith("." + parsed.className))
+        }
     }
 
     /** True when the accessibility service is enabled and bound by Android. */
@@ -275,8 +330,9 @@ object AdminManager {
     }
 
     private fun readList(key: String): List<String> {
+        listCache[key]?.let { return it }
         val raw = prefs?.getString(key, null) ?: return emptyList()
-        return try {
+        val parsed = try {
             val array = JSONArray(raw)
             buildList {
                 for (index in 0 until array.length()) {
@@ -286,6 +342,8 @@ object AdminManager {
         } catch (error: Exception) {
             emptyList()
         }
+        listCache[key] = parsed
+        return parsed
     }
 
     /**
@@ -444,6 +502,7 @@ object AdminManager {
     }
 
     private fun save(key: String, value: String) {
+        listCache.remove(key)
         prefs?.edit()?.putString(key, value)?.apply()
     }
 
