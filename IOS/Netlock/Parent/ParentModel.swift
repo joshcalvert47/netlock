@@ -31,6 +31,7 @@ final class ParentModel {
     private enum Key {
         static let token = "parentToken"
         static let tokenAccount = "parentToken"
+        static let tokenBackup = "parentTokenBackup"
         static let tokenExpiresAt = "parentTokenExpiresAt"
         static let acceptedRequests = "acceptedRequests"
         static let cachedChildren = "cachedChildren"
@@ -83,6 +84,10 @@ final class ParentModel {
         // Move a token from an older build out of UserDefaults into the Keychain.
         if let stored = ParentKeychain.string(for: Key.tokenAccount) {
             token = stored
+        } else if let backup = defaults.string(forKey: Key.tokenBackup) {
+            // Keep the session after an update if the Keychain item is missing.
+            ParentKeychain.set(backup, for: Key.tokenAccount)
+            token = backup
         } else if let legacy = defaults.string(forKey: Key.token) {
             ParentKeychain.set(legacy, for: Key.tokenAccount)
             defaults.removeObject(forKey: Key.token)
@@ -148,6 +153,7 @@ final class ParentModel {
         invites = []
         ParentKeychain.set(nil, for: Key.tokenAccount)
         defaults.removeObject(forKey: Key.token)
+        defaults.removeObject(forKey: Key.tokenBackup)
         defaults.removeObject(forKey: Key.tokenExpiresAt)
         defaults.removeObject(forKey: Key.cachedChildren)
         defaults.removeObject(forKey: Key.cachedExtraChildren)
@@ -171,6 +177,7 @@ final class ParentModel {
     private func saveToken(_ value: String, expiresAt: Double?) {
         token = value
         ParentKeychain.set(value, for: Key.tokenAccount)
+        defaults.set(value, forKey: Key.tokenBackup)
         defaults.removeObject(forKey: Key.token)
         if let expiresAt {
             tokenExpiresAt = Date(timeIntervalSince1970: expiresAt / 1000)
@@ -485,7 +492,7 @@ final class ParentModel {
             return (false, 0, false, nil)
         } catch let error as ParentAPIError where error.status == 401 {
             disconnect()
-            return (false, 0, false, "The parent link expired. Add a child again to get a new link.")
+            return (false, 0, false, "You were signed out. Sign in again with your email and password.")
         } catch {
             return (false, 0, false, error.localizedDescription)
         }

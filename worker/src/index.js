@@ -2728,7 +2728,7 @@ async function route(request, env, ctx) {
       // (for example a network drop) can retry the refresh.
       await env.NETLOCK.put(
         keyParent(hash),
-        JSON.stringify({ familyId: session.familyId, expiresAt: Date.now() + 24 * 60 * 60 * 1000, deviceId })
+        JSON.stringify({ familyId: session.familyId, expiresAt: Date.now() + 24 * 60 * 60 * 1000, deviceId, email: session.email || null })
       );
       await env.NETLOCK.delete(keyParentMember(session.familyId, deviceId));
       if (oldPush) {

@@ -196,7 +196,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                 val apiError = error as? ParentApiError
                 if (apiError?.status == 401) {
                     disconnect()
-                    _state.update { it.copy(isLoading = false, error = "The parent link expired. Add a child again to get a new link.") }
+                    _state.update { it.copy(isLoading = false, error = "You were signed out. Sign in again with your email and password.") }
                 } else {
                     val show = !silent && _state.value.children.isEmpty()
                     _state.update {
@@ -391,7 +391,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
                 val apiError = error as? ParentApiError
                 if (apiError?.status == 401) {
                     disconnect()
-                    onResult(false, "The parent link expired. Add a child again to get a new link.")
+                    onResult(false, "You were signed out. Sign in again with your email and password.")
                 } else {
                     onResult(false, error.message ?: "Could not redeem the extra-child code.")
                 }
@@ -1358,7 +1358,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
             .putBoolean("pushRegistered", false)
             .putString("registeredPush", null)
             .apply()
-        _state.update { clearedParentState(it, "This parent phone is disconnected.") }
+        _state.update { clearedParentState(it, "You are signed out. Sign in again with your email and password.") }
     }
 
     private fun clearLocal(message: String) {

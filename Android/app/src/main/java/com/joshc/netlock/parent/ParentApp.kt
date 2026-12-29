@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
@@ -223,7 +224,7 @@ fun ParentApp(
                                     state = state,
                                     onRefresh = { model.refresh(silent = state.children.isNotEmpty()) },
                                     onAddChild = { if (state.token != null) showAdd = true },
-                                    onConnectFamily = if (state.token == null) ({ model.clearAuth(); showConnect = true }) else null,
+                                    onConnectFamily = { model.clearAuth(); showConnect = true },
                                     onOpenChild = { openChildId = it }
                                 )
 
@@ -261,7 +262,7 @@ fun ParentApp(
                                     onRegisterPush = model::registerPush,
                                     protectPhone = protectPhone,
                                     onProtectPhoneChange = onProtectPhoneChange,
-                                    onConnectFamily = if (state.token == null) ({ model.clearAuth(); showConnect = true }) else null,
+                                    onConnectFamily = { model.clearAuth(); showConnect = true },
                                     onResetPhone = onResetPhone
                                 )
                             }
@@ -1101,157 +1102,74 @@ private fun SettingsPage(
         isBusy = state.isLoading,
         onReload = onRefresh
     ) {
-        if (onProtectPhoneChange != null) {
-            CardGroup(
-                title = "This phone",
-                footer = "Protect this phone with the same filter and a PIN. This phone is not linked to the server as a child. When it is on, use the Protection tab to change it."
-            ) {
-                CardToggle(
-                    symbol = Icons.Rounded.PhoneAndroid,
-                    title = "Protect this phone too",
-                    isOn = protectPhone,
-                    onChange = { next -> onProtectPhoneChange(next) },
-                    subtitle = if (protectPhone) "Filtering this phone is on" else "Off"
-                )
-            }
-        }
-
         CardGroup(
-            title = "Notifications",
-            footer = "Android asks for permission the first time the app opens. You can change it later in the Settings app."
+            title = "Account",
+            footer = "Use the same email and password on every parent phone. Signing out keeps your children linked on the server."
         ) {
-            StatusRow(
-                symbol = Icons.Rounded.Notifications,
-                title = "App notifications",
-                value = if (notificationsOn) "On" else "Off",
-                isOn = notificationsOn
-            )
-            ParentDivider()
-            StatusRow(
-                symbol = Icons.Rounded.Dns,
-                title = "Push registration",
-                value = if (state.pushOn) "On" else "Off",
-                isOn = state.pushOn
-            )
-            NoticeCard(
-                symbol = Icons.Rounded.Notifications,
-                title = "Child alerts",
-                message = if (state.pushOn) {
-                    "Push notifications arrive when a child phone changes a setting, asks for a site, enters a wrong PIN, or loses protection. They also work while the app is closed."
-                } else {
-                    "This phone sends a notification when a child phone changes a setting, enters a wrong PIN, or loses protection. Push needs a Firebase setup; until then alerts arrive on refresh."
-                },
-                tint = palette.accent
-            )
-            GlassButton(
-                text = "Open Notification Settings",
-                onClick = {
-                    try {
-                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        context.startActivity(intent)
-                    } catch (_: Exception) {
-                        // Some phones do not expose this screen.
-                    }
-                },
-                prominent = false,
-                icon = Icons.Rounded.Notifications
-            )
-            if (state.token != null) {
-                GlassButton(
-                    text = if (state.pushOn) "Refresh Push Registration" else "Retry Push Registration",
-                    onClick = onRegisterPush,
-                    prominent = false,
-                    icon = Icons.Rounded.Notifications
-                )
-            }
-        }
-
-        if (state.token != null) {
-            val filters = state.alertFilters
-            CardGroup(
-                title = "Alert filters",
-                footer = "Choose which child alerts notify this phone. The alert list still shows every item."
-            ) {
-                CardToggle(
-                    symbol = Icons.Rounded.Link,
-                    title = "Site and change requests",
-                    isOn = filters.request,
-                    onChange = { onSetAlertFilters(filters.copy(request = it)) }
-                )
-                ParentDivider()
-                CardToggle(
-                    symbol = Icons.Rounded.Settings,
-                    title = "Setting changes",
-                    isOn = filters.setting && filters.parent,
-                    onChange = { onSetAlertFilters(filters.copy(setting = it, parent = it)) }
-                )
-                ParentDivider()
-                CardToggle(
-                    symbol = Icons.Rounded.Key,
-                    title = "Wrong PIN",
-                    isOn = filters.pin,
-                    onChange = { onSetAlertFilters(filters.copy(pin = it)) }
-                )
-                ParentDivider()
-                CardToggle(
-                    symbol = Icons.Rounded.Warning,
-                    title = "Protection trouble",
-                    isOn = filters.tamper,
-                    onChange = { onSetAlertFilters(filters.copy(tamper = it)) }
-                )
-                ParentDivider()
-                CardToggle(
-                    symbol = Icons.Rounded.PhoneAndroid,
-                    title = "Unlink requests",
-                    isOn = filters.unlink,
-                    onChange = { onSetAlertFilters(filters.copy(unlink = it)) }
-                )
-            }
-        }
-
-        if (state.token == null && onConnectFamily != null) {
-            CardGroup(
-                title = "Family link",
-                footer = "Link this parent phone to a child phone, or sign in with your email for a family."
-            ) {
-                CardRow(
-                    symbol = Icons.Rounded.Link,
-                    title = "Connect a Family",
-                    onClick = onConnectFamily
-                )
-            }
-        }
-
-        CardGroup(
-            title = "This parent phone",
-            footer = "The child phone shows this name when it is linked."
-        ) {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it.take(60) },
-                label = { Text("Parent phone name") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            GlassButton(
-                text = "Save Name",
-                onClick = { onSaveName(name) },
-                prominent = false,
-                enabled = name.trim().isNotEmpty() && name.trim() != state.parentName
-            )
-            if (state.token != null) {
-                ParentDivider()
-                CardRow(
-                    symbol = Icons.Rounded.PhoneAndroid,
-                    tint = palette.red,
-                    title = "Disconnect This Parent Phone",
-                    valueTint = palette.red,
-                    showsChevron = false,
-                    onClick = { confirmDisconnect = true }
-                )
+            val accountEmail = state.accountEmail
+            when {
+                state.token != null && accountEmail != null -> {
+                    StatusRow(
+                        symbol = Icons.Rounded.Person,
+                        title = "Signed in as",
+                        value = accountEmail,
+                        isOn = true
+                    )
+                    ParentDivider()
+                    CardRow(
+                        symbol = Icons.Rounded.ExitToApp,
+                        tint = palette.red,
+                        title = "Sign Out",
+                        value = "Children stay linked",
+                        valueTint = palette.body,
+                        showsChevron = false,
+                        onClick = { confirmDisconnect = true }
+                    )
+                }
+                state.token != null -> {
+                    NoticeCard(
+                        symbol = Icons.Rounded.Info,
+                        title = "No email account yet",
+                        message = "This phone was linked before parent accounts existed. Sign in or create an account to use this family on other parent phones.",
+                        tint = palette.orange
+                    )
+                    GlassButton(
+                        text = "Sign In",
+                        onClick = { if (onConnectFamily != null) onConnectFamily() },
+                        icon = Icons.Rounded.Person
+                    )
+                    GlassButton(
+                        text = "Create Account",
+                        onClick = {
+                            model.clearAuth()
+                            showCreateAccount = true
+                        },
+                        prominent = false,
+                        icon = Icons.Rounded.Person
+                    )
+                }
+                else -> {
+                    NoticeCard(
+                        symbol = Icons.Rounded.Person,
+                        title = "Not signed in",
+                        message = "Sign in or create an account to see your children and add a child phone.",
+                        tint = palette.accent
+                    )
+                    GlassButton(
+                        text = "Sign In",
+                        onClick = { if (onConnectFamily != null) onConnectFamily() },
+                        icon = Icons.Rounded.Person
+                    )
+                    GlassButton(
+                        text = "Create Account",
+                        onClick = {
+                            model.clearAuth()
+                            showCreateAccount = true
+                        },
+                        prominent = false,
+                        icon = Icons.Rounded.Person
+                    )
+                }
             }
         }
 
@@ -1260,15 +1178,7 @@ private fun SettingsPage(
             title = "Parent phones",
             footer = "Another parent phone joins in the same Netlock app: set it up as Parent, then sign in with the same email and password. Or invite a parent by email. Up to 5 parent phones per family."
         ) {
-            val accountEmail = state.accountEmail
-            if (accountEmail != null) {
-                StatusRow(
-                    symbol = Icons.Rounded.Person,
-                    title = "Signed in as",
-                    value = accountEmail,
-                    isOn = true
-                )
-                ParentDivider()
+            if (state.accountEmail != null) {
                 var inviteEmail by remember { mutableStateOf("") }
                 Text(
                     "Invite a parent",
@@ -1333,22 +1243,6 @@ private fun SettingsPage(
                         }
                     }
                 }
-            } else {
-                NoticeCard(
-                    symbol = Icons.Rounded.Info,
-                    title = "No account yet",
-                    message = "Make an account for this family so another parent phone can sign in. The children stay linked to this family.",
-                    tint = palette.orange
-                )
-                GlassButton(
-                    text = "Create Account",
-                    onClick = {
-                        model.clearAuth()
-                        showCreateAccount = true
-                    },
-                    prominent = false,
-                    icon = Icons.Rounded.Person
-                )
             }
             ParentDivider()
             CardRow(
@@ -1484,6 +1378,131 @@ private fun SettingsPage(
                         tint = palette.accent
                     )
                 }
+            }
+        }
+
+        CardGroup(
+            title = "This phone",
+            footer = "Protection on this phone stays on this phone. The child phone shows this parent name when it is linked."
+        ) {
+            if (onProtectPhoneChange != null) {
+                CardToggle(
+                    symbol = Icons.Rounded.PhoneAndroid,
+                    title = "Protect this phone too",
+                    isOn = protectPhone,
+                    onChange = { next -> onProtectPhoneChange(next) },
+                    subtitle = if (protectPhone) "Filtering this phone is on" else "Off"
+                )
+                ParentDivider()
+            }
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(60) },
+                label = { Text("Parent phone name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            GlassButton(
+                text = "Save Name",
+                onClick = { onSaveName(name) },
+                prominent = false,
+                enabled = name.trim().isNotEmpty() && name.trim() != state.parentName
+            )
+        }
+
+        CardGroup(
+            title = "Notifications",
+            footer = "Android asks for permission the first time the app opens. You can change it later in the Settings app."
+        ) {
+            StatusRow(
+                symbol = Icons.Rounded.Notifications,
+                title = "App notifications",
+                value = if (notificationsOn) "On" else "Off",
+                isOn = notificationsOn
+            )
+            ParentDivider()
+            StatusRow(
+                symbol = Icons.Rounded.Dns,
+                title = "Push registration",
+                value = if (state.pushOn) "On" else "Off",
+                isOn = state.pushOn
+            )
+            NoticeCard(
+                symbol = Icons.Rounded.Notifications,
+                title = "Child alerts",
+                message = if (state.pushOn) {
+                    "Push notifications arrive when a child phone changes a setting, asks for a site, enters a wrong PIN, or loses protection. They also work while the app is closed."
+                } else {
+                    "This phone sends a notification when a child phone changes a setting, enters a wrong PIN, or loses protection. Push needs a Firebase setup; until then alerts arrive on refresh."
+                },
+                tint = palette.accent
+            )
+            GlassButton(
+                text = "Open Notification Settings",
+                onClick = {
+                    try {
+                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                    } catch (_: Exception) {
+                        // Some phones do not expose this screen.
+                    }
+                },
+                prominent = false,
+                icon = Icons.Rounded.Notifications
+            )
+            if (state.token != null) {
+                GlassButton(
+                    text = if (state.pushOn) "Refresh Push Registration" else "Retry Push Registration",
+                    onClick = onRegisterPush,
+                    prominent = false,
+                    icon = Icons.Rounded.Notifications
+                )
+            }
+        }
+
+        if (state.token != null) {
+            val filters = state.alertFilters
+            CardGroup(
+                title = "Alert filters",
+                footer = "Choose which child alerts notify this phone. The alert list still shows every item."
+            ) {
+                CardToggle(
+                    symbol = Icons.Rounded.Link,
+                    title = "Site and change requests",
+                    isOn = filters.request,
+                    onChange = { onSetAlertFilters(filters.copy(request = it)) }
+                )
+                ParentDivider()
+                CardToggle(
+                    symbol = Icons.Rounded.Settings,
+                    title = "Setting changes",
+                    isOn = filters.setting && filters.parent,
+                    onChange = { onSetAlertFilters(filters.copy(setting = it, parent = it)) }
+                )
+                ParentDivider()
+                CardToggle(
+                    symbol = Icons.Rounded.Key,
+                    title = "Wrong PIN",
+                    isOn = filters.pin,
+                    onChange = { onSetAlertFilters(filters.copy(pin = it)) }
+                )
+                ParentDivider()
+                CardToggle(
+                    symbol = Icons.Rounded.Warning,
+                    title = "Protection trouble",
+                    isOn = filters.tamper,
+                    onChange = { onSetAlertFilters(filters.copy(tamper = it)) }
+                )
+                ParentDivider()
+                CardToggle(
+                    symbol = Icons.Rounded.PhoneAndroid,
+                    title = "Unlink requests",
+                    isOn = filters.unlink,
+                    onChange = { onSetAlertFilters(filters.copy(unlink = it)) }
+                )
             }
         }
 
@@ -1703,14 +1722,14 @@ private fun SettingsPage(
     if (confirmDisconnect) {
         AlertDialog(
             onDismissRequest = { confirmDisconnect = false },
-            title = { Text("Disconnect this parent phone?") },
-            text = { Text("This removes this parent phone from the family on the server. The children stay linked to the family and to any other parent phone.") },
+            title = { Text("Sign out on this phone?") },
+            text = { Text(                    "This phone forgets your sign-in. Your children stay linked to the family, and you can sign in again with your email and password.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDisconnect = false
                     onDismissMessage()
                     onDisconnect()
-                }) { Text("Disconnect", color = palette.red) }
+                }) { Text("Sign Out", color = palette.red) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDisconnect = false }) { Text("Cancel") }

@@ -68,9 +68,15 @@ object SecretStore {
     fun get(context: Context, prefsName: String, key: String): String? {
         val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
         val stored = prefs.getString(key, null) ?: return null
+        val packed = try {
+            Base64.decode(stored, Base64.NO_WRAP)
+        } catch (_: Exception) {
+            // Older builds stored this value as plain text. Encrypt it now.
+            put(context, prefsName, key, stored)
+            return stored
+        }
+        if (packed.size <= IV_BYTES) return null
         return try {
-            val packed = Base64.decode(stored, Base64.NO_WRAP)
-            if (packed.size <= IV_BYTES) return null
             val secretKey = key() ?: return null
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(
@@ -80,10 +86,9 @@ object SecretStore {
             )
             String(cipher.doFinal(packed, IV_BYTES, packed.size - IV_BYTES), Charsets.UTF_8)
         } catch (_: Exception) {
-            // Older builds stored this value as plain text. Encrypt it now.
-            // A real damaged value just becomes a wrong secret and fails auth.
-            put(context, prefsName, key, stored)
-            stored
+            // A damaged value or a missing Keystore key must not be used as a
+            // token. Return nothing so the app asks the parent to sign in.
+            null
         }
     }
 
