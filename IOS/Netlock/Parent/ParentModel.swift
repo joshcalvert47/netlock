@@ -233,7 +233,9 @@ final class ParentModel {
 
     /// Claims a code shown on a child phone. The first claim creates the family
     /// and returns a token; later claims add more children to the same family.
-    func claim(code: String, parentName: String) async -> Bool {
+    /// Pass `fromChildId` to move an existing child to a new phone and copy
+    /// its settings, backups and week report.
+    func claim(code: String, parentName: String, fromChildId: String? = nil) async -> Bool {
         guard let api else {
             message = "The server address is not valid."
             return false
@@ -254,7 +256,8 @@ final class ParentModel {
             let response = try await api.claim(
                 code: cleaned,
                 parentName: name.isEmpty ? FamilyLinkController.deviceName : name,
-                token: token
+                token: token,
+                fromChildId: fromChildId
             )
             saveToken(response.token, expiresAt: response.expiresAt)
             if let list = response.children {

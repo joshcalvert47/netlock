@@ -1781,6 +1781,89 @@ check("CORS refuses other origins", !corsBadRes.headers.get("access-control-allo
   const tokenFirst = await call("GET", "/children", { useEnv: tokenEnv, token: "api-limit-token", ip: tokenIp });
   const tokenSecond = await call("GET", "/children", { useEnv: tokenEnv, token: "api-limit-token", ip: tokenIp });
   check("API requests per token are limited", tokenFirst.status === 401 && tokenSecond.status === 429);
+
+  // 20g. Parent web page is served at / and /parent.
+  const pageRes = await worker.fetch(new Request("https://worker.test/"), env, ctx);
+  const pageText = await pageRes.text();
+  check(
+    "parent web page is served at /",
+    pageRes.status === 200 &&
+      (pageRes.headers.get("content-type") || "").includes("text/html") &&
+      pageText.includes("Netlock for parents") &&
+      /content-security-policy/i.test(JSON.stringify([...pageRes.headers]))
+  );
+  const parentAlias = await worker.fetch(new Request("https://worker.test/parent"), env, ctx);
+  check("parent web page answers at /parent too", parentAlias.status === 200);
+
+  // 20h. Move a child to a new phone copies settings, backup, report and apps.
+  const moveAcc = await signUpVerified("move-phone@example.com", "test-password-1", { ip: authIp() });
+  const moveToken = moveAcc.data.token;
+  const oldStart = await call("POST", "/pair/start", {
+    body: { name: "Old Phone", platform: "ios", settings: { sites: ["old.example.com"], quietOn: true } },
+    ip: "43.0.0.1",
+  });
+  const oldChild = oldStart.data;
+  const oldClaim = await call("POST", "/pair/claim", { body: { code: oldChild.code }, token: moveToken, ip: "43.0.0.2" });
+  check("move test: old phone is claimed", oldClaim.status === 200 && oldClaim.data.children.length === 1);
+  await childCall("POST", "/apps", oldChild, { apps: [{ id: "com.example.game", name: "Game" }] });
+  const oldBackup = await call("POST", `/child/${oldChild.childId}/backup`, { token: moveToken, body: { name: "School" } });
+  check("move test: backup saved on old child", oldBackup.status === 200);
+  await childCall("POST", "/status", oldChild, { running: true, queries: 5, blocked: 2 });
+
+  const newStart = await call("POST", "/pair/start", {
+    body: { name: "New Phone", platform: "android", settings: { sites: ["new.example.com"] } },
+    ip: "43.0.0.3",
+  });
+  const newChild = newStart.data;
+  const newClaim = await call("POST", "/pair/claim", {
+    body: { code: newChild.code, fromChildId: oldChild.childId },
+    token: moveToken,
+    ip: "43.0.0.4",
+  });
+  check(
+    "move test: new phone replaces the old phone",
+    newClaim.status === 200 && newClaim.data.children.length === 1 && newClaim.data.children[0].childId === newChild.childId
+  );
+  const copied = newClaim.data.child;
+  check(
+    "move test: settings are copied from the old phone",
+    copied.settings.sites.includes("old.example.com") && copied.settings.quietOn === true
+  );
+  check(
+    "move test: backup, report and apps are copied",
+    copied.backups.length === 1 && copied.backups[0].name === "School" &&
+      copied.installedApps.some((a) => a.id === "com.example.game") &&
+      copied.report.length >= 1
+  );
+  const oldAfterMove = await call("GET", `/child/${oldChild.childId}`, { token: moveToken });
+  check("move test: old child record is gone", oldAfterMove.status === 404);
+  const oldSync = await childCall("GET", "/sync", oldChild);
+  check("move test: old phone link is ended", oldSync.status === 401);
+  const newSync = await childCall("GET", "/sync", newChild);
+  check("move test: new phone gets the copied settings on sync", newSync.status === 200 && newSync.data.settings.sites.includes("old.example.com"));
+
+  // At the 2-child cap, replacing a child still works because the old place is freed.
+  const extraStart = await call("POST", "/pair/start", { body: { name: "Second Phone", platform: "android" }, ip: "43.0.1.1" });
+  const extraClaim = await call("POST", "/pair/claim", { body: { code: extraStart.data.code }, token: moveToken, ip: "43.0.1.2" });
+  check("move test: family is full with two children", extraClaim.status === 200 && extraClaim.data.children.length === 2);
+  const swapStart = await call("POST", "/pair/start", { body: { name: "Third Phone", platform: "ios" }, ip: "43.0.1.3" });
+  const swapClaim = await call("POST", "/pair/claim", {
+    body: { code: swapStart.data.code, fromChildId: newChild.childId },
+    token: moveToken,
+    ip: "43.0.1.4",
+  });
+  check(
+    "move test: a full family can still replace a child phone",
+    swapClaim.status === 200 && swapClaim.data.children.length === 2 && swapClaim.data.child.settings.sites.includes("old.example.com")
+  );
+  const soloAcc = await signUpVerified("solo-move@example.com", "test-password-1", { ip: authIp() });
+  const unknownMoveStart = await call("POST", "/pair/start", { body: { name: "Solo" }, ip: "43.0.1.5" });
+  const unknownMove = await call("POST", "/pair/claim", {
+    body: { code: unknownMoveStart.data.code, fromChildId: "not-a-real-child" },
+    token: soloAcc.data.token,
+    ip: "43.0.1.6",
+  });
+  check("move test: an unknown source child is ignored", unknownMove.status === 200 && unknownMove.data.child.settings.sites.length === 0);
 }
 
 console.log(failures === 0 ? "\nAll Worker tests passed." : `\n${failures} test(s) failed.`);

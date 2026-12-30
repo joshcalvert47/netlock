@@ -810,7 +810,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(parentName = clean) }
     }
 
-    fun claimCode(rawCode: String) {
+    fun claimCode(rawCode: String, fromChildId: String? = null) {
         val code = rawCode.uppercase().replace(Regex("[^A-Z0-9]"), "")
         if (code.length != 8) {
             _state.update { it.copy(error = "Enter the 8-character code shown on the child phone.") }
@@ -818,11 +818,12 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         }
         val current = _state.value
         if (current.isSaving) return
+        val source = fromChildId?.takeIf { id -> current.children.any { it.childId == id } }
         claiming = true
         _state.update { it.copy(isSaving = true, error = null) }
         viewModelScope.launch {
             try {
-                val result = ParentAPI.claimCode(code, current.parentName, current.token)
+                val result = ParentAPI.claimCode(code, current.parentName, current.token, source)
                 SecretStore.put(appContext, "netlock_parent", "token", result.token)
                 val merged = ((result.children ?: current.children) + listOfNotNull(result.child)).distinctBy { it.childId }
                 merged.forEach(::seedIfNeeded)

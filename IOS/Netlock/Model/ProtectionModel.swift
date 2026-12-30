@@ -128,6 +128,20 @@ final class ProtectionModel {
 
     /// Blocked and total lookups per day for the last seven days.
     var weekly: [NetlockShared.DailyStat] = NetlockShared.weeklyStats()
+    /// The child's own week report: daily limit days and focus sessions.
+    var weekActivity: [NetlockShared.DayPlan] = NetlockShared.weekActivity()
+
+    /// Days in a row, ending today, where a daily limit was set and not reached.
+    var weekGoalStreak: Int {
+        var streak = 0
+        let days = weekActivity
+        for (index, day) in days.enumerated().reversed() {
+            // Today only counts once a limit or a hit is recorded for it.
+            if index == days.count - 1, day.limitMinutes == 0, !day.limitHit { continue }
+            if day.goalMet { streak += 1 } else { break }
+        }
+        return streak
+    }
 
     /// Per-app daily limits and the schedule that blocks chosen apps.
     struct LimitRule: Identifiable {
@@ -303,14 +317,18 @@ final class ProtectionModel {
         let end = Date().addingTimeInterval(TimeInterval(minutes * 60))
         focusUntil = end
         NetlockShared.setFocus(until: end)
+        NetlockShared.beginFocus(minutes: minutes, now: .now)
         shields.applyFocus()
         message = "Focus mode on for \(minutes) minutes. Other apps are blocked until it ends."
     }
 
     func endFocus() {
+        NetlockShared.finishFocus()
         focusUntil = nil
         NetlockShared.setFocus(until: nil)
         shields.clearFocus()
+        weekActivity = NetlockShared.weekActivity()
+        updateWidget()
         message = "Focus mode is off."
     }
 
@@ -321,9 +339,12 @@ final class ProtectionModel {
             focusUntil = until
             if !shields.isFocusShieldOn { shields.applyFocus() }
         } else if shared != nil || focusUntil != nil {
+            if let until = shared { NetlockShared.finishFocus(now: until) }
             focusUntil = nil
             NetlockShared.setFocus(until: nil)
             shields.clearFocus()
+            weekActivity = NetlockShared.weekActivity()
+            updateWidget()
             message = "Focus mode ended. Your apps are open again."
         }
     }
@@ -411,6 +432,7 @@ final class ProtectionModel {
         NetlockShared.setBedtimeWindow(start: bedtimeStart, end: bedtimeEnd)
         NetlockShared.setDailyLimitMinutes(dailyLimitMinutes)
         ScreenTimeLimits.apply()
+        updateWidget()
     }
 
     /// Pauses the Screen Time restrictions for `duration` seconds, or until the
@@ -432,6 +454,7 @@ final class ProtectionModel {
                 : "Restrictions paused for \(Int(duration! / 60)) min"
         )
         ScreenTimeLimits.apply()
+        updateWidget()
         reportChildChange(duration == nil
             ? "Restrictions were paused until resumed on the child phone."
             : "Restrictions were paused for \(Int(duration! / 60)) min on the child phone.")
@@ -442,6 +465,7 @@ final class ProtectionModel {
         restrictionsPausedUntil = nil
         NetlockShared.log("limits", "Restrictions resumed")
         ScreenTimeLimits.apply()
+        updateWidget()
         reportChildChange("Restrictions were resumed on the child phone.")
     }
 
@@ -735,6 +759,9 @@ final class ProtectionModel {
     /// Writes the current state to the App Group for the home screen widget
     /// and asks WidgetKit to redraw it.
     func updateWidget() {
+        NetlockShared.finishFocusIfDue()
+        NetlockShared.recordDailyLimit(minutes: dailyLimitMinutes)
+        weekActivity = NetlockShared.weekActivity()
         let status: String
         if filterPaused {
             status = "Paused"

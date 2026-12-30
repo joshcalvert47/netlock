@@ -57,6 +57,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     // Push from the family Worker. Works only when google-services.json is added.
     implementation("com.google.firebase:firebase-messaging:24.1.0")
+    // QR codes: ZXing draws them; the Play Services code scanner reads them
+    // with no camera permission.
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

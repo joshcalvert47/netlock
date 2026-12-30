@@ -13,6 +13,7 @@ import android.provider.AlarmClock
 object FocusMode {
     private const val PREFS = "netlock"
     private const val KEY_END = "focusModeEndAt"
+    private const val KEY_START = "focusModeStartAt"
 
     const val DEFAULT_MINUTES = 30
     const val MIN_MINUTES = 5
@@ -42,10 +43,23 @@ object FocusMode {
     fun isActive(context: Context, now: Long = System.currentTimeMillis()): Boolean {
         val end = endAt(context)
         if (end <= now) {
-            if (end > 0L) prefs(context).edit().remove(KEY_END).apply()
+            if (end > 0L) finish(context, end)
             return false
         }
         return true
+    }
+
+    /** Saves a finished session to today's focus minutes, once. */
+    private fun finish(context: Context, endedAt: Long) {
+        val p = prefs(context)
+        val start = p.getLong(KEY_START, 0L)
+        val minutes = if (start > 0L && endedAt > start) {
+            ((endedAt - start + 59_999L) / 60_000L).toInt()
+        } else {
+            0
+        }
+        p.edit().remove(KEY_END).remove(KEY_START).apply()
+        if (minutes > 0) Stats.recordFocus(minutes)
     }
 
     fun remainingMillis(context: Context, now: Long = System.currentTimeMillis()): Long {
@@ -54,13 +68,19 @@ object FocusMode {
     }
 
     fun start(context: Context, minutes: Int = DEFAULT_MINUTES) {
+        val now = System.currentTimeMillis()
+        val current = endAt(context)
+        if (current > now) finish(context, now)
         val length = minutes.coerceIn(MIN_MINUTES, MAX_MINUTES)
-        val end = System.currentTimeMillis() + length * 60_000L
-        prefs(context).edit().putLong(KEY_END, end).apply()
+        val end = now + length * 60_000L
+        prefs(context).edit().putLong(KEY_START, now).putLong(KEY_END, end).apply()
     }
 
     fun stop(context: Context) {
-        prefs(context).edit().remove(KEY_END).apply()
+        val now = System.currentTimeMillis()
+        val end = endAt(context)
+        if (end > 0L) finish(context, minOf(now, end))
+        else prefs(context).edit().remove(KEY_END).remove(KEY_START).apply()
     }
 
     /** True while focus is on and this package is a launchable app that is not allowed. */

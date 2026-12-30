@@ -59,6 +59,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -113,6 +114,8 @@ import com.joshc.netlock.ui.DetailTopBar
 import com.joshc.netlock.ui.CardToggle
 import com.joshc.netlock.ui.GlassButton
 import com.joshc.netlock.ui.NoticeCard
+import com.joshc.netlock.ui.QrCodeImage
+import com.joshc.netlock.ui.QrScanner
 import com.joshc.netlock.ui.RadiusCard
 import com.joshc.netlock.ui.RadiusMedium
 import com.joshc.netlock.ui.RadiusSmall
@@ -368,7 +371,7 @@ fun ParentApp(
                             showAdd = false
                             model.dismissMessage()
                         },
-                        onClaim = { code -> model.claimCode(code) },
+                        onClaim = { code, fromChildId -> model.claimCode(code, fromChildId) },
                         onLinked = { showAdd = false }
                     )
                 }
@@ -1265,6 +1268,21 @@ private fun SettingsPage(
                     busy = state.inviteBusy,
                     icon = Icons.Rounded.Person
                 )
+                ParentDivider()
+                QrCodeImage(
+                    text = "https://netlock.jcalv.workers.dev/",
+                    size = 150.dp,
+                    contentDescription = "QR code for the Netlock parent web page",
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                )
+                Text(
+                    "Scan to open Netlock for parents on a computer",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.body,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 if (state.invites.isNotEmpty()) {
                     ParentDivider()
                     Text(
@@ -1816,11 +1834,14 @@ private fun SettingsPage(
 private fun AddChildSheet(
     state: ParentModel.State,
     onCancel: () -> Unit,
-    onClaim: (String) -> Unit,
+    onClaim: (String, String?) -> Unit,
     onLinked: () -> Unit
 ) {
+    val context = LocalContext.current
     var code by remember { mutableStateOf("") }
     var parentName by remember { mutableStateOf(state.parentName) }
+    var selectedFrom by remember { mutableStateOf<String?>(null) }
+    var scanError by remember { mutableStateOf<String?>(null) }
     BackHandler(onBack = onCancel)
 
     val linked = state.children.isNotEmpty() && state.message == "Child phone linked"
@@ -1868,6 +1889,70 @@ private fun AddChildSheet(
                             ),
                             modifier = Modifier.fillMaxWidth()
                         )
+                        GlassButton(
+                            text = "Scan QR Code",
+                            onClick = {
+                                scanError = null
+                                QrScanner.scan(
+                                    context = context,
+                                    onResult = { raw ->
+                                        val scanned = QrScanner.parsePairCode(raw)
+                                        if (scanned != null) {
+                                            code = scanned
+                                            onClaim(scanned, selectedFrom)
+                                        } else {
+                                            scanError = "That is not a Netlock link code. Try again or type the code."
+                                        }
+                                    },
+                                    onError = { message -> scanError = message }
+                                )
+                            },
+                            prominent = false,
+                            enabled = !state.isSaving,
+                            icon = Icons.Rounded.QrCodeScanner
+                        )
+                        scanError?.let { message ->
+                            Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.red)
+                        }
+                    }
+
+                    if (state.children.isNotEmpty()) {
+                        CardGroup(
+                            title = "Copy settings from",
+                            footer = "When you add the new phone, the old phone is removed from the family. Its settings, backups, 7-day report and app list move to the new phone."
+                        ) {
+                            val options = listOf<Pair<String?, String>>(null to "Nothing") +
+                                state.children.map { child -> child.childId to child.name.ifBlank { "Child phone" } }
+                            options.forEach { (id, label) ->
+                                val selected = selectedFrom == id
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 44.dp)
+                                        .background(
+                                            if (selected) palette.accent.copy(alpha = 0.16f) else palette.track,
+                                            RoundedCornerShape(14.dp)
+                                        )
+                                        .clickable(enabled = !state.isSaving) { selectedFrom = id }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Column {
+                                        Text(
+                                            label,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected) palette.accent else palette.ink
+                                        )
+                                        Text(
+                                            if (id == null) "The new phone starts with its own settings" else "Copy this child's settings to the new phone",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = palette.body
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     CardGroup(title = "This parent phone") {
@@ -1889,7 +1974,7 @@ private fun AddChildSheet(
                     GlassButton(
                         text = if (state.isSaving) "Adding…" else "Add Child",
                         onClick = {
-                            onClaim(code)
+                            onClaim(code, selectedFrom)
                         },
                         enabled = code.length == 8 && !state.isSaving,
                         busy = state.isSaving,

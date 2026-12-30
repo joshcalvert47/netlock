@@ -1,3 +1,4 @@
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 import UIKit
 
@@ -431,5 +432,47 @@ extension View {
     /// Subtle fade-and-rise entrance for cards, staggered by position.
     func cardEntrance(index: Int = 0) -> some View {
         modifier(CardEntrance(index: index))
+    }
+}
+
+// MARK: - QR codes
+
+/// Makes a QR code image from short text, using the built-in Core Image filter.
+/// Used for the child's link code and for the parent web page address.
+enum QRCode {
+    /// Text for the QR code on the child phone. The parent scanner accepts
+    /// only text that starts with this prefix.
+    static let pairPrefix = "netlock-pair:"
+
+    static let parentWebURL = "https://netlock.jcalv.workers.dev/"
+
+    static func image(from text: String, size: CGFloat = 512) -> UIImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let scale = size / output.extent.width
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let context = CIContext()
+        guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+        return UIImage(cgImage: cgImage)
+    }
+
+    /// The 8-character link code inside a scanned pair text, or nil when the
+    /// text is not a Netlock pair code.
+    static func pairCode(from text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.lowercased().hasPrefix(pairPrefix) else { return nil }
+        let raw = String(trimmed.dropFirst(pairPrefix.count))
+            .uppercased()
+            .filter { $0.isLetter || $0.isNumber }
+        return raw.count == 8 ? raw : nil
+    }
+
+    /// The image shown on the child phone for a link code.
+    static func pairImage(for code: String, size: CGFloat = 420) -> UIImage? {
+        let clean = code.uppercased().filter { $0.isLetter || $0.isNumber }
+        guard clean.count == 8 else { return nil }
+        return image(from: pairPrefix + clean, size: size)
     }
 }

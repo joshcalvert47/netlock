@@ -48,6 +48,12 @@ enum NetlockShared {
         static let widgetStatus = "netlock.widgetStatus"
         static let widgetBlockedToday = "netlock.widgetBlockedToday"
         static let widgetUpdatedAt = "netlock.widgetUpdatedAt"
+        static let widgetDailyLimit = "netlock.widgetDailyLimit"
+        static let widgetLimitReached = "netlock.widgetLimitReached"
+        static let widgetPausedUntil = "netlock.widgetPausedUntil"
+        static let weekLog = "netlock.weekLog"
+        static let focusStartAt = "netlock.focusStartAt"
+        static let focusEndAt = "netlock.focusEndAt"
     }
 
     // MARK: - App limits and schedule
@@ -258,6 +264,7 @@ enum NetlockShared {
 
     static func markDailyReached() {
         defaults.set(dayKey(), forKey: Key.dailyReachedDay)
+        recordDailyLimitReached()
     }
 
     static func clearDailyReached() {
@@ -359,10 +366,160 @@ enum NetlockShared {
         defaults.object(forKey: Key.widgetUpdatedAt) as? Date
     }
 
+    /// The whole-device daily limit the app last wrote for the widget.
+    static var widgetDailyLimit: Int {
+        defaults.integer(forKey: Key.widgetDailyLimit)
+    }
+
+    /// True when today's daily limit was reached.
+    static var widgetLimitReached: Bool {
+        defaults.bool(forKey: Key.widgetLimitReached)
+    }
+
+    /// The end of an active restriction pause, for the widget countdown.
+    static var widgetPausedUntil: Date? {
+        defaults.object(forKey: Key.widgetPausedUntil) as? Date
+    }
+
     static func setWidgetState(status: String, blockedToday: Int) {
         defaults.set(status, forKey: Key.widgetStatus)
         defaults.set(blockedToday, forKey: Key.widgetBlockedToday)
+        defaults.set(dailyLimitMinutes, forKey: Key.widgetDailyLimit)
+        defaults.set(isDailyReachedToday, forKey: Key.widgetLimitReached)
+        if let until = pauseUntil {
+            defaults.set(until, forKey: Key.widgetPausedUntil)
+        } else {
+            defaults.removeObject(forKey: Key.widgetPausedUntil)
+        }
         defaults.set(Date(), forKey: Key.widgetUpdatedAt)
+    }
+
+    // MARK: - Weekly report
+
+    /// One day of the child's own week report: the daily limit that was set,
+    /// whether it was reached, and the focus sessions the child started.
+    /// Kept on this phone only.
+    struct DayPlan: Identifiable {
+        let day: String
+        let limitMinutes: Int
+        let limitHit: Bool
+        let focusMinutes: Int
+        let focusSessions: Int
+
+        var id: String { day }
+
+        /// True when a limit was set that day and the child stayed under it.
+        var goalMet: Bool { limitMinutes > 0 && !limitHit }
+
+        /// "Mon", "Tue", ... from the stored day key.
+        var label: String {
+            guard let date = dayFormatter.date(from: day) else { return day }
+            let format = DateFormatter()
+            format.dateFormat = "EEE"
+            return format.string(from: date)
+        }
+    }
+
+    private static func storedWeek() -> [String: [String: Int]] {
+        let raw = defaults.dictionary(forKey: Key.weekLog) ?? [:]
+        var all: [String: [String: Int]] = [:]
+        for (key, value) in raw {
+            guard let entry = value as? [String: Any] else { continue }
+            var clean: [String: Int] = [:]
+            for field in ["limit", "hit", "focusMin", "focusSessions"] {
+                clean[field] = (entry[field] as? Int) ?? (entry[field] as? NSNumber)?.intValue ?? 0
+            }
+            all[key] = clean
+        }
+        return all
+    }
+
+    private static func saveWeek(_ all: [String: [String: Int]]) {
+        let cutoff = dayFormatter.string(from: Date().addingTimeInterval(-14 * 86_400))
+        defaults.set(all.filter { $0.key >= cutoff }, forKey: Key.weekLog)
+    }
+
+    /// Remembers the whole-device daily limit that is in force today. Called by
+    /// the app and the Screen Time monitor, so a day with no limit reached
+    /// still counts as inside the limit.
+    static func recordDailyLimit(minutes: Int, on date: Date = .now) {
+        guard minutes > 0 else { return }
+        let key = dayFormatter.string(from: date)
+        var all = storedWeek()
+        var entry = all[key] ?? [:]
+        entry["limit"] = max(entry["limit"] ?? 0, minutes)
+        all[key] = entry
+        saveWeek(all)
+    }
+
+    /// Marks that today's daily limit was reached.
+    static func recordDailyLimitReached(on date: Date = .now) {
+        let key = dayFormatter.string(from: date)
+        var all = storedWeek()
+        var entry = all[key] ?? [:]
+        entry["hit"] = 1
+        all[key] = entry
+        saveWeek(all)
+    }
+
+    /// Notes that a focus session started. A session that runs out while the
+    /// app is closed is added when the app next opens.
+    static func beginFocus(minutes: Int, now: Date = .now) {
+        if defaults.object(forKey: Key.focusEndAt) != nil {
+            finishFocus(now: now)
+        }
+        let end = now.addingTimeInterval(TimeInterval(max(minutes, 1) * 60))
+        defaults.set(now, forKey: Key.focusStartAt)
+        defaults.set(end, forKey: Key.focusEndAt)
+    }
+
+    /// Adds the running focus session to the day's report. `now` is the end
+    /// time used for a session that was ended early.
+    static func finishFocus(now: Date = .now) {
+        guard let end = defaults.object(forKey: Key.focusEndAt) as? Date else { return }
+        let start = defaults.object(forKey: Key.focusStartAt) as? Date ?? end.addingTimeInterval(-30 * 60)
+        defaults.removeObject(forKey: Key.focusStartAt)
+        defaults.removeObject(forKey: Key.focusEndAt)
+        // A session older than two days is stale; do not add it.
+        guard now.timeIntervalSince(end) < 2 * 86_400 else { return }
+        let stop = min(now, end)
+        let minutes = Int(max(0, stop.timeIntervalSince(start)) / 60)
+        guard minutes > 0 else { return }
+        let key = dayFormatter.string(from: start)
+        var all = storedWeek()
+        var entry = all[key] ?? [:]
+        entry["focusMin"] = (entry["focusMin"] ?? 0) + minutes
+        entry["focusSessions"] = (entry["focusSessions"] ?? 0) + 1
+        all[key] = entry
+        saveWeek(all)
+    }
+
+    /// Ends a focus session that has already run out.
+    static func finishFocusIfDue(now: Date = .now) {
+        guard let end = defaults.object(forKey: Key.focusEndAt) as? Date, end <= now else { return }
+        finishFocus(now: end)
+    }
+
+    /// The last `days` days, oldest first, for the child's weekly report.
+    static func weekActivity(days: Int = 7, now: Date = .now) -> [DayPlan] {
+        let all = storedWeek()
+        var result: [DayPlan] = []
+        let calendar = Calendar(identifier: .gregorian)
+        for offset in stride(from: days - 1, through: 0, by: -1) {
+            let date = calendar.date(byAdding: .day, value: -offset, to: now) ?? now
+            let key = dayFormatter.string(from: date)
+            let entry = all[key] ?? [:]
+            result.append(
+                DayPlan(
+                    day: key,
+                    limitMinutes: entry["limit"] ?? 0,
+                    limitHit: (entry["hit"] ?? 0) > 0,
+                    focusMinutes: entry["focusMin"] ?? 0,
+                    focusSessions: entry["focusSessions"] ?? 0
+                )
+            )
+        }
+        return result
     }
 
     // MARK: - Safari skin filter

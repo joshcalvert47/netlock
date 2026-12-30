@@ -1250,9 +1250,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Usage stats, app labels and the widget update are slow, so keep them
         // off the main thread.
         viewModelScope.launch {
+            val app = getApplication<Application>()
             val apps = withContext(Dispatchers.IO) {
-                com.joshc.netlock.widget.NetlockWidget.update(getApplication())
-                AppRules.topUsedApps(getApplication())
+                // Save today's screen time and limit for the child's week view.
+                val measured = AppRules.hasUsageAccess(app)
+                val usedMinutes = if (measured) {
+                    (AppRules.totalUsedTodayMillis(app) / 60_000L).toInt()
+                } else {
+                    0
+                }
+                Stats.recordDailyGoal(usedMinutes, AppRules.parentDailyLimit, measured)
+                com.joshc.netlock.widget.NetlockWidget.update(app)
+                AppRules.topUsedApps(app)
             }
             _state.update { it.copy(topApps = apps) }
         }

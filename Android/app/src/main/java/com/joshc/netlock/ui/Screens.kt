@@ -25,7 +25,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Face
@@ -361,7 +365,13 @@ fun ProtectionScreen(
             modifier = Modifier.cardEntrance(5)
         )
 
-        FocusModeCard(modifier = Modifier.cardEntrance(6))
+        WeekReportCard(
+            days = state.weekly,
+            onOpenTab = { onOpenTab(AppTab.VPN) },
+            modifier = Modifier.cardEntrance(6)
+        )
+
+        FocusModeCard(modifier = Modifier.cardEntrance(7))
     }
 
     if (showReport) {
@@ -649,6 +659,125 @@ private fun WeeklyReportCard(
             title = stringResource(R.string.report_open),
             showsChevron = true,
             onClick = onOpenReport
+        )
+    }
+}
+
+/** The child's own week: days inside the daily limit and focus sessions. */
+@Composable
+private fun WeekReportCard(
+    days: List<Stats.Day>,
+    onOpenTab: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val p = palette
+    val focusMinutes = days.sumOf { it.focusMinutes }
+    val focusSessions = days.sumOf { it.focusSessions }
+    val metDays = days.count { it.goalMet }
+    val hasLimit = days.any { it.limitMinutes > 0 }
+    val measured = days.any { it.usageMeasured }
+    val streak = Stats.goalStreak()
+    val today = days.lastOrNull()
+    CardGroup(
+        title = stringResource(R.string.week_title),
+        footer = stringResource(R.string.week_footer),
+        modifier = modifier
+    ) {
+        StatusRow(
+            symbol = Icons.Rounded.Shield,
+            title = stringResource(R.string.stat_blocked_today),
+            value = (today?.blocked ?: 0L).toString()
+        )
+        if (today != null && today.limitMinutes > 0) {
+            Hairline()
+            StatusRow(
+                symbol = Icons.Rounded.Timer,
+                title = stringResource(R.string.week_screen_time_today),
+                value = if (today.usageMeasured) {
+                    stringResource(R.string.week_screen_time_value, today.screenMinutes, today.limitMinutes)
+                } else {
+                    stringResource(R.string.week_limit_only, today.limitMinutes)
+                },
+                isOn = if (today.usageMeasured) today.goalMet else null
+            )
+        }
+        Hairline()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            days.forEach { day ->
+                val tint = when {
+                    day.goalMet -> p.accent
+                    day.limitMinutes > 0 -> p.red
+                    else -> p.body.copy(alpha = 0.5f)
+                }
+                val icon = when {
+                    day.goalMet -> Icons.Rounded.CheckCircle
+                    day.limitMinutes > 0 && day.usageMeasured -> Icons.Rounded.Cancel
+                    else -> Icons.Rounded.Remove
+                }
+                val description = when {
+                    day.goalMet -> stringResource(R.string.week_day_inside, day.label)
+                    day.limitMinutes > 0 && day.usageMeasured -> stringResource(R.string.week_day_over, day.label)
+                    else -> stringResource(R.string.week_day_no_limit, day.label)
+                }
+                Column(
+                    modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {
+                        contentDescription = description
+                    },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                    Text(
+                        day.label,
+                        color = p.body,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        Hairline()
+        StatusRow(
+            symbol = Icons.Rounded.CheckCircle,
+            title = stringResource(R.string.week_days_inside),
+            value = if (hasLimit && measured) {
+                stringResource(R.string.week_days_count, metDays)
+            } else {
+                stringResource(R.string.week_no_limit)
+            },
+            isOn = if (metDays > 0) true else null
+        )
+        Hairline()
+        StatusRow(
+            symbol = Icons.Rounded.Timer,
+            title = stringResource(R.string.week_focus_this_week),
+            value = if (focusSessions > 0) {
+                stringResource(R.string.week_focus_value, focusMinutes, focusSessions)
+            } else {
+                stringResource(R.string.week_focus_none)
+            },
+            isOn = null
+        )
+        if (streak > 0) {
+            Hairline()
+            StatusRow(
+                symbol = Icons.Rounded.LocalFireDepartment,
+                title = stringResource(R.string.week_goal_streak),
+                value = stringResource(R.string.week_streak_value, streak),
+                isOn = true
+            )
+        }
+        Hairline()
+        CardRow(
+            symbol = Icons.Rounded.CalendarMonth,
+            title = stringResource(R.string.week_open_limits),
+            showsChevron = true,
+            onClick = onOpenTab
         )
     }
 }

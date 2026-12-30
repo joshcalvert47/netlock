@@ -23,6 +23,7 @@ class ScheduleReceiver : BroadcastReceiver() {
                 EventLog.log("filter", "Reconnecting after another VPN")
                 FilterVpnService.start(context)
             }
+            com.joshc.netlock.widget.NetlockWidget.update(context)
             Schedule.arm(context)
             return
         }
@@ -39,6 +40,7 @@ class ScheduleReceiver : BroadcastReceiver() {
             if (!Prefs.paused) FilterVpnService.start(context)
         }
 
+        com.joshc.netlock.widget.NetlockWidget.update(context)
         Schedule.arm(context)
     }
 }

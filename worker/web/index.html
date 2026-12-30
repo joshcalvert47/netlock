@@ -1,0 +1,979 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Netlock for parents</title>
+<style>
+:root {
+  --bg: #f5f6f8; --card: #ffffff; --text: #16181d; --muted: #5d6470; --line: #e2e5ea;
+  --accent: #2563eb; --accent-ink: #ffffff; --danger: #c0392b; --ok: #1f8a4c; --warn: #b45309;
+  --soft: #eef2f7;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #101216; --card: #181b21; --text: #e8eaee; --muted: #9aa2af; --line: #2a2f38;
+    --accent: #5b8cff; --accent-ink: #0b1020; --danger: #ff6b5c; --ok: #4cc37e; --warn: #f0a64a; --soft: #222731; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+a { color: var(--accent); }
+header { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line); }
+.wrap { max-width: 920px; margin: 0 auto; padding: 0 16px; }
+#top .wrap { display: flex; align-items: center; gap: 12px; min-height: 56px; }
+.brand { font-weight: 700; font-size: 18px; letter-spacing: -0.2px; }
+.grow { flex: 1; }
+main { padding: 16px 0 64px; }
+h1 { font-size: 22px; margin: 4px 0 12px; }
+h2 { font-size: 17px; margin: 0 0 4px; }
+h3 { font-size: 15px; margin: 16px 0 6px; }
+p { margin: 6px 0; }
+.muted { color: var(--muted); font-size: 13px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin: 12px 0; }
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.row.between { justify-content: space-between; }
+.stack > * + * { margin-top: 10px; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 4px; }
+.tab { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 999px; padding: 7px 14px; font-size: 14px; cursor: pointer; }
+.tab.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+button, .btn { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 8px 13px; }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+button.danger { color: var(--danger); border-color: var(--danger); background: transparent; }
+button.small { padding: 4px 9px; font-size: 13px; border-radius: 8px; }
+button:disabled { opacity: 0.5; cursor: default; }
+input[type=text], input[type=email], input[type=password], input[type=number], input[type=time], input[type=search], select, textarea {
+  font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0;
+}
+input[type=number] { width: 100px; }
+input.wide { flex: 1; min-width: 160px; }
+label.inline { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.field { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.field > span { font-size: 13px; color: var(--muted); }
+.toggle { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.toggle:last-child { border-bottom: 0; }
+.toggle input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--accent); }
+.toggle b { font-weight: 600; display: block; font-size: 14px; }
+.toggle small { color: var(--muted); font-size: 12.5px; }
+.list { list-style: none; margin: 8px 0 0; padding: 0; }
+.list li { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.list li:last-child { border-bottom: 0; }
+.list .grow { min-width: 0; overflow-wrap: anywhere; }
+.flash { border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 14px; background: var(--soft); border: 1px solid var(--line); }
+.flash.err { border-color: var(--danger); color: var(--danger); }
+.flash.ok { border-color: var(--ok); color: var(--ok); }
+.pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--soft); border: 1px solid var(--line); }
+.pill.ok { color: var(--ok); border-color: currentColor; background: transparent; }
+.pill.warn { color: var(--warn); border-color: currentColor; background: transparent; }
+.pill.err { color: var(--danger); border-color: currentColor; background: transparent; }
+.child-card { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.child-card:hover { border-color: var(--accent); }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+.dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.err { background: var(--danger); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+@media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+.bars { display: flex; align-items: flex-end; gap: 6px; height: 70px; margin-top: 10px; }
+.bar { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; height: 100%; justify-content: flex-end; font-size: 11px; color: var(--muted); }
+.bar i { display: block; width: 100%; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 2px; opacity: .85; }
+details { margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
+summary { cursor: pointer; font-size: 14px; color: var(--muted); padding: 3px 0; }
+.app-pick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; max-height: 190px; overflow: auto; }
+.app-pick button { font-size: 12.5px; padding: 5px 9px; }
+.codebox { font: 600 20px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 1px; padding: 12px; border: 1px dashed var(--accent); border-radius: 10px; text-align: center; background: var(--soft); margin: 8px 0; overflow-wrap: anywhere; user-select: all; }
+.center { text-align: center; }
+.authcard { max-width: 420px; margin: 36px auto; }
+.authcard input { width: 100%; }
+.authcard button { width: 100%; margin-top: 6px; }
+.links { display: flex; justify-content: space-between; margin-top: 12px; font-size: 13.5px; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; }
+.event { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.event:last-child { border-bottom: 0; }
+.busy { opacity: .6; pointer-events: none; }
+</style>
+</head>
+<body>
+<header><div class="wrap" id="top"><span class="brand">Netlock</span><span class="muted" id="who"></span><span class="grow"></span><span id="topActions"></span></div></header>
+<main class="wrap" id="app"></main>
+<script>
+"use strict";
+const S = {
+  token: localStorage.getItem("nl_token") || "",
+  email: localStorage.getItem("nl_email") || "",
+  authMode: "signin",
+  authEmail: "",
+  authErr: "",
+  authMsg: "",
+  view: "children",
+  family: null,
+  child: null,
+  draft: null,
+  dirty: false,
+  invites: [],
+  owner: null,
+  newCode: "",
+  pending: {},
+  flash: null,
+  busy: false,
+  alertKind: "all",
+  alertSearch: "",
+  scrollTop: false,
+};
+const $ = (sel, root) => (root || document).querySelector(sel);
+const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const pad = (n) => String(n).padStart(2, "0");
+function toTime(min) { const m = ((Number(min) || 0) % 1440 + 1440) % 1440; return pad(Math.floor(m / 60)) + ":" + pad(m % 60); }
+function toMin(str) { const parts = String(str || "").split(":"); const h = Number(parts[0]) || 0, m = Number(parts[1]) || 0; return Math.max(0, Math.min(1439, h * 60 + m)); }
+function fmtDate(ms) { if (!ms) return "Never"; const d = new Date(ms); return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }); }
+function fmtDateTime(ms) { if (!ms) return "Never"; const d = new Date(ms); return d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+function ago(ms) {
+  if (!ms) return "Never";
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 60) return "Just now";
+  if (s < 3600) return Math.floor(s / 60) + " min ago";
+  if (s < 86400) return Math.floor(s / 3600) + " h ago";
+  return Math.floor(s / 86400) + " d ago";
+}
+function dayShort(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr || ""); if (!m) return dateStr || "";
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.toLocaleDateString(undefined, { weekday: "short" });
+}
+function setFlash(text, kind) { S.flash = text ? { text, kind: kind || "" } : null; }
+function saveToken(token, email) { S.token = token; S.email = email || S.email; localStorage.setItem("nl_token", S.token); localStorage.setItem("nl_email", S.email); }
+function clearToken() { S.token = ""; localStorage.removeItem("nl_token"); S.family = null; S.child = null; S.draft = null; S.owner = null; S.invites = []; S.view = "children"; }
+function logout() { clearToken(); setFlash("You are signed out.", ""); render(); }
+
+async function api(path, opts) {
+  opts = opts || {};
+  const headers = { "content-type": "application/json" };
+  if (S.token) headers.Authorization = "Bearer " + S.token;
+  let res;
+  try {
+    res = await fetch(path, { method: opts.method || "GET", headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined });
+  } catch (e) {
+    const err = new Error("No connection. Check the internet and try again."); err.status = 0; throw err;
+  }
+  let data = {};
+  try { data = await res.json(); } catch (e) {}
+  if (res.status === 401 && S.token && path !== "/auth/login") {
+    clearToken(); setFlash("Your session ended. Sign in again.", "err"); render();
+    const err = new Error("Signed out."); err.status = 401; throw err;
+  }
+  if (!res.ok) {
+    const err = new Error(data.error || ("Request failed (" + res.status + ")."));
+    err.status = res.status; err.data = data; throw err;
+  }
+  return data;
+}
+
+async function loadAll() {
+  const fam = await api("/children");
+  S.family = fam;
+  S.email = fam.accountEmail || S.email;
+  localStorage.setItem("nl_email", S.email);
+  if (S.child) {
+    try { const c = await api("/child/" + encodeURIComponent(S.child.childId)); S.child = c.child; } catch (e) {}
+  }
+  try { const inv = await api("/family/invites"); S.invites = inv.invites || []; } catch (e) { S.invites = []; }
+  if (fam.isOwner) {
+    try { S.owner = await api("/owner/codes"); } catch (e) { S.owner = null; }
+  } else S.owner = null;
+}
+
+function setDraft() {
+  if (!S.child) { S.draft = null; return; }
+  S.draft = clone(S.child.settings);
+  S.dirty = false;
+  S.pending = {};
+}
+
+function statusInfo(child) {
+  const st = child.status || {};
+  if (st.revoked) return { cls: "err", text: "Access is off" };
+  if (!st.lastSeen) return { cls: "", text: "Not reported yet" };
+  if (st.paused) return { cls: "warn", text: "Protection paused" };
+  if (st.running) return { cls: "ok", text: "Filter is on" };
+  return { cls: "err", text: "Filter is off" };
+}
+
+function appName(child, id) {
+  const found = (child.installedApps || []).find((a) => a.id === id);
+  return found && found.name ? found.name : id;
+}
+
+function renderAuth() {
+  const mode = S.authMode;
+  let body = "";
+  const err = S.authErr ? '<div class="flash err">' + esc(S.authErr) + "</div>" : "";
+  const msg = S.authMsg ? '<div class="flash ok">' + esc(S.authMsg) + "</div>" : "";
+  if (mode === "signin") {
+    body = '<h1>Sign in</h1><p class="muted">Use the same parent email and password as the app.</p>' + err + msg +
+      '<form data-form="signin" class="stack">' +
+      '<div class="field"><span>Email</span><input type="email" name="email" value="' + esc(S.authEmail) + '" required autocomplete="email"></div>' +
+      '<div class="field"><span>Password</span><input type="password" name="password" required autocomplete="current-password"></div>' +
+      '<button class="primary" type="submit">Sign in</button></form>' +
+      '<div class="links"><a href="#" data-act="auth-mode" data-mode="signup">Create an account</a><a href="#" data-act="auth-mode" data-mode="reset">Forgot password?</a></div>';
+  } else if (mode === "signup") {
+    body = '<h1>Create a parent account</h1><p class="muted">An invited email joins the family that invited it. Other emails start a new family. Add children later with the code shown on the child phone.</p>' + err + msg +
+      '<form data-form="signup" class="stack">' +
+      '<div class="field"><span>Your name (optional)</span><input type="text" name="name" maxlength="60" autocomplete="name"></div>' +
+      '<div class="field"><span>Email</span><input type="email" name="email" value="' + esc(S.authEmail) + '" required autocomplete="email"></div>' +
+      '<div class="field"><span>Password (at least 8 characters)</span><input type="password" name="password" minlength="8" maxlength="128" required autocomplete="new-password"></div>' +
+      '<button class="primary" type="submit">Create account</button></form>' +
+      '<div class="links"><a href="#" data-act="auth-mode" data-mode="signin">I already have an account</a></div>';
+  } else if (mode === "verify") {
+    body = '<h1>Check your email</h1><p class="muted">We sent a 6-digit code to <b>' + esc(S.authEmail) + "</b>. It works for 10 minutes.</p>" + err + msg +
+      '<form data-form="verify" class="stack">' +
+      '<input type="hidden" name="email" value="' + esc(S.authEmail) + '">' +
+      '<div class="field"><span>6-digit code</span><input type="text" name="code" inputmode="numeric" maxlength="6" required autocomplete="one-time-code"></div>' +
+      '<button class="primary" type="submit">Verify email</button></form>' +
+      '<div class="links"><a href="#" data-act="auth-resend">Send a new code</a><a href="#" data-act="auth-mode" data-mode="signin">Sign in instead</a></div>';
+  } else if (mode === "reset") {
+    body = '<h1>Reset password</h1><p class="muted">Enter your email. We send a 6-digit code.</p>' + err + msg +
+      '<form data-form="reset-request" class="stack">' +
+      '<div class="field"><span>Email</span><input type="email" name="email" value="' + esc(S.authEmail) + '" required autocomplete="email"></div>' +
+      '<button class="primary" type="submit">Send reset code</button></form>' +
+      '<div class="links"><a href="#" data-act="auth-mode" data-mode="signin">Back to sign in</a></div>';
+  } else if (mode === "reset-code") {
+    body = '<h1>Set a new password</h1><p class="muted">Enter the 6-digit code sent to <b>' + esc(S.authEmail) + "</b> and a new password. This ends other parent phone sessions.</p>" + err + msg +
+      '<form data-form="reset-confirm" class="stack">' +
+      '<input type="hidden" name="email" value="' + esc(S.authEmail) + '">' +
+      '<div class="field"><span>Reset code</span><input type="text" name="code" inputmode="numeric" maxlength="6" required></div>' +
+      '<div class="field"><span>New password (at least 8 characters)</span><input type="password" name="password" minlength="8" maxlength="128" required autocomplete="new-password"></div>' +
+      '<button class="primary" type="submit">Set password and sign in</button></form>' +
+      '<div class="links"><a href="#" data-act="auth-mode" data-mode="reset">Send a new code</a></div>';
+  }
+  return '<div class="card authcard">' + body + "</div>";
+}
+
+function renderFlash() {
+  if (!S.flash) return "";
+  return '<div class="flash ' + esc(S.flash.kind) + '">' + esc(S.flash.text) + "</div>";
+}
+
+function renderChildren() {
+  const fam = S.family;
+  const kids = fam.children || [];
+  let html = '<h1>Children</h1>' +
+    '<p class="muted">' + fam.childCount + " of " + fam.maxChildren + " child places used. Family access ends " + fmtDate(fam.expiresAt) + ".</p>";
+  if (!kids.length) {
+    html += '<div class="card"><h2>No children linked yet</h2><p class="muted">On the child phone, open Netlock, set it up as a child phone, then open Settings, Family link and tap Get Link Code. Add the child with the code or QR code in the phone app. The web page cannot scan the phone screen.</p></div>';
+  }
+  for (const c of kids) {
+    const st = statusInfo(c);
+    const openReq = (c.requests || []).filter((r) => r && r.state === "open").length;
+    const openChange = (c.events || []).filter((ev) => ev && ev.kind === "request" && !ev.decision).length;
+    html += '<div class="card child-card" data-act="open-child" data-id="' + esc(c.childId) + '">' +
+      '<span class="dot ' + st.cls + '"></span>' +
+      '<div class="grow"><h2>' + esc(c.name) + '</h2><div class="muted">' + esc(c.platform) + (c.deviceName ? " · " + esc(c.deviceName) : "") + " · Last seen " + ago(c.status && c.status.lastSeen) + "</div></div>" +
+      (openReq + openChange ? '<span class="pill warn">' + (openReq + openChange) + " open</span>" : "") +
+      '<span class="pill ' + st.cls + '">' + esc(st.text) + "</span></div>";
+  }
+  return html;
+}
+
+function toggleRow(key, title, help) {
+  const d = S.draft;
+  return '<label class="toggle"><input type="checkbox" data-set="' + key + '" data-type="bool"' + (d[key] ? " checked" : "") + '>' +
+    "<span><b>" + esc(title) + "</b><small>" + esc(help) + "</small></span></label>";
+}
+
+function appPicker(child, act, chosen) {
+  const apps = child.installedApps || [];
+  if (!apps.length) return '<p class="muted">The child phone has not sent its app list yet. Type the app id by hand if you know it.</p>';
+  const set = new Set(chosen);
+  let out = '<details><summary>Choose from ' + apps.length + " apps on the phone</summary><div class=\"app-pick\">";
+  for (const a of apps) {
+    if (set.has(a.id)) continue;
+    out += '<button type="button" data-act="' + act + '" data-id="' + esc(a.id) + '">' + esc(a.name || a.id) + "</button>";
+  }
+  out += "</div></details>";
+  return out;
+}
+
+function listEditor(child, title, items, removeAct, render) {
+  let html = '<h3>' + esc(title) + "</h3>";
+  if (!items.length) html += '<p class="muted">Nothing here yet.</p>';
+  else {
+    html += '<ul class="list">';
+    items.forEach((item, i) => {
+      html += '<li><span class="grow">' + render(item, i) + '</span><button type="button" class="small danger" data-act="' + removeAct + '" data-idx="' + i + '">Remove</button></li>';
+    });
+    html += "</ul>";
+  }
+  return html;
+}
+
+function renderChildSettings(child) {
+  const d = S.draft;
+  const p = S.pending;
+  let h = '<div class="card"><div class="row between"><h2>Settings</h2><div class="row">' +
+    '<button type="button" data-act="reload-child">Reload</button>' +
+    '<button type="button" class="primary" data-act="save-settings"' + (S.dirty ? "" : " disabled") + ">Save settings</button></div></div>" +
+    '<p class="muted">Changes sync to the child phone. If another parent changed the same child, the page reloads the newest settings.</p>';
+
+  h += '<h3>Protection</h3>';
+  h += toggleRow("filterVpn", "Filter VPN", "Blocks sites and words in every app on the phone.");
+  h += toggleRow("adultFilter", "Adult content filter", "Blocks adult sites.");
+  h += toggleRow("safeSearch", "Safe search", "Turns on safe search in browsers (Android).");
+  h += toggleRow("skinMask", "Skin filter", "Blurs skin content in Safari (iOS).");
+  h += toggleRow("paused", "Pause protection", "Pauses Screen Time limits, schedules and quiet hours together until a parent turns it off.");
+
+  h += '<h3>Apps</h3>';
+  h += toggleRow("appsLocked", "Locked apps", "Blocks the apps chosen below.");
+  h += listEditor(child, "Blocked apps", d.blockedApps || [], "del-blocked-app", (id) => esc(appName(child, id)) + ' <span class="muted">' + esc(id) + "</span>");
+  h += appPicker(child, "add-blocked-app", d.blockedApps || []);
+  h += '<div class="row" style="margin-top:8px"><input type="text" class="wide" placeholder="App id, like com.instagram.android" data-pending="blockedApp" value="' + esc(p.blockedApp || "") + '"><button type="button" data-act="add-blocked-app" data-id="">Add app id</button></div>';
+
+  h += toggleRow("scheduleOn", "App schedule", "Blocks the chosen apps between the start and end time.");
+  h += '<div class="grid2"><div class="field"><span>Schedule start</span><input type="time" data-set="scheduleStart" data-type="time" value="' + toTime(d.scheduleStart) + '"></div>' +
+    '<div class="field"><span>Schedule end</span><input type="time" data-set="scheduleEnd" data-type="time" value="' + toTime(d.scheduleEnd) + '"></div></div>';
+  h += listEditor(child, "Apps in the schedule", d.scheduleApps || [], "del-sched-app", (id) => esc(appName(child, id)) + ' <span class="muted">' + esc(id) + "</span>");
+  h += appPicker(child, "add-sched-app", d.scheduleApps || []);
+
+  h += '<h3>App limits</h3><p class="muted">Set how many minutes a day one app may be used. 15 to 720 minutes.</p>';
+  h += listEditor(child, "Daily app limits", d.appLimits || [], "del-app-limit", (l) => esc(appName(child, l.id)) + " · " + esc(l.minutes) + " min a day");
+  h += appPicker(child, "add-app-limit", (d.appLimits || []).map((l) => l.id));
+  h += '<div class="row" style="margin-top:8px"><input type="number" id="limitMinutes" min="15" max="720" step="5" value="30" placeholder="Minutes"><span class="muted">minutes a day for the app picked above</span></div>';
+
+  h += '<h3>Time limits and quiet hours</h3>';
+  h += '<div class="field"><span>Daily device limit in minutes (0 is off). When on, 15 to 720 minutes.</span><input type="number" min="0" max="720" data-set="dailyLimit" data-type="number" value="' + esc(d.dailyLimit) + '"></div>';
+  h += toggleRow("quietOn", "Quiet hours", "Bedtime mode.");
+  h += '<div class="grid2"><div class="field"><span>Quiet hours start</span><input type="time" data-set="quietStart" data-type="time" value="' + toTime(d.quietStart) + '"></div>' +
+    '<div class="field"><span>Quiet hours end</span><input type="time" data-set="quietEnd" data-type="time" value="' + toTime(d.quietEnd) + '"></div></div>';
+  h += toggleRow("keepEssentials", "Keep essentials", "Keeps Phone, FaceTime and Messages usable during quiet hours and lockdown.");
+
+  h += '<h3>Extra schedules</h3><p class="muted">Up to 5 extra time windows for the schedule apps.</p>';
+  if (!(d.extraSchedules || []).length) h += '<p class="muted">No extra schedules yet.</p>';
+  (d.extraSchedules || []).forEach((s, i) => {
+    h += '<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)">' +
+      '<input type="text" placeholder="Name" value="' + esc(s.label || "") + '" data-sched="' + i + '" data-field="label" maxlength="40">' +
+      '<input type="time" value="' + toTime(s.start) + '" data-sched="' + i + '" data-field="start">' +
+      '<input type="time" value="' + toTime(s.end) + '" data-sched="' + i + '" data-field="end">' +
+      '<label class="inline"><input type="checkbox" data-sched="' + i + '" data-field="on"' + (s.on ? " checked" : "") + "> On</label>" +
+      '<button type="button" class="small danger" data-act="del-extra-schedule" data-idx="' + i + '">Remove</button></div>';
+  });
+  h += '<button type="button" data-act="add-extra-schedule" style="margin-top:8px"' + ((d.extraSchedules || []).length >= 5 ? " disabled" : "") + ">Add schedule</button>";
+
+  h += '<h3>Blocked sites and words</h3>';
+  h += listEditor(child, "Blocked sites", d.sites || [], "del-site", (s) => esc(s));
+  h += '<div class="row"><input type="text" class="wide" placeholder="Add a site, like example.com" data-pending="site" value="' + esc(p.site || "") + '"><button type="button" data-act="add-site">Add site</button></div>';
+  h += listEditor(child, "Blocked words", d.keywords || [], "del-word", (w) => esc(w));
+  h += '<div class="row"><input type="text" class="wide" placeholder="Add a word" data-pending="word" value="' + esc(p.word || "") + '"><button type="button" data-act="add-word">Add word</button></div>';
+
+  h += '<h3>Allowed sites</h3><p class="muted">Allowed sites open even when the blocklist, a word or the adult filter matches.</p>';
+  h += listEditor(child, "Allowed sites", d.allow || [], "del-allow", (a) => esc(a.domain) + ' <span class="muted">' + (a.until ? "until " + fmtDateTime(a.until) : "always") + "</span>");
+  h += '<div class="row"><input type="text" class="wide" placeholder="Add a site to allow" data-pending="allow" value="' + esc(p.allow || "") + '">' +
+    '<select id="allowFor"><option value="0">Always</option><option value="60">1 hour</option><option value="1440">1 day</option><option value="10080">7 days</option><option value="43200">30 days</option></select>' +
+    '<button type="button" data-act="add-allow">Allow site</button></div>';
+
+  h += '<h3>Other</h3>';
+  h += toggleRow("allowOtherVPN", "Allow other VPNs", "Lets another VPN run for 1 hour before Netlock reconnects.");
+  h += toggleRow("denyRemoval", "Stop removing Netlock", "Stops Netlock from being deleted.");
+  h += toggleRow("denyInstalls", "Block new app installs", "Stops new app installs.");
+  h += toggleRow("parentOnly", "Parent-only settings", "Only a parent can change settings on the child phone.");
+  h += '<p class="muted">Settings version ' + esc(child.settings.version || 0) + ", changed " + fmtDateTime(child.settings.updatedAt) + ".</p></div>";
+  return h;
+}
+
+function renderRequests(child) {
+  const reqs = (child.requests || []).slice().reverse();
+  let h = '<div class="card"><h2>Site requests</h2><p class="muted">The child asked for these sites. Allowing adds the site to the allowed list.</p>';
+  if (!reqs.length) h += '<p class="muted">No requests yet.</p>';
+  for (const r of reqs) {
+    h += '<div class="event"><div class="row between"><b>' + esc(r.domain) + "</b>";
+    if (r.state === "open") {
+      h += '<span class="row"><button type="button" class="small primary" data-act="answer-request" data-id="' + esc(r.id) + '" data-allow="1" data-minutes="">Always</button>' +
+        '<button type="button" class="small" data-act="answer-request" data-id="' + esc(r.id) + '" data-allow="1" data-minutes="15">15 min</button>' +
+        '<button type="button" class="small" data-act="answer-request" data-id="' + esc(r.id) + '" data-allow="1" data-minutes="30">30 min</button>' +
+        '<button type="button" class="small" data-act="answer-request" data-id="' + esc(r.id) + '" data-allow="1" data-minutes="60">60 min</button>' +
+        '<button type="button" class="small danger" data-act="answer-request" data-id="' + esc(r.id) + '" data-allow="0">Deny</button></span>';
+    } else {
+      h += '<span class="pill ' + (r.state === "allowed" ? "ok" : r.state === "denied" ? "err" : "") + '">' + esc(r.state) + "</span>";
+    }
+    h += '</div><div class="muted">' + fmtDateTime(r.at) + (r.note ? " · " + esc(r.note) : "") + (r.until ? " · Allowed until " + fmtDateTime(r.until) : "") + "</div></div>";
+  }
+  h += "</div>";
+  return h;
+}
+
+function renderEvents(child) {
+  const events = child.events || [];
+  let h = '<div class="card"><h2>Activity</h2>';
+  if (!events.length) h += '<p class="muted">No activity yet.</p>';
+  for (const ev of events) {
+    h += '<div class="event"><div class="row between"><span>' + esc(ev.detail || ev.kind) + "</span>";
+    if (ev.kind === "request" && !ev.decision) {
+      h += '<span class="row"><button type="button" class="small primary" data-act="answer-event" data-id="' + esc(ev.id) + '" data-allow="1">Accept</button>' +
+        '<button type="button" class="small danger" data-act="answer-event" data-id="' + esc(ev.id) + '" data-allow="0">Decline</button></span>';
+    } else if (ev.decision) {
+      h += '<span class="pill ' + (ev.decision === "allowed" ? "ok" : "err") + '">' + esc(ev.decision) + "</span>";
+    } else {
+      h += '<span class="pill">' + esc(ev.kind) + "</span>";
+    }
+    h += '</div><div class="muted">' + fmtDateTime(ev.at) + (ev.change ? " · " + esc(ev.change.key) + " → " + esc(JSON.stringify(ev.change.value)) : "") + "</div></div>";
+  }
+  h += "</div>";
+  return h;
+}
+
+function renderReport(child) {
+  const report = child.report || [];
+  if (!report.length) return '<div class="card"><h2>Last 7 days</h2><p class="muted">No report data yet.</p></div>';
+  let max = 1;
+  for (const d of report) max = Math.max(max, d.blocked || 0, d.queries || 0);
+  let h = '<div class="card"><h2>Last 7 days</h2><div class="bars">';
+  for (const d of report) {
+    const pct = Math.round(((d.blocked || 0) / max) * 100);
+    h += '<div class="bar" title="' + esc(d.date) + ': ' + esc(d.blocked) + ' blocked, ' + esc(d.queries) + ' queries"><span>' + (d.blocked || 0) + '</span><i style="height:' + Math.max(3, pct) + '%"></i><span>' + esc(dayShort(d.date)) + "</span></div>";
+  }
+  h += "</div>";
+  const last = report[report.length - 1];
+  h += '<p class="muted" style="margin-top:10px">Today: ' + esc(last.blocked || 0) + " blocked, " + esc(last.queries || 0) + " queries, " + esc(last.screenMinutes || 0) + " screen minutes. " +
+    "Week: " + report.reduce((a, d) => a + (d.blocked || 0), 0) + " blocked, " + report.reduce((a, d) => a + (d.requests || 0), 0) + " requests.</p></div>";
+  return h;
+}
+
+function renderBackups(child) {
+  const backups = child.backups || [];
+  let h = '<div class="card"><h2>Settings backups</h2><p class="muted">Save a copy of this child\'s settings. Up to 5 copies are kept.</p>' +
+    '<div class="row"><input type="text" id="backupName" class="wide" maxlength="40" placeholder="Backup name, like School term"><button type="button" class="primary" data-act="save-backup">Save backup</button></div>';
+  if (!backups.length) h += '<p class="muted" style="margin-top:10px">No backups yet.</p>';
+  else {
+    h += '<ul class="list">';
+    for (const b of backups) {
+      h += '<li><span class="grow">' + esc(b.name) + ' <span class="muted">' + fmtDateTime(b.at) + "</span></span>" +
+        '<button type="button" class="small" data-act="restore-backup" data-id="' + esc(b.id) + '">Restore</button></li>';
+    }
+    h += "</ul>";
+  }
+  h += "</div>";
+  return h;
+}
+
+function renderDevice(child) {
+  return '<div class="card"><h2>Child phone</h2>' +
+    '<p class="muted">' + esc(child.platform) + (child.model ? " · " + esc(child.model) : "") + (child.deviceName ? " · " + esc(child.deviceName) : "") + " · Linked " + fmtDateTime(child.linkedAt) + "</p>" +
+    '<div class="row"><input type="text" id="renameInput" class="wide" maxlength="60" value="' + esc(child.name) + '"><button type="button" data-act="rename-child">Rename</button></div>' +
+    '<h3>Child PIN</h3><p class="muted">Set a new 6-digit PIN. The child phone asks for it to unlock settings.</p>' +
+    '<div class="row"><input type="text" id="pinInput" inputmode="numeric" maxlength="6" placeholder="6-digit PIN"><button type="button" data-act="set-pin">Change PIN</button></div>' +
+    '<h3>Remove this child</h3><p class="muted">This ends the link and deletes the settings and history stored for this child.</p>' +
+    '<button type="button" class="danger" data-act="unlink-child">Unlink ' + esc(child.name) + "</button></div>";
+}
+
+function renderChild() {
+  const child = S.child;
+  if (!child) return '<p class="muted">Loading…</p>';
+  const st = statusInfo(child);
+  return '<button type="button" data-act="back-children" style="margin-bottom:8px">← All children</button>' +
+    '<div class="row between"><h1>' + esc(child.name) + '</h1><span class="pill ' + st.cls + '">' + esc(st.text) + "</span></div>" +
+    '<p class="muted">Last seen ' + ago(child.status && child.status.lastSeen) + (child.status && child.status.appVersion ? " · app " + esc(child.status.appVersion) : "") + "</p>" +
+    renderReport(child) +
+    renderChildSettings(child) +
+    renderRequests(child) +
+    renderEvents(child) +
+    renderBackups(child) +
+    renderDevice(child);
+}
+
+function renderAlerts() {
+  const fam = S.family;
+  const filters = fam.alertFilters || {};
+  const kinds = ["request", "setting", "pin", "tamper", "unlink", "parent"];
+  const kindLabels = { request: "Site and change requests", setting: "Settings changed on the child phone", pin: "PIN changes", tamper: "Tamper warnings", unlink: "Unlink requests", parent: "Changes made by a parent" };
+  let h = '<h1>Alerts</h1>';
+  h += '<div class="card"><h2>Alert filters for this browser</h2><p class="muted">Choose which events send push to this device. The list below shows all events.</p>';
+  for (const k of kinds) {
+    h += '<label class="toggle"><input type="checkbox" data-alert-filter="' + k + '"' + (filters[k] !== false ? " checked" : "") + '><span><b>' + esc(kindLabels[k] || k) + "</b></span></label>";
+  }
+  h += "</div>";
+  const items = [];
+  for (const c of fam.children || []) {
+    for (const ev of c.events || []) items.push({ child: c, ev });
+  }
+  items.sort((a, b) => (b.ev.at || 0) - (a.ev.at || 0));
+  const q = (S.alertSearch || "").trim().toLowerCase();
+  const shown = items.filter((it) => {
+    if (S.alertKind !== "all" && it.ev.kind !== S.alertKind) return false;
+    if (!q) return true;
+    return (String(it.ev.detail || "") + " " + String(it.child.name || "")).toLowerCase().includes(q);
+  });
+  h += '<div class="card"><div class="row"><input type="search" id="alertSearch" class="wide" placeholder="Search child or alert" value="' + esc(S.alertSearch) + '"><select id="alertKind">' +
+    '<option value="all"' + (S.alertKind === "all" ? " selected" : "") + ">All kinds</option>";
+  for (const k of kinds) h += '<option value="' + k + '"' + (S.alertKind === k ? " selected" : "") + ">" + esc(kindLabels[k] || k) + "</option>";
+  h += "</select></div>";
+  if (!shown.length) h += '<p class="muted" style="margin-top:10px">No alerts match.</p>';
+  for (const it of shown) {
+    const ev = it.ev;
+    h += '<div class="event"><div class="row between"><span><b>' + esc(it.child.name) + "</b> · " + esc(ev.detail || ev.kind) + "</span>";
+    if (ev.kind === "request" && !ev.decision) {
+      h += '<span class="row"><button type="button" class="small primary" data-act="answer-event" data-id="' + esc(ev.id) + '" data-child="' + esc(it.child.childId) + '" data-allow="1">Accept</button>' +
+        '<button type="button" class="small danger" data-act="answer-event" data-id="' + esc(ev.id) + '" data-child="' + esc(it.child.childId) + '" data-allow="0">Decline</button></span>';
+    } else if (ev.decision) {
+      h += '<span class="pill ' + (ev.decision === "allowed" ? "ok" : "err") + '">' + esc(ev.decision) + "</span>";
+    }
+    h += '</div><div class="muted">' + fmtDateTime(ev.at) + (ev.change ? " · " + esc(ev.change.key) + " → " + esc(JSON.stringify(ev.change.value)) : "") + "</div></div>";
+  }
+  h += "</div>";
+  return h;
+}
+
+function renderFamily() {
+  const fam = S.family;
+  let h = '<h1>Family</h1>';
+  h += '<div class="card"><h2>Account</h2><p>Signed in as <b>' + esc(fam.accountEmail || "a parent phone") + "</b></p>" +
+    '<p class="muted">' + fam.childCount + " of " + fam.maxChildren + " child places used. Access ends " + fmtDate(fam.expiresAt) + (fam.renewSoon ? " (renew soon)" : "") + ".</p></div>";
+  h += '<div class="card"><h2>Extra child places</h2><p class="muted">Enter a one-time code from the owner to add child places to this family.</p>' +
+    '<div class="row"><input type="text" id="redeemInput" class="wide" placeholder="XXXX-XXXX-XXXX-XXXX"><button type="button" class="primary" data-act="redeem-code">Redeem</button></div></div>';
+  h += '<div class="card"><h2>Invite another parent</h2><p class="muted">They get an email. They sign up with that email on the phone app or on this web page, and enter the 6-digit code from the email.</p>' +
+    '<div class="row"><input type="email" id="inviteInput" class="wide" placeholder="parent@example.com"><button type="button" class="primary" data-act="invite-parent">Send invite</button></div>';
+  if ((S.invites || []).length) {
+    h += '<ul class="list">';
+    for (const inv of S.invites) {
+      h += '<li><span class="grow">' + esc(inv.email) + ' <span class="muted">· expires ' + fmtDate(inv.expiresAt) + "</span></span>" +
+        '<button type="button" class="small danger" data-act="revoke-invite" data-id="' + esc(inv.id) + '">Revoke</button></li>';
+    }
+    h += "</ul>";
+  }
+  h += "</div>";
+  h += '<div class="card"><h2>This parent device</h2><p class="muted">Sign out of this browser only. The family link stays on your phones.</p>' +
+    '<button type="button" data-act="signout">Sign out</button></div>';
+  h += '<div class="card"><h2>Other parent phones</h2><p class="muted">Remove every other parent phone from this family. Use this if a phone was lost. This browser stays linked.</p>' +
+    '<button type="button" data-act="reset-parents">Remove other parent devices</button></div>';
+  h += '<div class="card"><h2>Delete family</h2><p class="muted">Deletes every child link, parent account, invite and saved data for this family. This cannot be undone.</p>' +
+    '<button type="button" class="danger" data-act="delete-family">Delete all family data</button></div>';
+  return h;
+}
+
+function renderOwner() {
+  let h = '<h1>Owner console</h1>';
+  h += '<div class="card"><h2>Make an extra-child code</h2><p class="muted">The code adds child places to one family. It is shown once here.</p>' +
+    '<div class="row"><div class="field"><span>Extra places (1 to 100)</span><input type="number" id="ocPlaces" min="1" max="100" value="1"></div>' +
+    '<div class="field"><span>Days until expiry (1 to 180)</span><input type="number" id="ocDays" min="1" max="180" value="30"></div>' +
+    '<div class="field" style="flex:1"><span>Private note</span><input type="text" id="ocNote" class="wide" maxlength="60" placeholder="Optional"></div></div>' +
+    '<button type="button" class="primary" data-act="create-owner-code">Make code</button>' +
+    (S.newCode ? '<div class="codebox">' + esc(S.newCode) + '</div><p class="muted center">Copy this code now. It is not shown again.</p>' : "") + "</div>";
+  const o = S.owner;
+  if (o) {
+    const t = o.totals || {};
+    h += '<div class="card"><h2>Codes</h2><p class="muted">' + esc(t.issued || 0) + " issued · " + esc(t.active || 0) + " active · " + esc(t.used || 0) + " used · " + esc(t.revoked || 0) + " revoked · " + esc(t.expired || 0) + " expired</p>";
+    const codes = o.codes || [];
+    if (!codes.length) h += '<p class="muted">No codes yet.</p>';
+    else {
+      h += '<table><thead><tr><th>Places</th><th>Note</th><th>Status</th><th>Expires</th><th></th></tr></thead><tbody>';
+      for (const c of codes) {
+        h += "<tr><td>" + esc(c.extraChildren) + "</td><td>" + esc(c.note || "") + '</td><td><span class="pill ' + (c.status === "active" ? "ok" : c.status === "used" ? "" : "warn") + '">' + esc(c.status) + "</span></td><td>" + fmtDate(c.expiresAt) + "</td><td>" +
+          (c.status === "active" ? '<button type="button" class="small danger" data-act="revoke-owner-code" data-id="' + esc(c.id) + '">Revoke</button>' : "") + "</td></tr>";
+      }
+      h += "</tbody></table>";
+    }
+    h += "</div>";
+  } else {
+    h += '<div class="card"><p class="muted">Owner codes could not be loaded.</p></div>';
+  }
+  return h;
+}
+
+function render() {
+  const app = $("#app");
+  const who = $("#who");
+  const topActions = $("#topActions");
+  if (!S.token) {
+    who.textContent = "";
+    topActions.innerHTML = "";
+    app.innerHTML = renderAuth();
+    return;
+  }
+  who.textContent = S.email ? S.email : "";
+  topActions.innerHTML = '<button type="button" class="small" data-act="refresh">Refresh</button> <button type="button" class="small" data-act="signout">Sign out</button>';
+  if (!S.family) { app.innerHTML = '<p class="muted">Loading…</p>'; return; }
+  let tabs = '<div class="tabs">' +
+    '<button type="button" class="tab' + (S.view === "children" ? " on" : "") + '" data-act="tab" data-tab="children">Children</button>' +
+    '<button type="button" class="tab' + (S.view === "alerts" ? " on" : "") + '" data-act="tab" data-tab="alerts">Alerts</button>' +
+    '<button type="button" class="tab' + (S.view === "family" ? " on" : "") + '" data-act="tab" data-tab="family">Family</button>' +
+    (S.family.isOwner ? '<button type="button" class="tab' + (S.view === "owner" ? " on" : "") + '" data-act="tab" data-tab="owner">Owner</button>' : "") +
+    "</div>";
+  let body = "";
+  if (S.view === "children") body = S.child ? renderChild() : renderChildren();
+  else if (S.view === "alerts") body = renderAlerts();
+  else if (S.view === "family") body = renderFamily();
+  else if (S.view === "owner") body = renderOwner();
+  app.innerHTML = tabs + renderFlash() + body;
+}
+
+async function run(fn) {
+  if (S.busy) return;
+  S.busy = true;
+  try { await fn(); }
+  catch (e) { if (e && e.status !== 401) setFlash((e && e.message) || "Something went wrong.", "err"); }
+  finally { S.busy = false; render(); }
+}
+
+async function openChild(id) {
+  await run(async () => {
+    setFlash(null);
+    const data = await api("/child/" + encodeURIComponent(id));
+    S.child = data.child;
+    setDraft();
+    S.view = "children";
+    window.scrollTo(0, 0);
+  });
+}
+
+async function refreshCurrent() {
+  await loadAll();
+  if (S.child) {
+    const found = (S.family.children || []).find((c) => c.childId === S.child.childId);
+    S.child = found || null;
+    if (S.child && !S.dirty) setDraft();
+  }
+}
+
+async function claimSettingsError(err) {
+  if (err && err.status === 409 && err.data && err.data.settings) {
+    S.child.settings = err.data.settings;
+    setDraft();
+    setFlash("These settings changed on another device. The newest settings are shown now. Try your change again.", "err");
+    return true;
+  }
+  return false;
+}
+
+const TOGGLE_LABELS = {
+  adultFilter: "Adult content filter", skinMask: "Skin filter", filterVpn: "Filter VPN", safeSearch: "Safe search",
+  appsLocked: "Locked apps", scheduleOn: "App schedule", quietOn: "Quiet hours", paused: "Pause protection",
+  dailyLimit: "Daily limit", keepEssentials: "Keep essentials", allowOtherVPN: "Allow other VPNs",
+  denyRemoval: "Stop removing Netlock", denyInstalls: "Block new app installs", parentOnly: "Parent-only settings",
+};
+
+document.addEventListener("click", async (e) => {
+  const el = e.target.closest("[data-act]");
+  if (!el) return;
+  const act = el.dataset.act;
+  if (act === "auth-mode") { e.preventDefault(); S.authMode = el.dataset.mode; S.authErr = ""; S.authMsg = ""; render(); return; }
+  if (act === "auth-resend") {
+    e.preventDefault();
+    try { await api("/auth/resend", { method: "POST", body: { email: S.authEmail } }); S.authMsg = "A new code is on its way if the account needs one."; S.authErr = ""; }
+    catch (err) { S.authErr = err.message; }
+    render(); return;
+  }
+  if (act === "signout") { logout(); return; }
+  if (act === "refresh") { await run(async () => { await refreshCurrent(); setFlash("Page refreshed.", "ok"); }); return; }
+  if (act === "tab") { S.view = el.dataset.tab; S.child = null; S.draft = null; S.dirty = false; setFlash(null); render(); return; }
+  if (act === "back-children") { S.child = null; S.draft = null; S.dirty = false; S.view = "children"; setFlash(null); render(); return; }
+  if (act === "open-child") { await openChild(el.dataset.id); return; }
+
+  if (S.busy) return;
+  const child = S.child;
+  const childPath = child ? "/child/" + encodeURIComponent(child.childId) : "";
+  if (act === "reload-child") { await openChild(child.childId); setFlash("Settings reloaded.", "ok"); return; }
+  if (act === "save-settings") {
+    await run(async () => {
+      if (!S.dirty) return;
+      try {
+        const res = await api(childPath + "/settings", { method: "POST", body: S.draft });
+        child.settings = res.settings;
+        setDraft();
+        setFlash("Settings saved and sent to the child phone.", "ok");
+      } catch (err) { if (!(await claimSettingsError(err))) throw err; }
+    });
+    return;
+  }
+  if (act === "add-site") {
+    const v = String(S.pending.site || "").trim();
+    if (!v) return;
+    S.draft.sites = S.draft.sites || [];
+    if (!S.draft.sites.includes(v.toLowerCase()) && S.draft.sites.length < 50) S.draft.sites.push(v.toLowerCase());
+    S.pending.site = ""; S.dirty = true; render(); return;
+  }
+  if (act === "del-site") { S.draft.sites.splice(Number(el.dataset.idx), 1); S.dirty = true; render(); return; }
+  if (act === "add-word") {
+    const v = String(S.pending.word || "").trim().toLowerCase();
+    if (v.length < 3) { setFlash("Words need at least 3 characters.", "err"); render(); return; }
+    S.draft.keywords = S.draft.keywords || [];
+    if (!S.draft.keywords.includes(v) && S.draft.keywords.length < 50) S.draft.keywords.push(v);
+    S.pending.word = ""; S.dirty = true; render(); return;
+  }
+  if (act === "del-word") { S.draft.keywords.splice(Number(el.dataset.idx), 1); S.dirty = true; render(); return; }
+  if (act === "add-allow") {
+    const v = String(S.pending.allow || "").trim().toLowerCase();
+    if (!v) return;
+    const mins = Number($("#allowFor") ? $("#allowFor").value : 0);
+    const until = mins > 0 ? Date.now() + mins * 60000 : null;
+    S.draft.allow = (S.draft.allow || []).filter((a) => a.domain !== v);
+    if (S.draft.allow.length >= 50) S.draft.allow.shift();
+    S.draft.allow.push({ domain: v, until });
+    S.pending.allow = ""; S.dirty = true; render(); return;
+  }
+  if (act === "del-allow") { S.draft.allow.splice(Number(el.dataset.idx), 1); S.dirty = true; render(); return; }
+  if (act === "add-blocked-app" || act === "add-sched-app") {
+    const key = act === "add-blocked-app" ? "blockedApps" : "scheduleApps";
+    const id = el.dataset.id || String(S.pending.blockedApp || "").trim();
+    if (!id) return;
+    S.draft[key] = S.draft[key] || [];
+    if (!S.draft[key].includes(id)) S.draft[key].push(id);
+    S.pending.blockedApp = ""; S.dirty = true; render(); return;
+  }
+  if (act === "del-blocked-app") { S.draft.blockedApps.splice(Number(el.dataset.idx), 1); S.dirty = true; render(); return; }
+  if (act === "del-sched-app") { S.draft.scheduleApps.splice(Number(el.dataset.idx), 1); S.dirty = true; render(); return; }
+  if (act === "add-app-limit") {
+    const id = el.dataset.id;
+    const minsEl = $("#limitMinutes");
+    const mins = Math.max(15, Math.min(720, Math.round(Number(minsEl ? minsEl.value : 30) || 30)));
+    if (!id) { setFlash("Choose an app or type its id first.", "err"); render(); return; }
+    S.draft.appLimits = (S.draft.appLimits || []).filter((l) => l.id !== id);
+    S.draft.appLimits.push({ id, minutes: mins });
+    S.dirty = true; render(); return;
+  }
+  if (act === "del-app-limit") { S.draft.appLimits.splice(Number(el.dataset.idx), 1); S.dirty = true; render(); return; }
+  if (act === "add-extra-schedule") {
+    S.draft.extraSchedules = S.draft.extraSchedules || [];
+    if (S.draft.extraSchedules.length >= 5) return;
+    S.draft.extraSchedules.push({ id: Math.random().toString(36).slice(2, 10), label: "Schedule " + (S.draft.extraSchedules.length + 1), on: true, start: 15 * 60, end: 17 * 60 });
+    S.dirty = true; render(); return;
+  }
+  if (act === "del-extra-schedule") { S.draft.extraSchedules.splice(Number(el.dataset.idx), 1); S.dirty = true; render(); return; }
+  if (act === "answer-request") {
+    await run(async () => {
+      const minutes = el.dataset.allow === "1" && el.dataset.minutes !== "" ? Number(el.dataset.minutes) : null;
+      const allow = el.dataset.allow === "1";
+      try {
+        const res = await api(childPath + "/request", { method: "POST", body: { id: el.dataset.id, allow, minutes } });
+        if (res.settings) { child.settings = res.settings; if (!S.dirty) setDraft(); }
+        await refreshCurrent();
+        setFlash(allow ? "Site allowed and sent to the child phone." : "Request denied.", "ok");
+      } catch (err) { if (err.status === 409) { await refreshCurrent(); setFlash("That request was already answered.", "err"); } else throw err; }
+    });
+    return;
+  }
+  if (act === "answer-event") {
+    await run(async () => {
+      const cid = el.dataset.child || child.childId;
+      try {
+        await api("/child/" + encodeURIComponent(cid) + "/event-request", { method: "POST", body: { eventId: el.dataset.id, allow: el.dataset.allow === "1" } });
+        await refreshCurrent();
+        setFlash("Answer sent to the child phone.", "ok");
+      } catch (err) { if (err.status === 409) { await refreshCurrent(); setFlash("That request was already answered.", "err"); } else throw err; }
+    });
+    return;
+  }
+  if (act === "save-backup") {
+    await run(async () => {
+      const name = ($("#backupName") && $("#backupName").value.trim()) || "Backup";
+      const res = await api(childPath + "/backup", { method: "POST", body: { name } });
+      child.backups = res.backups;
+      setFlash("Backup saved.", "ok");
+    });
+    return;
+  }
+  if (act === "restore-backup") {
+    if (!confirm("Restore this backup? It replaces the child's current settings.")) return;
+    await run(async () => {
+      try {
+        const res = await api(childPath + "/restore", { method: "POST", body: { backupId: el.dataset.id } });
+        child.settings = res.settings;
+        child.backups = res.backups;
+        setDraft();
+        setFlash("Settings restored and sent to the child phone.", "ok");
+      } catch (err) { if (!(await claimSettingsError(err))) throw err; }
+    });
+    return;
+  }
+  if (act === "rename-child") {
+    await run(async () => {
+      const name = ($("#renameInput") && $("#renameInput").value.trim()) || "";
+      if (!name) { setFlash("Enter a name.", "err"); return; }
+      const res = await api(childPath + "/name", { method: "POST", body: { name } });
+      child.name = res.name;
+      await refreshCurrent();
+      setFlash("Name saved.", "ok");
+    });
+    return;
+  }
+  if (act === "set-pin") {
+    await run(async () => {
+      const pin = ($("#pinInput") && $("#pinInput").value.trim()) || "";
+      if (!/^\d{6}$/.test(pin)) { setFlash("Enter a 6-digit PIN.", "err"); return; }
+      await api(childPath + "/pin", { method: "POST", body: { pin } });
+      setFlash("New PIN sent to the child phone.", "ok");
+    });
+    return;
+  }
+  if (act === "unlink-child") {
+    if (!confirm("Unlink " + child.name + "? The child phone loses its link and its stored settings and history are deleted.")) return;
+    await run(async () => {
+      await api(childPath + "/unlink", { method: "POST" });
+      S.child = null; S.draft = null; S.dirty = false;
+      await refreshCurrent();
+      setFlash("Child unlinked.", "ok");
+    });
+    return;
+  }
+  if (act === "redeem-code") {
+    await run(async () => {
+      const code = ($("#redeemInput") && $("#redeemInput").value.trim()) || "";
+      if (!code) return;
+      const res = await api("/family/redeem", { method: "POST", body: { code } });
+      await refreshCurrent();
+      setFlash("Code redeemed. This family now has " + res.maxChildren + " child places.", "ok");
+    });
+    return;
+  }
+  if (act === "invite-parent") {
+    await run(async () => {
+      const email = ($("#inviteInput") && $("#inviteInput").value.trim()) || "";
+      if (!email) return;
+      await api("/family/invite", { method: "POST", body: { email } });
+      await refreshCurrent();
+      setFlash("Invitation sent to " + email + ".", "ok");
+    });
+    return;
+  }
+  if (act === "revoke-invite") {
+    await run(async () => {
+      await api("/family/invites/" + encodeURIComponent(el.dataset.id) + "/revoke", { method: "POST" });
+      await refreshCurrent();
+      setFlash("Invitation revoked.", "ok");
+    });
+    return;
+  }
+  if (act === "reset-parents") {
+    if (!confirm("Remove every other parent phone from this family? This browser stays linked.")) return;
+    await run(async () => {
+      const res = await api("/family/reset-parents", { method: "POST" });
+      await refreshCurrent();
+      setFlash("Removed " + (res.removed || 0) + " other parent device(s).", "ok");
+    });
+    return;
+  }
+  if (act === "delete-family") {
+    if (!confirm("Delete all family data? This cannot be undone.")) return;
+    if (!confirm("Last check: every child link, the account and all settings will be deleted.")) return;
+    await run(async () => {
+      await api("/family/delete", { method: "POST" });
+      clearToken();
+      setFlash("The family and all its data were deleted.", "ok");
+    });
+    return;
+  }
+  if (act === "create-owner-code") {
+    await run(async () => {
+      const extraChildren = Number($("#ocPlaces") && $("#ocPlaces").value);
+      const expiresInDays = Number($("#ocDays") && $("#ocDays").value);
+      const note = ($("#ocNote") && $("#ocNote").value.trim()) || "";
+      const res = await api("/owner/codes", { method: "POST", body: { extraChildren, expiresInDays, note } });
+      S.newCode = res.code;
+      try { const o = await api("/owner/codes"); S.owner = o; } catch (err) {}
+      setFlash("Code made. Copy it now; it is not shown again.", "ok");
+    });
+    return;
+  }
+  if (act === "revoke-owner-code") {
+    if (!confirm("Revoke this code? It cannot be used after this.")) return;
+    await run(async () => {
+      await api("/owner/codes/" + encodeURIComponent(el.dataset.id) + "/revoke", { method: "POST" });
+      try { const o = await api("/owner/codes"); S.owner = o; } catch (err) {}
+      setFlash("Code revoked.", "ok");
+    });
+    return;
+  }
+});
+
+document.addEventListener("change", async (e) => {
+  const el = e.target;
+  if (el.dataset.set && S.draft) {
+    const k = el.dataset.set, t = el.dataset.type;
+    if (t === "bool") S.draft[k] = el.checked;
+    else if (t === "number") S.draft[k] = Math.max(0, Math.round(Number(el.value) || 0));
+    else if (t === "time") S.draft[k] = toMin(el.value);
+    else S.draft[k] = el.value;
+    S.dirty = true;
+    render();
+    return;
+  }
+  if (el.dataset.sched && S.draft && S.draft.extraSchedules) {
+    const s = S.draft.extraSchedules[Number(el.dataset.sched)];
+    if (!s) return;
+    const f = el.dataset.field;
+    if (f === "on") s.on = el.checked;
+    else if (f === "start" || f === "end") s[f] = toMin(el.value);
+    else s[f] = el.value;
+    S.dirty = true;
+    return;
+  }
+  if (el.dataset.alertFilter) {
+    await run(async () => {
+      const filters = {};
+      document.querySelectorAll("[data-alert-filter]").forEach((box) => { filters[box.dataset.alertFilter] = box.checked; });
+      const res = await api("/parent/alerts", { method: "POST", body: { filters } });
+      S.family.alertFilters = res.filters;
+      setFlash("Alert filters saved for this browser.", "ok");
+    });
+    return;
+  }
+  if (el.id === "alertKind") { S.alertKind = el.value; render(); return; }
+  if (el.id === "alertSearch") { S.alertSearch = el.value; render(); return; }
+});
+
+document.addEventListener("input", (e) => {
+  const el = e.target;
+  if (el.dataset.pending) S.pending[el.dataset.pending] = el.value;
+});
+
+document.addEventListener("submit", async (e) => {
+  const form = e.target.closest("form[data-form]");
+  if (!form) return;
+  e.preventDefault();
+  const f = new FormData(form);
+  const mode = form.dataset.form;
+  S.authErr = ""; S.authMsg = "";
+  try {
+    if (mode === "signin") {
+      const email = String(f.get("email") || "").trim();
+      try {
+        const res = await api("/auth/login", { method: "POST", body: { email, password: f.get("password") } });
+        saveToken(res.token, email); S.authMode = "signin";
+        await loadAll(); setFlash(null);
+      } catch (err) {
+        if (err.status === 403 && err.data && err.data.verifyRequired) {
+          S.authMode = "verify"; S.authEmail = email; S.authMsg = err.message;
+        } else throw err;
+      }
+    } else if (mode === "signup") {
+      const email = String(f.get("email") || "").trim();
+      await api("/auth/signup", { method: "POST", body: { email, password: f.get("password"), name: f.get("name") || "" } });
+      S.authEmail = email; S.authMode = "verify"; S.authMsg = "Account made. Enter the code from your email.";
+    } else if (mode === "verify") {
+      const email = String(f.get("email") || "").trim();
+      const res = await api("/auth/verify", { method: "POST", body: { email, code: f.get("code") } });
+      saveToken(res.token, email); S.authMode = "signin";
+      await loadAll(); setFlash(null);
+    } else if (mode === "reset-request") {
+      const email = String(f.get("email") || "").trim();
+      await api("/auth/reset/request", { method: "POST", body: { email } });
+      S.authEmail = email; S.authMode = "reset-code"; S.authMsg = "If the account exists, a reset code was sent.";
+    } else if (mode === "reset-confirm") {
+      const email = String(f.get("email") || "").trim();
+      const res = await api("/auth/reset/confirm", { method: "POST", body: { email, code: f.get("code"), newPassword: f.get("password") } });
+      saveToken(res.token, email); S.authMode = "signin";
+      await loadAll(); setFlash("Password changed and signed in.", "ok");
+    }
+  } catch (err) {
+    S.authErr = (err && err.message) || "Something went wrong.";
+  }
+  render();
+});
+
+(async function start() {
+  if (S.token) {
+    try { await loadAll(); } catch (e) { /* render handles logout on 401 */ }
+  }
+  render();
+})();
+</script>
+</body>
+</html>

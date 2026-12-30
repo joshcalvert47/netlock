@@ -2,6 +2,7 @@ import DeviceActivity
 import FamilyControls
 import Foundation
 import ManagedSettings
+import WidgetKit
 
 /// Runs inside the Screen Time monitor extension. The app registers daily app
 /// limits, the schedule, bedtime mode, the daily device limit and the pause
@@ -27,7 +28,9 @@ final class ActivityMonitor: DeviceActivityMonitor {
         } else if name == "netlock.daily" {
             // A new day: the device budget starts again from zero.
             NetlockShared.clearDailyReached()
+            NetlockShared.recordDailyLimit(minutes: NetlockShared.dailyLimitMinutes)
             clearDaily()
+            WidgetCenter.shared.reloadAllTimelines()
         } else if name.hasPrefix("netlock.bedtime") {
             if !NetlockShared.isPauseActive { applyBedtime() }
         } else if name.hasPrefix("netlock.schedule") {
@@ -52,6 +55,7 @@ final class ActivityMonitor: DeviceActivityMonitor {
             guard let until = NetlockShared.pauseUntil, until <= Date() else { return }
             NetlockShared.setPause(until: nil)
             reapplyRestrictions()
+            WidgetCenter.shared.reloadAllTimelines()
         }
     }
 
@@ -64,6 +68,7 @@ final class ActivityMonitor: DeviceActivityMonitor {
         if event.rawValue == dailyEvent {
             NetlockShared.markDailyReached()
             if !NetlockShared.isPauseActive { applyDaily() }
+            WidgetCenter.shared.reloadAllTimelines()
             return
         }
 

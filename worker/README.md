@@ -109,6 +109,20 @@ existing KV namespace and its data; do only steps 4 to 7.
    node worker/test.mjs
    ```
 
+## Parent web page
+
+Open `https://netlock.jcalv.workers.dev/` in a browser. Sign in with the same
+parent email and password as the app. The page can do everything the parent app
+does except push: change all child settings, answer requests, save and restore
+backups, rename a child, set the child PIN, unlink a child, change alert
+filters, invite other parents, redeem extra-child codes, delete the family and
+use the owner console when signed in as the admin email.
+
+The page is served by the Worker itself, so no extra hosting is needed and the
+existing setup steps do not change. The HTML source is `worker/web/index.html`.
+After you edit it, run `node worker/embed-web.mjs` from the repo root so the
+copy inside `worker/src/index.js` stays in step, then deploy as usual.
+
 ## Pairing a child
 
 1. On the child iPhone, open Netlock → Settings → Family link → Link to a

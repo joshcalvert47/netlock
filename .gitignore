@@ -22,6 +22,11 @@ Android/captures/
 Android/app/google-services.json
 Android/parent/google-services.json
 
-# Xcode user data
+# Xcode build output and user data
+IOS/build/
 *.xcuserstate
 xcuserdata/
+
+# Blocklist feed cache (rebuilt by Scripts/make_blocklist.py)
+Scripts/lists/
+

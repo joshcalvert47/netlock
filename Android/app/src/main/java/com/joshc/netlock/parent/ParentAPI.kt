@@ -378,8 +378,14 @@ object ParentAPI {
         baseUrl = if (cleaned.startsWith("https://") || cleaned.startsWith("http://")) cleaned else DEFAULT_BASE
     }
 
-    suspend fun claimCode(code: String, parentName: String, token: String?): ClaimResult {
+    suspend fun claimCode(
+        code: String,
+        parentName: String,
+        token: String?,
+        fromChildId: String? = null
+    ): ClaimResult {
         val body = JSONObject().put("code", code).put("parentName", parentName)
+        if (!fromChildId.isNullOrBlank()) body.put("fromChildId", fromChildId)
         val data = send("POST", "/pair/claim", token, body)
         val children = data.optJSONArray("children")?.let(::parseChildren)
         return ClaimResult(

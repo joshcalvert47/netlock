@@ -373,6 +373,27 @@ struct ParentSettingsView: View {
                         .font(.system(.caption, weight: .semibold))
                         .foregroundStyle(ParentTheme.body)
                         .fixedSize(horizontal: false, vertical: true)
+
+                    Divider()
+
+                    VStack(spacing: 8) {
+                        if let qr = QRCode.image(from: QRCode.parentWebURL) {
+                            Image(uiImage: qr)
+                                .interpolation(.none)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 144, height: 144)
+                                .padding(8)
+                                .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .accessibilityLabel("QR code for the Netlock parent web page")
+                        }
+                        Text("Scan to open Netlock for parents on a computer")
+                            .font(.system(.caption, weight: .semibold))
+                            .foregroundStyle(ParentTheme.body)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
 
                 Divider()

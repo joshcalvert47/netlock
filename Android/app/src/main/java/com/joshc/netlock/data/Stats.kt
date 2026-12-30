@@ -17,7 +17,21 @@ import java.util.Locale
  * lookups so a busy network does not write preferences on every packet.
  */
 object Stats {
-    data class Day(val day: String, val label: String, val queries: Long, val blocked: Long)
+    data class Day(
+        val day: String,
+        val label: String,
+        val queries: Long,
+        val blocked: Long,
+        val focusMinutes: Int = 0,
+        val focusSessions: Int = 0,
+        val limitMinutes: Int = 0,
+        val screenMinutes: Int = 0,
+        val usageMeasured: Boolean = false
+    ) {
+        /** A day meets the goal when a daily limit is set and screen time stayed under it. */
+        val goalMet: Boolean
+            get() = limitMinutes > 0 && usageMeasured && screenMinutes <= limitMinutes
+    }
     data class HostCount(val host: String, val count: Long)
     data class Comparison(val thisWeek: Long, val lastWeek: Long)
 
@@ -103,6 +117,56 @@ object Stats {
         context?.let { com.joshc.netlock.widget.NetlockWidget.update(it) }
     }
 
+    /** Adds one finished focus session to today's record. */
+    @Synchronized
+    fun recordFocus(minutes: Int) {
+        if (!::prefs.isInitialized || minutes <= 0) return
+        val all = readAll()
+        val today = dayFormat.format(Date())
+        val entry = all.optJSONObject(today) ?: JSONObject()
+        entry.put("f", entry.optInt("f") + minutes)
+        entry.put("fs", entry.optInt("fs") + 1)
+        all.put(today, entry)
+        prefs.edit().putString(KEY, all.toString()).apply()
+        _flow.value = recent()
+    }
+
+    /** Stores today's whole-device screen time and daily limit for the week goal. */
+    @Synchronized
+    fun recordDailyGoal(screenMinutes: Int, limitMinutes: Int, measured: Boolean) {
+        if (!::prefs.isInitialized) return
+        val all = readAll()
+        val today = dayFormat.format(Date())
+        val entry = all.optJSONObject(today) ?: JSONObject()
+        val limit = limitMinutes.coerceAtLeast(0)
+        val screen = screenMinutes.coerceAtLeast(0)
+        val changed = (entry.optInt("lim") != limit && (limit > 0 || entry.has("lim"))) ||
+            (measured && (entry.optInt("su") != screen || !entry.optBoolean("u", false) || entry.optInt("lim") != limit))
+        if (!changed) return
+        entry.put("lim", limit)
+        if (measured) {
+            entry.put("su", screen)
+            entry.put("u", true)
+        }
+        all.put(today, entry)
+        prefs.edit().putString(KEY, all.toString()).apply()
+        _flow.value = recent()
+    }
+
+    /** Days in a row that met the goal, ending today or yesterday. */
+    fun goalStreak(): Int {
+        val days = recent(14)
+        var index = days.lastIndex
+        // Today is still in progress, so a not-yet-met today does not break the streak.
+        if (index >= 0 && !days[index].goalMet) index -= 1
+        var streak = 0
+        while (index >= 0 && days[index].goalMet) {
+            streak += 1
+            index -= 1
+        }
+        return streak
+    }
+
     /** The last `days` days, oldest first, with zero days filled in. */
     fun recent(days: Int = 7): List<Day> {
         val all = if (::prefs.isInitialized) readAll() else JSONObject()
@@ -119,7 +183,12 @@ object Stats {
                     day = key,
                     label = labelFormat.format(copy.time),
                     queries = entry?.optLong("q") ?: 0L,
-                    blocked = entry?.optLong("b") ?: 0L
+                    blocked = entry?.optLong("b") ?: 0L,
+                    focusMinutes = entry?.optInt("f") ?: 0,
+                    focusSessions = entry?.optInt("fs") ?: 0,
+                    limitMinutes = entry?.optInt("lim") ?: 0,
+                    screenMinutes = entry?.optInt("su") ?: 0,
+                    usageMeasured = entry?.optBoolean("u", false) ?: false
                 )
             )
         }

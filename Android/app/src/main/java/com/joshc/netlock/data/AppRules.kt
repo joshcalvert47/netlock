@@ -203,7 +203,11 @@ object AppRules {
     /** Whole-device daily limit in minutes from the parent phone. 0 is off. */
     var parentDailyLimit: Int
         get() = if (::prefs.isInitialized) prefs.getInt("parentDailyLimit", 0) else 0
-        set(value) = prefs.edit().putInt("parentDailyLimit", value.coerceIn(0, 720)).apply()
+        set(value) {
+            val clean = value.coerceIn(0, 720)
+            prefs.edit().putInt("parentDailyLimit", clean).apply()
+            context?.let { com.joshc.netlock.widget.NetlockWidget.update(it) }
+        }
 
     /** True when the parent's whole-device limit has been used up today. */
     fun parentDailyLimitReached(context: Context): Boolean {

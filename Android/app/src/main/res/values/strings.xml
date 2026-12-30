@@ -424,9 +424,28 @@
     <string name="pin_limits_title">Enter your parent PIN to change app limits.</string>
     <string name="pin_schedule_title">Enter your parent PIN to change the app schedule.</string>
 
+    <!-- Your week (child) -->
+    <string name="week_title">Your week</string>
+    <string name="week_footer">A day counts when a daily limit is set and you stay under it. Focus time is the time you chose to focus. Kept on this phone only.</string>
+    <string name="week_screen_time_today">Screen time today</string>
+    <string name="week_screen_time_value">%1$d of %2$d min</string>
+    <string name="week_limit_only">Limit %1$d min</string>
+    <string name="week_day_inside">%1$s: inside the daily limit</string>
+    <string name="week_day_over">%1$s: daily limit reached</string>
+    <string name="week_day_no_limit">%1$s: no daily limit</string>
+    <string name="week_days_inside">Days inside the limit</string>
+    <string name="week_days_count">%1$d of 7</string>
+    <string name="week_no_limit">No limit set</string>
+    <string name="week_focus_this_week">Focus this week</string>
+    <string name="week_focus_value">%1$d min, %2$d sessions</string>
+    <string name="week_focus_none">None yet</string>
+    <string name="week_goal_streak">Goal streak</string>
+    <string name="week_streak_value">%1$d days in a row</string>
+    <string name="week_open_limits">Open time limits</string>
+
     <!-- Widget -->
     <string name="widget_label">Netlock status</string>
-    <string name="widget_description">Shows protection status and today\'s blocked count.</string>
+    <string name="widget_description">Shows protection status, today\'s blocked count and the daily limit.</string>
     <string name="widget_not_set_up">Not set up</string>
     <string name="widget_protected">Protected</string>
     <string name="widget_paused">Paused</string>
@@ -435,6 +454,12 @@
     <string name="widget_off">Off</string>
     <string name="widget_blocked_today">%1$d blocked today</string>
     <string name="widget_hint">Tap to open Netlock</string>
+    <string name="widget_limit_usage">Screen time: %1$d of %2$d min today</string>
+    <string name="widget_limit_reached">Daily limit reached</string>
+    <string name="widget_limit_only">Daily limit: %1$d min</string>
+    <string name="widget_paused_detail">Paused until you resume</string>
+    <string name="widget_reconnect_in">Reconnecting in %1$d min</string>
+    <string name="widget_quiet_hours">Paused during quiet hours</string>
 
     <!-- Report detail -->
     <string name="report_last_week">Last week</string>
@@ -482,6 +507,8 @@
     <string name="family_setup_body">Tap the button to get an 8-character code. Type that code on the parent phone in Netlock (Parent mode).</string>
     <string name="family_get_code">Get Link Code</string>
     <string name="family_getting_code">Getting a code…</string>
+    <string name="family_qr_description">QR code with the link code</string>
+    <string name="family_qr_hint">A parent can scan this code in the parent app.</string>
     <string name="family_code_title">Enter this code on the parent phone</string>
     <string name="family_waiting">Waiting for a parent to enter the code…</string>
     <string name="family_expires_in">Code expires in %1$s</string>

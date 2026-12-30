@@ -8,6 +8,8 @@
 	</array>
 	<key>FamilyServerURL</key>
 	<string></string>
+	<key>NSCameraUsageDescription</key>
+	<string>Netlock uses the camera to scan the QR code shown on the child phone.</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>googlechrome</string>

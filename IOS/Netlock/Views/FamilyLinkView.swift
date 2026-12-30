@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The sheet a parent uses on the child phone to link it to their own phone.
 /// It shows the 8-character code and a live countdown. Once linked, the child
@@ -143,6 +144,26 @@ struct FamilyLinkSheet: View {
                 .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .textSelection(.enabled)
                 .accessibilityLabel("Link code \((family.linkCode ?? "").map(String.init).joined(separator: " "))")
+
+            if let code = family.linkCode, family.codeSecondsLeft > 0,
+               let qr = QRCode.pairImage(for: code) {
+                VStack(spacing: 8) {
+                    Image(uiImage: qr)
+                        .interpolation(.none)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 176, height: 176)
+                        .padding(10)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .accessibilityLabel("Link code QR image")
+                    Text("Scan this with the parent phone, or type the code.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.body)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity)
+            }
 
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 HStack(spacing: 8) {

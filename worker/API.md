@@ -92,11 +92,27 @@ login returns 503.
 - `POST /pair/start` body `{ name, platform: "ios"|"android", model, settings? }`
   -> `{ childId, secret, code, expiresIn }`. Rate limit 10/hour per IP (429).
   Unclaimed records expire after 24 hours.
-- `POST /pair/claim` body `{ code, parentName? }` with a required parent
+- `POST /pair/claim` body `{ code, parentName?, fromChildId? }` with a required parent
   bearer -> `{ token, expiresAt, familyId, childId, child, children }`.
   No bearer: 403 "Create a parent account or sign in first." 5 guesses per code
   (429), 20 wrong codes/hour per IP (429), 409 when another claim is using the
   code at the same time, 404 wrong/expired.
+  Optional `fromChildId` moves a child to a new phone: when that child is in the
+  same family, its settings, backups, 7-day report and installed apps are copied
+  to the new child, the old phone gets an unlink push and the old record is
+  deleted. A move does not need a free child place. An unknown id is ignored.
+
+### Parent web page
+- `GET /` and `GET /parent` -> the parent web page (HTML). It uses the same
+  parent endpoints below with the bearer token from `/auth/login`. It can sign
+  up, verify email, sign in, reset the password, list and open children, change
+  every child setting, answer site and change requests, save and restore
+  backups, rename a child, set a child PIN, unlink a child, manage alerts,
+  invite or remove parents, redeem extra-child codes, delete the family and
+  (for the admin email account) make and revoke owner codes. No push support in
+  the browser.
+- Source: `worker/web/index.html`. After editing it, run
+  `node worker/embed-web.mjs` to copy it into `worker/src/index.js`.
 
 ### Parent
 - `GET /children` -> `{ familyId, expiresAt, renewSoon, alertFilters, extraChildren, maxChildren, childCount, children }`.

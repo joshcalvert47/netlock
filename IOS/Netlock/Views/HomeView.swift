@@ -89,6 +89,9 @@ struct HomeView: View {
 
                 weeklyCard
                     .cardEntrance(index: 7)
+
+                weekReportCard
+                    .cardEntrance(index: 7)
             }
             .refreshable { await model.reload() }
             .pinGate($pinRequest)
@@ -286,6 +289,96 @@ struct HomeView: View {
                 isOn: nil
             )
         }
+    }
+
+    /// The child's own week: days inside the daily limit and focus sessions.
+    /// Kept on this phone only.
+    private var weekReportCard: some View {
+        let days = model.weekActivity
+        let focusMinutes = days.reduce(0) { $0 + $1.focusMinutes }
+        let focusSessions = days.reduce(0) { $0 + $1.focusSessions }
+        let metDays = days.filter { $0.goalMet }.count
+        let hasLimit = days.contains { $0.limitMinutes > 0 }
+        let goal = NetlockShared.dailyGoalMinutes
+
+        return CardGroup(
+            title: "Your week",
+            footer: "A day counts when a daily limit is set and you stay under it. Focus time is the time you chose to focus. Kept on this phone only."
+        ) {
+            HStack(alignment: .center, spacing: 8) {
+                ForEach(days) { day in
+                    VStack(spacing: 6) {
+                        Image(systemName: daySymbol(day))
+                            .font(.system(.body, weight: .semibold))
+                            .foregroundStyle(dayColor(day))
+                        Text(day.label)
+                            .font(.system(.caption2, weight: .semibold))
+                            .foregroundStyle(Theme.body)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(dayAccessibility(day))
+                }
+            }
+
+            Divider()
+
+            StatusRow(
+                symbol: "target",
+                title: "Screen time goal",
+                value: "\(goal) min a day",
+                isOn: nil
+            )
+
+            Divider()
+
+            StatusRow(
+                symbol: "checkmark.seal.fill",
+                title: "Days inside the limit",
+                value: hasLimit ? "\(metDays) of 7" : "No limit set",
+                isOn: metDays > 0
+            )
+
+            Divider()
+
+            StatusRow(
+                symbol: "timer",
+                title: "Focus this week",
+                value: focusSessions > 0
+                    ? "\(focusMinutes) min, \(focusSessions) \(focusSessions == 1 ? "session" : "sessions")"
+                    : "None yet",
+                isOn: nil
+            )
+
+            if model.weekGoalStreak > 0 {
+                Divider()
+
+                StatusRow(
+                    symbol: "flame.fill",
+                    title: "Goal streak",
+                    value: "\(model.weekGoalStreak) \(model.weekGoalStreak == 1 ? "day" : "days") in a row",
+                    isOn: true
+                )
+            }
+        }
+    }
+
+    private func daySymbol(_ day: NetlockShared.DayPlan) -> String {
+        if day.goalMet { return "checkmark.circle.fill" }
+        if day.limitMinutes > 0 { return "xmark.circle" }
+        return "minus.circle"
+    }
+
+    private func dayColor(_ day: NetlockShared.DayPlan) -> Color {
+        if day.goalMet { return Theme.accent }
+        if day.limitMinutes > 0 { return Theme.red }
+        return Theme.body.opacity(0.5)
+    }
+
+    private func dayAccessibility(_ day: NetlockShared.DayPlan) -> String {
+        if day.goalMet { return "\(day.label): inside the daily limit" }
+        if day.limitMinutes > 0 { return "\(day.label): daily limit reached" }
+        return "\(day.label): no daily limit"
     }
 
     /// One pause action for every timed restriction: app limits, schedules and

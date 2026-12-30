@@ -221,6 +221,20 @@ private fun CodeCard(family: FamilyLink.State, now: Long, onCancel: () -> Unit) 
                 )
             }
         }
+        QrCodeImage(
+            text = "netlock-pair:${family.linkCode.orEmpty()}",
+            size = 180.dp,
+            contentDescription = stringResource(R.string.family_qr_description),
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        )
+        Text(
+            stringResource(R.string.family_qr_hint),
+            color = p.body,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
         Text(
             if (secondsLeft > 0) stringResource(R.string.family_expires_in, countdown)
             else stringResource(R.string.family_expired),

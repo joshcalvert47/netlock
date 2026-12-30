@@ -753,11 +753,22 @@ struct ParentAPI {
         baseURL = url
     }
 
-    func claim(code: String, parentName: String, token: String?) async throws -> ClaimResponse {
-        let body: [String: Any] = [
+    /// Claims a code shown on a child phone. When `fromChildId` is a child in
+    /// the same family, the server copies that child's settings, backups, week
+    /// report and installed apps to the new phone and removes the old child.
+    func claim(
+        code: String,
+        parentName: String,
+        token: String?,
+        fromChildId: String? = nil
+    ) async throws -> ClaimResponse {
+        var body: [String: Any] = [
             "code": code,
             "parentName": parentName,
         ]
+        if let fromChildId, !fromChildId.isEmpty {
+            body["fromChildId"] = fromChildId
+        }
         let data = try await send("POST", "/pair/claim", token: token, body: body)
         return try JSONDecoder().decode(ClaimResponse.self, from: data)
     }

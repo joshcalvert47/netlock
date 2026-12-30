@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 
@@ -664,6 +665,8 @@ struct AddChildView: View {
     @State private var code = ""
     @State private var parentName = FamilyLinkController.deviceName
     @State private var isWorking = false
+    @State private var fromChildId: String?
+    @State private var showScanner = false
 
     var body: some View {
         ScrollView {
@@ -671,7 +674,7 @@ struct AddChildView: View {
                 ParentSheetHeader(symbol: "person.badge.plus", title: "Add a Child") { dismiss() }
 
                 ParentCardGroup(title: "Code from the child phone") {
-                    Text("On the child's phone, open Netlock, go to Settings, then Family link, then Link to a Parent. Type the 8-character code here.")
+                    Text("On the child's phone, open Netlock, go to Settings, then Family link, then Link to a Parent. Type the 8-character code here, or scan the QR code shown under it.")
                         .font(.footnote)
                         .foregroundStyle(ParentTheme.body)
                         .fixedSize(horizontal: false, vertical: true)
@@ -694,6 +697,30 @@ struct AddChildView: View {
                             let cleaned = value.uppercased().filter { $0.isLetter || $0.isNumber }
                             code = String(cleaned.prefix(8))
                         }
+
+                    Button {
+                        showScanner = true
+                    } label: {
+                        Label("Scan QR Code", systemImage: "qrcode.viewfinder")
+                    }
+                    .buttonStyle(ParentGlassButtonStyle(prominent: false))
+                }
+
+                if !model.children.isEmpty {
+                    ParentCardGroup(title: "Move a child to a new phone") {
+                        Text("New phone? Keep the same settings, backups and week report. The old phone is removed from the family.")
+                            .font(.footnote)
+                            .foregroundStyle(ParentTheme.body)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Divider()
+
+                        copyOption("Nothing", id: nil)
+                        ForEach(model.children) { child in
+                            Divider()
+                            copyOption(child.name, id: child.childId)
+                        }
+                    }
                 }
 
                 ParentCardGroup(title: "This parent phone") {
@@ -718,7 +745,11 @@ struct AddChildView: View {
                 Button {
                     Task {
                         isWorking = true
-                        let ok = await model.claim(code: code, parentName: parentName)
+                        let ok = await model.claim(
+                            code: code,
+                            parentName: parentName,
+                            fromChildId: fromChildId
+                        )
                         isWorking = false
                         if ok { dismiss() }
                     }
@@ -742,6 +773,32 @@ struct AddChildView: View {
         }
         .parentThemeBackdrop()
         .presentationDetents([.large])
+        .sheet(isPresented: $showScanner) {
+            QRScanSheet { scanned in
+                code = scanned
+            }
+        }
+    }
+
+    /// One choice in the copy-settings list: a child name, or "Nothing".
+    private func copyOption(_ title: String, id: String?) -> some View {
+        Button {
+            fromChildId = id
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: fromChildId == id ? "checkmark.circle.fill" : "circle")
+                    .font(.system(.title3, weight: .semibold))
+                    .foregroundStyle(fromChildId == id ? ParentTheme.accent : ParentTheme.body)
+                Text(title)
+                    .font(.system(.callout, weight: .semibold))
+                    .foregroundStyle(ParentTheme.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(fromChildId == id ? .isSelected : [])
     }
 }
 
@@ -1245,5 +1302,234 @@ struct ForgotPasswordView: View {
             .buttonStyle(ParentGlassButtonStyle(prominent: false))
             .disabled(isWorking)
         }
+    }
+}
+
+// MARK: - QR scanner
+
+/// A sheet that scans a Netlock link QR code with the camera. It reads only
+/// codes that start with `netlock-pair:` and hands the 8-character code back.
+struct QRScanSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let onCode: (String) -> Void
+
+    private enum Status: Equatable {
+        case checking
+        case scanning
+        case denied
+        case unavailable
+    }
+
+    @State private var status: Status = .checking
+    @State private var handled = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch status {
+                case .checking:
+                    ProgressView("Opening camera…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .denied:
+                    messageView(
+                        symbol: "camera.fill",
+                        title: "Camera is off",
+                        text: "Netlock needs the camera to scan the QR code on the child phone. Turn on camera access for Netlock in Settings, or type the 8-character code instead."
+                    ) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            Button("Open Settings") {
+                                UIApplication.shared.open(url)
+                            }
+                            .buttonStyle(ParentGlassButtonStyle())
+                        }
+                    }
+                case .unavailable:
+                    messageView(
+                        symbol: "camera.fill",
+                        title: "Camera not available",
+                        text: "This device cannot use the camera here. Type the 8-character code instead."
+                    ) { EmptyView() }
+                case .scanning:
+                    ZStack {
+                        QRScannerView { text in
+                            handle(text)
+                        }
+                        .ignoresSafeArea()
+
+                        VStack {
+                            Spacer(minLength: 0)
+                            Text("Point the camera at the QR code on the child phone.")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .multilineTextAlignment(.center)
+                                .padding(12)
+                                .background(
+                                    Color.black.opacity(0.6),
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                )
+                                .padding(20)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Scan QR Code")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+            .task { checkAccess() }
+        }
+    }
+
+    @ViewBuilder
+    private func messageView<Actions: View>(
+        symbol: String,
+        title: String,
+        text: String,
+        @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        VStack(spacing: 16) {
+            ParentSymbolTile(symbol: symbol, tint: ParentTheme.accent)
+            Text(title)
+                .font(.system(.title3, weight: .bold))
+                .foregroundStyle(ParentTheme.ink)
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(ParentTheme.body)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            actions()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func checkAccess() {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            status = AVCaptureDevice.default(for: .video) == nil ? .unavailable : .scanning
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { granted in
+                Task { @MainActor in
+                    if !granted {
+                        status = .denied
+                    } else {
+                        status = AVCaptureDevice.default(for: .video) == nil ? .unavailable : .scanning
+                    }
+                }
+            }
+        default:
+            status = .denied
+        }
+    }
+
+    private func handle(_ text: String) {
+        guard !handled, let code = QRCode.pairCode(from: text) else { return }
+        handled = true
+        onCode(code)
+        dismiss()
+    }
+}
+
+/// The camera preview and QR detection for `QRScanSheet`.
+struct QRScannerView: UIViewControllerRepresentable {
+    let onText: (String) -> Void
+
+    func makeUIViewController(context: Context) -> QRScannerController {
+        let controller = QRScannerController()
+        controller.onText = onText
+        return controller
+    }
+
+    func updateUIViewController(_ controller: QRScannerController, context: Context) {
+        controller.onText = onText
+    }
+}
+
+final class QRScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+    var onText: ((String) -> Void)?
+
+    private let session = AVCaptureSession()
+    private let queue = DispatchQueue(label: "com.joshc.Netlock.qr")
+    private var previewLayer: AVCaptureVideoPreviewLayer?
+    private var configured = false
+    private var lastText = ""
+    private var lastSent = Date.distantPast
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        configure()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        previewLayer?.frame = view.bounds
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        start()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        queue.async { [session] in
+            if session.isRunning { session.stopRunning() }
+        }
+    }
+
+    private func configure() {
+        guard !configured,
+              let device = AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: device),
+              session.canAddInput(input)
+        else { return }
+        session.beginConfiguration()
+        session.addInput(input)
+        let output = AVCaptureMetadataOutput()
+        guard session.canAddOutput(output) else {
+            session.commitConfiguration()
+            return
+        }
+        session.addOutput(output)
+        output.setMetadataObjectsDelegate(self, queue: .main)
+        if output.availableMetadataObjectTypes.contains(.qr) {
+            output.metadataObjectTypes = [.qr]
+        }
+        session.commitConfiguration()
+        configured = true
+
+        let layer = AVCaptureVideoPreviewLayer(session: session)
+        layer.videoGravity = .resizeAspectFill
+        layer.frame = view.bounds
+        view.layer.addSublayer(layer)
+        previewLayer = layer
+    }
+
+    private func start() {
+        guard configured else { return }
+        queue.async { [session] in
+            if !session.isRunning { session.startRunning() }
+        }
+    }
+
+    func metadataOutput(
+        _ output: AVCaptureMetadataOutput,
+        didOutput metadataObjects: [AVMetadataObject],
+        from connection: AVCaptureConnection
+    ) {
+        guard let object = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+              object.type == .qr,
+              let text = object.stringValue,
+              QRCode.pairCode(from: text) != nil
+        else { return }
+        let now = Date()
+        if text == lastText, now.timeIntervalSince(lastSent) < 2 { return }
+        lastText = text
+        lastSent = now
+        onText?(text)
     }
 }

@@ -251,7 +251,13 @@ extra-child codes. A parent phone redeems a code in Settings to add 1 to 100
 places to its family. Codes never give owner access. Parent tools include
 alert filters, a 7-day report, settings backups, extra schedule windows, app
 category blocks and request history. Child tools include request templates,
-asking for 15 more minutes, a daily screen-time goal and focus mode. It uses the
+asking for 15 more minutes, a daily screen-time goal, focus mode and a "Your
+week" view. The child phone shows a QR code for the link code, and the parent
+app can scan it. To move a child to a new phone, claim the new phone's code in
+the parent app and pick the old child under "Copy settings from": the settings,
+backups, report and app list move over and the old phone is unlinked. Parents
+can also open `https://netlock.jcalv.workers.dev/` in a browser to do the same
+settings work from a computer. It uses the
 same card, tab bar and colour design as the child app.
 
 Setup:

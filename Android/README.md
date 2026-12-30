@@ -21,12 +21,10 @@ Modules:
 Build both from the `Android/` folder:
 
 ```
-gradle :app:assembleDebug :parent:assembleDebug
+./gradlew :app:assembleDebug :parent:assembleDebug
 ```
 
-The Gradle wrapper JAR is not committed. Android Studio supplies it. From a
-terminal with Gradle installed, run `gradle wrapper` once in `Android/`, then
-`./gradlew assembleDebug`.
+The Gradle wrapper is committed, so you do not need Gradle installed.
 
 ## What works
 

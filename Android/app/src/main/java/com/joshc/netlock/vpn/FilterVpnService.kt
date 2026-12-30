@@ -106,6 +106,7 @@ class FilterVpnService : VpnService() {
                 Reconnect.cancel(this)
                 EventLog.log("filter", "Filter paused for another VPN")
                 stopFilter()
+                com.joshc.netlock.widget.NetlockWidget.update(this)
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -117,6 +118,7 @@ class FilterVpnService : VpnService() {
                 Reconnect.cancel(this)
                 EventLog.log("filter", "Filter turned off")
                 stopFilter()
+                com.joshc.netlock.widget.NetlockWidget.update(this)
                 stopSelf()
                 return START_NOT_STICKY
             }
