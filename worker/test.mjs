@@ -383,6 +383,29 @@ check(
     upstreamAnswers = [cnameAnswer("blocksite.example")];
     const hidden = await doh("tracker.example");
     check("DoH refuses a clean name that points at a blocked host", rcodeOf(await answerBytes(hidden)) === 3);
+
+    const gamblingHosts = readFileSync(new URL("../IOS/NetlockVPN/gambling.txt", import.meta.url), "utf8")
+      .split("\n")
+      .map((line) => line.trim().toLowerCase())
+      .filter((line) => line && !line.startsWith("#"));
+    upstreamAnswers = [];
+    const gamblingHost = gamblingHosts[Math.floor(gamblingHosts.length / 2)];
+    const blockedGambling = await doh(gamblingHost, PROFILE_TOKEN);
+    check("DoH blocks a gambling host by default", rcodeOf(await answerBytes(blockedGambling)) === 3);
+    await call("POST", "/profile/rules", {
+      body: {
+        token: PROFILE_TOKEN,
+        domains: ["blocksite.example"],
+        keywords: ["customword"],
+        allowedSites: [{ domain: "oksite.example", until: null }],
+        gambling: false,
+      },
+    });
+    const openGambling = await doh(gamblingHost, PROFILE_TOKEN);
+    check(
+      "DoH lets a gambling host pass when the phone turned the gambling filter off",
+      rcodeOf(await answerBytes(openGambling)) === 0
+    );
   } finally {
     globalThis.fetch = realFetch;
   }
@@ -566,6 +589,7 @@ const extrasDefault = await childCall("GET", "/sync", childExtras);
 check(
   "new settings fields have defaults",
   extrasDefault.data.settings.dailyLimit === 0 &&
+    extrasDefault.data.settings.gamblingFilter === true &&
     extrasDefault.data.settings.keepEssentials === true &&
     extrasDefault.data.settings.allowOtherVPN === false &&
     extrasDefault.data.settings.denyRemoval === true &&
@@ -573,11 +597,12 @@ check(
 );
 const extrasSave = await call("POST", `/child/${childExtras.childId}/settings`, {
   token: otherToken,
-  body: { dailyLimit: 5, keepEssentials: false, allowOtherVPN: true, denyRemoval: false, denyInstalls: false },
+  body: { dailyLimit: 5, gamblingFilter: false, keepEssentials: false, allowOtherVPN: true, denyRemoval: false, denyInstalls: false },
 });
 check(
   "new settings fields are saved and clamped",
   extrasSave.data.settings.dailyLimit === 15 &&
+    extrasSave.data.settings.gamblingFilter === false &&
     extrasSave.data.settings.keepEssentials === false &&
     extrasSave.data.settings.allowOtherVPN === true &&
     extrasSave.data.settings.denyRemoval === false &&

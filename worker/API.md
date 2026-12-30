@@ -224,16 +224,19 @@ builds both get pushes.
 - `GET /profile/netlock-dns.mobileconfig?t=<token>` -> same profile, but DNS
   goes to that phone's NextDNS profile at `https://dns.nextdns.io/<id>`. The
   Worker is never in the DNS path, so DNS load cannot overload it. NextDNS
-  blocks adult sites through its `porn` category, plus the phone's blocked
-  sites and allowed sites. Without `NEXTDNS_API_KEY` the answer is the same as
-  the no-token profile (Cloudflare for Families only). `token` is 32 to 64 hex
-  characters.
-- `POST /profile/rules` body `{ token, domains?, keywords?, allowedSites? }`
+  blocks adult sites through its `porn` category and gambling sites through its
+  `gambling` category, plus the phone's blocked sites and allowed sites.
+  Without `NEXTDNS_API_KEY` the answer is the same as the no-token profile
+  (Cloudflare for Families only). `token` is 32 to 64 hex characters.
+- `POST /profile/rules` body `{ token, domains?, keywords?, allowedSites?, gambling? }`
   -> `{ ok: true, domains, keywords, allowedSites }`. Stores up to 50 of each
   for the token and copies the domains to the phone's NextDNS denylist and
   allowlist. `allowedSites` entries are `{ domain, until }` with `until` in
-  ms since 1970, or `null` for always. Bad token or body: 400. `keywords` are
-  kept for the filter VPN; DNS cannot match part of a name.
+  ms since 1970, or `null` for always. `gambling` (boolean, default true) says
+  whether the phone's gambling filter is on: the NextDNS `gambling` category
+  and the Worker's `/dns-query` bundled gambling list follow it. Bad token or
+  body: 400. `keywords` are kept for the filter VPN; DNS cannot match part of
+  a name.
 - `GET /dns-query?t=<token>&dns=<base64url>` and `POST /dns-query?t=<token>`
   (body = `application/dns-message`) -> `application/dns-message`. Kept for
   profiles installed before the move to NextDNS; current profiles do not call

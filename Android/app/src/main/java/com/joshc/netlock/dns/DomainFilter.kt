@@ -14,19 +14,22 @@ import com.joshc.netlock.data.Keywords
 class DomainFilter internal constructor(
     private val base: Set<String>,
     private val allowed: Set<String>,
-    private val bypass: Set<String> = emptySet()
+    private val bypass: Set<String> = emptySet(),
+    private val gambling: Set<String> = emptySet()
 ) {
     /**
      * The extra sites and the keywords are always applied. The bundled adult
-     * list is applied only while [adult] is true, so the VPN's URL blocker keeps
-     * working when the adult layer is switched off.
+     * list is applied only while [adult] is true, and the gambling list only
+     * while [gamblingOn] is true, so the VPN's URL blocker keeps working when a
+     * layer is switched off.
      */
     fun blocks(
         host: String,
         extra: List<String>,
         keywords: List<String> = emptyList(),
         adult: Boolean = true,
-        allowedExtra: List<String> = emptyList()
+        allowedExtra: List<String> = emptyList(),
+        gamblingOn: Boolean = true
     ): Boolean {
         var name = host.lowercase().removeSuffix(".")
         if (name.isEmpty()) return false
@@ -46,6 +49,7 @@ class DomainFilter internal constructor(
             if (bypass.contains(name)) return true
             if (extra.contains(name)) return true
             if (adult && base.contains(name)) return true
+            if (gamblingOn && gambling.contains(name)) return true
 
             val dot = name.indexOf('.')
             if (dot < 0) return false
@@ -155,10 +159,20 @@ class DomainFilter internal constructor(
                     }
                 }
             }
+            val gambling = HashSet<String>(25_000)
+            context.assets.open("gambling.txt").bufferedReader().useLines { lines ->
+                for (line in lines) {
+                    val trimmed = line.trim()
+                    if (trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
+                        gambling.add(trimmed.lowercase())
+                    }
+                }
+            }
             return DomainFilter(
                 base = base,
                 allowed = allowed.map { it.lowercase() }.toSet() + installDomains,
-                bypass = bypass
+                bypass = bypass,
+                gambling = gambling
             )
         }
     }

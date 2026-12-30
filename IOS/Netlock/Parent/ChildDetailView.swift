@@ -645,6 +645,18 @@ struct ChildDetailView: View {
                 )
             )
 
+            Divider()
+
+            ParentCardToggle(
+                symbol: "dice.fill",
+                title: "Gambling filter",
+                subtitle: "Blocks betting and casino sites",
+                isOn: Binding(
+                    get: { draft.gamblingFilter },
+                    set: { value in set { $0.gamblingFilter = value } }
+                )
+            )
+
             if child.platform != "android" {
                 Divider()
 

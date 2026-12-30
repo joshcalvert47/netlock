@@ -38,6 +38,7 @@ struct ExtraSchedule: Codable, Equatable, Hashable, Identifiable {
 /// The settings a parent phone can change on one child phone.
 struct ChildSettings: Codable, Equatable {
     var adultFilter: Bool
+    var gamblingFilter: Bool
     var skinMask: Bool
     var filterVpn: Bool
     var safeSearch: Bool
@@ -67,6 +68,7 @@ struct ChildSettings: Codable, Equatable {
 
     static let defaults = ChildSettings(
         adultFilter: true,
+        gamblingFilter: true,
         skinMask: true,
         filterVpn: true,
         safeSearch: true,
@@ -97,6 +99,7 @@ struct ChildSettings: Codable, Equatable {
 
     init(
         adultFilter: Bool,
+        gamblingFilter: Bool = true,
         skinMask: Bool,
         filterVpn: Bool,
         safeSearch: Bool,
@@ -125,6 +128,7 @@ struct ChildSettings: Codable, Equatable {
         updatedAt: Double?
     ) {
         self.adultFilter = adultFilter
+        self.gamblingFilter = gamblingFilter
         self.skinMask = skinMask
         self.filterVpn = filterVpn
         self.safeSearch = safeSearch
@@ -158,6 +162,7 @@ struct ChildSettings: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         adultFilter = try c.decodeIfPresent(Bool.self, forKey: .adultFilter) ?? true
+        gamblingFilter = try c.decodeIfPresent(Bool.self, forKey: .gamblingFilter) ?? true
         skinMask = try c.decodeIfPresent(Bool.self, forKey: .skinMask) ?? true
         filterVpn = try c.decodeIfPresent(Bool.self, forKey: .filterVpn) ?? true
         safeSearch = try c.decodeIfPresent(Bool.self, forKey: .safeSearch) ?? true

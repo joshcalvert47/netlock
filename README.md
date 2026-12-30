@@ -112,7 +112,8 @@ resolver.
   everything else keeps its normal path and filtering costs no throughput.
 - Blocked names are answered by the extension itself with `NXDOMAIN` — no request leaves
   the iPhone for them. The list is `IOS/NetlockVPN/blocklist.txt`, plus the sites the
-  parent adds.
+  parent adds. The gambling list (`IOS/NetlockVPN/gambling.txt`) is checked the same
+  way while the Gambling filter is on.
 - Everything else is resolved over **DoH** to Cloudflare for Families
   (`DoHProvider.standard`), with a plain-DNS retry to the same resolver if HTTPS fails.
   The resolver filters as well, so the bundled list can stay a size that fits in memory.
@@ -296,7 +297,7 @@ What the parent app can see and change for each child:
 
 - State: filter on or off, paused, Screen Time access off, PIN set, blocked and
   lookup counts today, leak check, app version, last seen.
-- Adult content filter and Safari skin filter.
+- Adult content filter, gambling filter and Safari skin filter.
 - Quiet hours (bedtime mode) with start and end times, plus the restriction
   pause, the whole-device daily screen time limit (15–720 minutes), keep Phone
   and Messages usable, allow other VPNs for 1 hour, stop Netlock from being
@@ -415,13 +416,18 @@ Safari tab keeps a button there and shows the path on older releases.
 python3 Scripts/make_blocklist.py
 ```
 
-This pulls the StevenBlack porn list and the phishing.army feed and writes two files:
+This pulls the StevenBlack porn list, the StevenBlack gambling list and the
+phishing.army feed and writes:
 
-- `IOS/NetlockSafari/blockerList.json` — every domain, grouped 40 per rule (3,500 rules,
-  ~3.4 MB), for the Safari extension.
+- `IOS/NetlockSafari/blockerList.json` — every adult and threat domain, grouped 40 per
+  rule (3,500 rules, ~3.4 MB), for the Safari extension.
+- `IOS/NetlockSafari/gamblingList.json` — the gambling domains as Safari rules (500
+  rules). The Safari extension adds them only while the Gambling filter is on.
 - `IOS/NetlockVPN/blocklist.txt` — a smaller plain list (60k adult + 25k threat domains,
   picked by hash so the slice isn't the start of the alphabet, plus the public DoH hosts,
   ~1.7 MB) that the tunnel holds in memory and answers itself.
+- `IOS/NetlockVPN/gambling.txt` and `Android/app/src/main/assets/gambling.txt` — 20k
+  gambling domains, used while the Gambling filter is on.
 
 Rebuild the app to pick either one up.
 

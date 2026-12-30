@@ -50,6 +50,8 @@ final class ProtectionModel {
         safariEnabled == false || skinExtensionEnabled == false
     }
     var adultFilterOn = false
+    /// Blocks betting and casino sites through the filter VPN and Safari.
+    var gamblingFilterOn = NetlockShared.gamblingFilterOn
     var appsShielded = false
     var browsersShielded = false
     var vpnConnected = false
@@ -479,6 +481,7 @@ final class ProtectionModel {
         safariEnabled = nil
         skinExtensionEnabled = nil
         adultFilterOn = false
+        gamblingFilterOn = NetlockShared.gamblingFilterOn
         appsShielded = false
         browsersShielded = false
         vpnConnected = false
@@ -715,6 +718,7 @@ final class ProtectionModel {
         applyAuthorization(shields.authorizationStatus)
         confirmAccess()
         adultFilterOn = shields.isAdultFilterOn
+        gamblingFilterOn = NetlockShared.gamblingFilterOn
         if isAuthorized, !parentBlockedApps.isEmpty {
             await AppDetector.refreshTokenCache()
             shields.applyApps(appSelection, bundleIDs: Set(parentBlockedApps))
@@ -992,6 +996,18 @@ final class ProtectionModel {
         adultFilterOn = shields.isAdultFilterOn
         if adultFilterOn != was {
             reportChildChange(enabled ? "The adult filter was turned on on the child phone." : "The adult filter was turned off on the child phone.")
+        }
+    }
+
+    /// Turns the gambling block on or off. The filter VPN reads the App Group
+    /// flag live; Safari needs a rule reload to add or drop the list.
+    func setGamblingFilter(_ enabled: Bool) async {
+        let was = gamblingFilterOn
+        NetlockShared.setGamblingFilterOn(enabled)
+        gamblingFilterOn = enabled
+        if gamblingFilterOn != was {
+            try? await SafariBlockerController.reload()
+            reportChildChange(enabled ? "The gambling filter was turned on on the child phone." : "The gambling filter was turned off on the child phone.")
         }
     }
 
@@ -1833,6 +1849,10 @@ final class ProtectionModel {
         // off, leave it for a later sync instead of raising an alert each time.
         if settings.adultFilter != adultFilterOn, settings.adultFilter ? isAuthorized : true {
             await setAdultFilter(settings.adultFilter)
+            changed = true
+        }
+        if settings.gamblingFilter != gamblingFilterOn {
+            await setGamblingFilter(settings.gamblingFilter)
             changed = true
         }
         if settings.skinMask != skinFilterOn {

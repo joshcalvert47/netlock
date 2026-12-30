@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -927,6 +928,7 @@ fun BlockersScreen(
     onAlwaysOn: (Boolean) -> Unit,
     onLockNow: () -> Unit,
     onAdultFilter: (Boolean) -> Unit,
+    onGamblingFilter: (Boolean) -> Unit,
     onSafeSearch: (Boolean) -> Unit,
     onOpenUsageAccess: () -> Unit,
     onSetAppLimit: (String, Int?) -> Unit,
@@ -1001,6 +1003,18 @@ fun BlockersScreen(
                 },
                 isOn = state.adultFilter,
                 onChange = onAdultFilter
+            )
+            Hairline()
+            CardToggle(
+                symbol = Icons.Rounded.Casino,
+                title = stringResource(R.string.layer_gambling),
+                subtitle = when {
+                    !state.gamblingFilter -> stringResource(R.string.gambling_toggle_sub_off)
+                    state.running -> stringResource(R.string.gambling_toggle_sub_on)
+                    else -> stringResource(R.string.gambling_toggle_sub_wait)
+                },
+                isOn = state.gamblingFilter,
+                onChange = onGamblingFilter
             )
             Hairline()
             CardToggle(

@@ -191,6 +191,7 @@ class FilterVpnService : VpnService() {
                 ByteArray(0)
             },
             adultFilter = { Prefs.adultFilter },
+            gamblingFilter = { Prefs.gamblingFilter },
             safeSearch = { Prefs.safeSearch },
             upstream = DohClient(
                 endpoint = DnsProxyUpstream.endpoint(),

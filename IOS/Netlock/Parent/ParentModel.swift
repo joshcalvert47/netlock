@@ -985,6 +985,7 @@ final class ParentModel {
     static func changeLabel(_ key: String) -> String {
         switch key {
         case "adultFilter": return "Adult content filter"
+        case "gamblingFilter": return "Gambling filter"
         case "skinMask": return "Skin filter"
         case "filterVpn": return "Filter VPN"
         case "safeSearch": return "Safe search"
@@ -1015,6 +1016,7 @@ final class ParentModel {
     static func currentValueText(key: String, settings: ChildSettings) -> String? {
         switch key {
         case "adultFilter": return settings.adultFilter ? "On" : "Off"
+        case "gamblingFilter": return settings.gamblingFilter ? "On" : "Off"
         case "skinMask": return settings.skinMask ? "On" : "Off"
         case "filterVpn": return settings.filterVpn ? "On" : "Off"
         case "safeSearch": return settings.safeSearch ? "On" : "Off"
@@ -1057,6 +1059,9 @@ final class ParentModel {
         case "adultFilter":
             guard let flag else { return false }
             settings.adultFilter = flag
+        case "gamblingFilter":
+            guard let flag else { return false }
+            settings.gamblingFilter = flag
         case "skinMask":
             guard let flag else { return false }
             settings.skinMask = flag
@@ -1122,6 +1127,8 @@ final class ParentModel {
         }
         let text = detail.lowercased()
         if text.contains("turn off adult content") { return { $0.adultFilter = false } }
+        if text.contains("turn off gambling") { return { $0.gamblingFilter = false } }
+        if text.contains("turn on gambling") { return { $0.gamblingFilter = true } }
         if text.contains("turn off the skin filter") { return { $0.skinMask = false } }
         if text.contains("turn off the filter vpn") { return { $0.filterVpn = false } }
         if text.contains("allow other vpns") { return { $0.allowOtherVPN.toggle() } }

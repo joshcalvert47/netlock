@@ -1278,6 +1278,7 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
             val number = value.toIntOrNull()
             val updated: ChildSettings? = when (key) {
                 "adultfilter" -> flag?.let { settings.copy(adultFilter = it) }
+                "gamblingfilter" -> flag?.let { settings.copy(gamblingFilter = it) }
                 "skinmask" -> flag?.let { settings.copy(skinMask = it) }
                 "filtervpn" -> flag?.let { settings.copy(filterVpn = it) }
                 "safesearch" -> flag?.let { settings.copy(safeSearch = it) }
@@ -1303,6 +1304,8 @@ class ParentModel(app: Application) : AndroidViewModel(app) {
         val text = event.detail.lowercase()
         val updated = when {
             text.contains("turn off adult content") -> settings.copy(adultFilter = false)
+            text.contains("turn off gambling") -> settings.copy(gamblingFilter = false)
+            text.contains("turn on gambling") -> settings.copy(gamblingFilter = true)
             text.contains("turn off the skin filter") -> settings.copy(skinMask = false)
             text.contains("turn off the filter vpn") -> settings.copy(filterVpn = false)
             text.contains("allow other vpns") -> settings.copy(allowOtherVPN = !settings.allowOtherVPN)

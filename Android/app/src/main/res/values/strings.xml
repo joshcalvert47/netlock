@@ -325,6 +325,11 @@
     <string name="adult_toggle_sub_off">Off. The adult list is not applied.</string>
     <string name="adult_toggle_sub_wait">Turns on when the filter VPN runs.</string>
     <string name="pin_adult_off_title">Enter your parent PIN to turn off adult content filtering.</string>
+    <string name="layer_gambling">Gambling filter</string>
+    <string name="gambling_toggle_sub_on">Betting and casino sites are blocked by the filter VPN.</string>
+    <string name="gambling_toggle_sub_off">Off. The gambling list is not applied.</string>
+    <string name="gambling_toggle_sub_wait">Turns on when the filter VPN runs.</string>
+    <string name="pin_gambling_off_title">Enter your parent PIN to turn off gambling filtering.</string>
     <string name="admin_title">Device Admin</string>
     <string name="admin_off_body">Lets Netlock lock the screen and makes uninstall need an extra step.</string>
     <string name="admin_turn_on">Turn on Device Admin</string>

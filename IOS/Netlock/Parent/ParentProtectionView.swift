@@ -111,6 +111,15 @@ struct ParentProtectionView: View {
             Divider()
 
             ParentCardToggle(
+                symbol: "dice.fill",
+                title: "Gambling filter",
+                subtitle: "Blocks betting and casino sites",
+                isOn: gamblingFilterBinding
+            )
+
+            Divider()
+
+            ParentCardToggle(
                 symbol: "eye.slash.fill",
                 title: "Skin filter",
                 subtitle: "Greys out skin in images in Safari",
@@ -186,6 +195,15 @@ struct ParentProtectionView: View {
             get: { model.adultFilterOn },
             set: { value in
                 Task { await model.setAdultFilter(value) }
+            }
+        )
+    }
+
+    private var gamblingFilterBinding: Binding<Bool> {
+        Binding(
+            get: { model.gamblingFilterOn },
+            set: { value in
+                Task { await model.setGamblingFilter(value) }
             }
         )
     }

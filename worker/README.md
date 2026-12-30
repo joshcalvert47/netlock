@@ -324,6 +324,7 @@ refused with 401. Request bodies over 64 KB get 413.
 ```json
 {
   "adultFilter": true,
+  "gamblingFilter": true,
   "skinMask": true,
   "sites": ["games.example.com"],
   "allow": [{ "domain": "maths.example.com", "until": 1766000000000 }],
@@ -344,6 +345,9 @@ refused with 401. Request bodies over 64 KB get 413.
 }
 ```
 
+- `gamblingFilter` blocks betting and casino sites when true (default). It
+  covers the bundled gambling list in the filter VPN and Safari, and the
+  gambling category in the NextDNS profile.
 - `sites` are blocked in every app by the filter VPN and in Safari (max 50).
 - `allow` entries win over the blocklist and keywords. `until` is milliseconds
   since 1970, or `null` for always (max 50).

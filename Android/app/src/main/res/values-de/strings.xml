@@ -323,6 +323,11 @@
     <string name="adult_toggle_sub_off">Aus. Die Erwachsenenliste wird nicht angewendet.</string>
     <string name="adult_toggle_sub_wait">Aktiv, sobald das Filter-VPN läuft.</string>
     <string name="pin_adult_off_title">Gib deine Eltern-PIN ein, um den Filter für Erwachseneninhalte auszuschalten.</string>
+    <string name="layer_gambling">Glücksspielfilter</string>
+    <string name="gambling_toggle_sub_on">Wett- und Casinoseiten werden vom Filter-VPN gesperrt.</string>
+    <string name="gambling_toggle_sub_off">Aus. Die Glücksspielliste wird nicht angewendet.</string>
+    <string name="gambling_toggle_sub_wait">Aktiv, sobald das Filter-VPN läuft.</string>
+    <string name="pin_gambling_off_title">Gib deine Eltern-PIN ein, um den Glücksspielfilter auszuschalten.</string>
     <string name="admin_title">Device Admin</string>
     <string name="admin_off_body">Erlaubt Netlock, den Bildschirm zu sperren, und macht das Deinstallieren zu einem Extra-Schritt.</string>
     <string name="admin_turn_on">Device Admin aktivieren</string>

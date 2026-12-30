@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
@@ -155,6 +156,18 @@ fun ParentOwnProtection(
                 },
                 isOn = state.adultFilter,
                 onChange = model::parentSetAdultFilter
+            )
+            Hairline()
+            CardToggle(
+                symbol = Icons.Rounded.Casino,
+                title = stringResource(R.string.layer_gambling),
+                subtitle = when {
+                    !state.gamblingFilter -> stringResource(R.string.gambling_toggle_sub_off)
+                    state.running -> stringResource(R.string.gambling_toggle_sub_on)
+                    else -> stringResource(R.string.gambling_toggle_sub_wait)
+                },
+                isOn = state.gamblingFilter,
+                onChange = model::parentSetGamblingFilter
             )
             Hairline()
             CardToggle(

@@ -33,6 +33,22 @@ final class ContentBlockerRequestHandler: NSObject, NSExtensionRequestHandling {
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
         var body = domains
+        // The gambling list is also bundled as its own rules array and is
+        // joined only while the gambling filter is on. The flag lives in the
+        // App Group, so the app's reload picks up a parent change.
+        if NetlockShared.gamblingFilterOn,
+           let gamblingURL = Bundle.main.url(forResource: "gamblingList", withExtension: "json"),
+           let gamblingJSON = try? String(contentsOf: gamblingURL, encoding: .utf8) {
+            var inner = gamblingJSON.trimmingCharacters(in: .whitespacesAndNewlines)
+            if inner.hasPrefix("["), inner.hasSuffix("]") {
+                inner = String(inner.dropFirst().dropLast())
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !inner.isEmpty {
+                    if !body.isEmpty { body += "," }
+                    body += inner
+                }
+            }
+        }
         if let data = try? JSONSerialization.data(withJSONObject: NetlockShared.keywordRules()),
            let extra = String(data: data, encoding: .utf8),
            extra.hasPrefix("["), extra.hasSuffix("]") {

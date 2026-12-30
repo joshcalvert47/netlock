@@ -4,6 +4,9 @@ import Foundation
 /// any parent domain is listed, so "example.com" also covers "a.b.example.com".
 struct DomainFilter {
     private let domains: Set<String>
+    /// Gambling hosts. Applied only while the App Group flag is on, so a parent
+    /// can switch this layer off without touching the adult and threat list.
+    private let gambling: Set<String>
     /// Names that must never be blocked, whatever the list says. The tunnel's
     /// own resolver lives here: blocking the resolver's domain would break the
     /// encrypted lookups the tunnel depends on.
@@ -19,9 +22,11 @@ struct DomainFilter {
         domains: Set<String>,
         allowed: Set<String> = [],
         allowedSites: [(domain: String, until: Date?)] = [],
-        keywords: [String] = []
+        keywords: [String] = [],
+        gambling: Set<String> = []
     ) {
         self.domains = domains
+        self.gambling = gambling
         self.allowed = allowed
         self.allowedSites = allowedSites
         self.keywords = keywords
@@ -47,6 +52,7 @@ struct DomainFilter {
             }
         }
         self.domains = list
+        self.gambling = Self.load(bundle: bundle, resource: "gambling")
         // The App Store hosts always pass, so the filter never blocks app
         // downloads. Only the app-install lock in Screen Time stops them.
         self.allowed = Set(allowed.compactMap(Self.normalise)).union(Self.installDomains)
@@ -82,8 +88,10 @@ struct DomainFilter {
             return true
         }
 
+        let gamblingOn = NetlockShared.gamblingFilterOn
         while true {
             if domains.contains(name) { return true }
+            if gamblingOn && gambling.contains(name) { return true }
             guard let dot = name.firstIndex(of: ".") else { return false }
             name = String(name[name.index(after: dot)...])
             if name.isEmpty { return false }
@@ -177,13 +185,13 @@ struct DomainFilter {
 
     // MARK: - Loading
 
-    private static func load(bundle: Bundle) -> Set<String> {
-        guard let url = bundle.url(forResource: "blocklist", withExtension: "txt"),
+    private static func load(bundle: Bundle, resource: String = "blocklist") -> Set<String> {
+        guard let url = bundle.url(forResource: resource, withExtension: "txt"),
               let text = try? String(contentsOf: url, encoding: .utf8)
         else { return [] }
 
         var list: Set<String> = []
-        list.reserveCapacity(100_000)
+        list.reserveCapacity(resource == "gambling" ? 20_000 : 100_000)
         for line in text.split(separator: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { continue }

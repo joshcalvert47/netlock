@@ -78,6 +78,7 @@ data class AppLimit(val id: String, val minutes: Int)
 /** The settings a parent phone can change on this phone. */
 data class FamilySettings(
     val adultFilter: Boolean = true,
+    val gamblingFilter: Boolean = true,
     val skinMask: Boolean = false,
     val filterVpn: Boolean = true,
     val safeSearch: Boolean = true,
@@ -129,6 +130,7 @@ data class FamilySettings(
         }
         return JSONObject()
             .put("adultFilter", adultFilter)
+            .put("gamblingFilter", gamblingFilter)
             .put("skinMask", skinMask)
             .put("filterVpn", filterVpn)
             .put("safeSearch", safeSearch)
@@ -208,6 +210,7 @@ data class FamilySettings(
             }
             return FamilySettings(
                 adultFilter = json.optBoolean("adultFilter", true),
+                gamblingFilter = json.optBoolean("gamblingFilter", true),
                 skinMask = false,
                 filterVpn = json.optBoolean("filterVpn", true),
                 safeSearch = json.optBoolean("safeSearch", true),
@@ -573,6 +576,7 @@ object FamilyLink {
     private fun sameAsLocal(settings: FamilySettings): Boolean {
         val allow = Allowlist.entries().map { AllowedSite(it.domain, it.until) }
         return settings.adultFilter == Prefs.adultFilter &&
+            settings.gamblingFilter == Prefs.gamblingFilter &&
             settings.filterVpn == Prefs.wanted &&
             settings.safeSearch == Prefs.safeSearch &&
             settings.keywords == Keywords.current() &&
@@ -599,6 +603,7 @@ object FamilyLink {
     private fun currentSettings(): FamilySettings {
         return FamilySettings(
             adultFilter = Prefs.adultFilter,
+            gamblingFilter = Prefs.gamblingFilter,
             skinMask = Prefs.skinMask,
             filterVpn = Prefs.wanted,
             safeSearch = Prefs.safeSearch,
@@ -633,6 +638,7 @@ object FamilyLink {
         val oldOtherVPN = Prefs.allowOtherVPN
         val oldWanted = Prefs.wanted
         Prefs.adultFilter = settings.adultFilter
+        Prefs.gamblingFilter = settings.gamblingFilter
         Prefs.skinMask = false
         Prefs.safeSearch = settings.safeSearch
         Prefs.allowOtherVPN = settings.allowOtherVPN

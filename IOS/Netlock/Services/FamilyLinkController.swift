@@ -78,6 +78,7 @@ struct FamilyExtraSchedule: Codable, Equatable, Identifiable {
 /// `child:{id}:settings` record.
 struct FamilySettings: Codable, Equatable {
     var adultFilter: Bool
+    var gamblingFilter: Bool
     var skinMask: Bool
     var filterVpn: Bool
     var safeSearch: Bool
@@ -107,6 +108,7 @@ struct FamilySettings: Codable, Equatable {
 
     init(
         adultFilter: Bool,
+        gamblingFilter: Bool = true,
         skinMask: Bool,
         filterVpn: Bool,
         safeSearch: Bool,
@@ -135,6 +137,7 @@ struct FamilySettings: Codable, Equatable {
         updatedAt: Double?
     ) {
         self.adultFilter = adultFilter
+        self.gamblingFilter = gamblingFilter
         self.skinMask = skinMask
         self.filterVpn = filterVpn
         self.safeSearch = safeSearch
@@ -168,6 +171,7 @@ struct FamilySettings: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         adultFilter = try c.decodeIfPresent(Bool.self, forKey: .adultFilter) ?? true
+        gamblingFilter = try c.decodeIfPresent(Bool.self, forKey: .gamblingFilter) ?? true
         skinMask = try c.decodeIfPresent(Bool.self, forKey: .skinMask) ?? true
         filterVpn = try c.decodeIfPresent(Bool.self, forKey: .filterVpn) ?? true
         safeSearch = try c.decodeIfPresent(Bool.self, forKey: .safeSearch) ?? true
@@ -491,6 +495,7 @@ final class FamilyLinkController {
         // state on the first link instead of blank defaults.
         let current = FamilySettings(
             adultFilter: model.adultFilterOn,
+            gamblingFilter: model.gamblingFilterOn,
             skinMask: model.skinFilterOn,
             filterVpn: model.filterVpnOn,
             safeSearch: true,
@@ -734,6 +739,7 @@ final class FamilyLinkController {
             let summary = changeSummary(settings, model: model)
             let needsApply = parentChanged
                 || (settings.adultFilter != model.adultFilterOn && model.isAuthorized)
+                || settings.gamblingFilter != model.gamblingFilterOn
                 || settings.filterVpn != model.filterVpnOn
                 || settings.keywords != model.userKeywords
                 || settings.appLimits != model.parentAppLimits
@@ -1000,6 +1006,9 @@ final class FamilyLinkController {
         if settings.adultFilter != model.adultFilterOn {
             parts.append(settings.adultFilter ? "Adult filter on" : "Adult filter off")
         }
+        if settings.gamblingFilter != model.gamblingFilterOn {
+            parts.append(settings.gamblingFilter ? "Gambling filter on" : "Gambling filter off")
+        }
         if settings.skinMask != model.skinFilterOn {
             parts.append(settings.skinMask ? "Skin filter on" : "Skin filter off")
         }
@@ -1092,6 +1101,8 @@ final class FamilyLinkController {
         let text = title.lowercased()
         func change(_ key: String, _ value: Any) -> [String: Any] { ["key": key, "value": value] }
         if text.contains("turn off adult content") { return change("adultFilter", false) }
+        if text.contains("turn off gambling") { return change("gamblingFilter", false) }
+        if text.contains("turn on gambling") { return change("gamblingFilter", true) }
         if text.contains("turn off the skin filter") { return change("skinMask", false) }
         if text.contains("turn off the filter vpn") { return change("filterVpn", false) }
         if text.contains("pause restrictions") { return change("paused", true) }

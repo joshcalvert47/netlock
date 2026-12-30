@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -2456,6 +2457,13 @@ private fun filtersSection(child: ChildRecord, draft: ChildSettings, set: ((Chil
             isOn = draft.adultFilter,
             onChange = { value -> set { it.copy(adultFilter = value) } }
         )
+        ParentDivider()
+        CardToggle(
+            symbol = Icons.Rounded.Casino,
+            title = "Gambling filter",
+            isOn = draft.gamblingFilter,
+            onChange = { value -> set { it.copy(gamblingFilter = value) } }
+        )
         if (child.platform != "android") {
             ParentDivider()
             CardToggle(
@@ -4083,6 +4091,7 @@ private fun describeChange(event: ChildEvent): String? {
         val value = change.value.trim().lowercase()
         val label = when (key) {
             "adultfilter" -> "Adult content filter"
+            "gamblingfilter" -> "Gambling filter"
             "skinmask" -> "Skin filter"
             "filtervpn" -> "Filter VPN"
             "safesearch" -> "Safe search"
@@ -4110,6 +4119,8 @@ private fun describeChange(event: ChildEvent): String? {
     val text = event.detail.lowercase()
     return when {
         text.contains("turn off adult content") -> "Adult content filter: Off"
+        text.contains("turn off gambling") -> "Gambling filter: Off"
+        text.contains("turn on gambling") -> "Gambling filter: On"
         text.contains("turn off the skin filter") -> "Skin filter: Off"
         text.contains("turn off the filter vpn") -> "Filter VPN: Off"
         text.contains("allow other vpns") -> "Allow other VPNs: change the current setting"

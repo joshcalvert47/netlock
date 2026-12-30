@@ -28,4 +28,18 @@ class DomainFilterTest {
         assertTrue(filter.blocks("example.com", emptyList()))
         assertTrue(filter.blocks("family.example.com", listOf("example.com")))
     }
+
+    @Test
+    fun gamblingListAppliesOnlyWhenTheSwitchIsOn() {
+        val casino = DomainFilter(
+            base = emptySet(),
+            allowed = DomainFilter.installDomains,
+            bypass = DomainFilter.bypass,
+            gambling = setOf("bet365.com")
+        )
+        assertTrue(casino.blocks("www.bet365.com", emptyList(), emptyList(), true, emptyList(), true))
+        assertTrue(casino.blocks("bet365.com", emptyList(), emptyList(), true, emptyList(), true))
+        assertFalse(casino.blocks("www.bet365.com", emptyList(), emptyList(), true, emptyList(), false))
+        assertFalse(casino.blocks("www.bet365.com", emptyList(), emptyList(), true, listOf("bet365.com"), true))
+    }
 }

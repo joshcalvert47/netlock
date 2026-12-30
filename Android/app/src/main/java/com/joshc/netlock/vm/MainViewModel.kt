@@ -46,6 +46,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         data class RemoveSite(val site: String) : After
         data class RemoveKeyword(val keyword: String) : After
         data class AdultFilter(val enabled: Boolean) : After
+        data class GamblingFilter(val enabled: Boolean) : After
         data class SafeSearch(val enabled: Boolean) : After
         data class SetLimit(val packageName: String, val minutes: Int?) : After
         data class SetScheduleEnabled(val enabled: Boolean) : After
@@ -102,6 +103,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val alwaysOn: Boolean = false,
         val onboardingDone: Boolean = false,
         val adultFilter: Boolean = true,
+        val gamblingFilter: Boolean = true,
         val safeSearch: Boolean = true,
         val allowOtherVPN: Boolean = false,
         val adminActive: Boolean = false,
@@ -129,6 +131,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             scheduleEnd = Schedule.endMinute,
             onboardingDone = Prefs.onboardingDone,
             adultFilter = Prefs.adultFilter,
+            gamblingFilter = Prefs.gamblingFilter,
             safeSearch = Prefs.safeSearch,
             allowOtherVPN = Prefs.allowOtherVPN,
             family = FamilyLink.state.value
@@ -212,6 +215,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             scheduleEnd = Schedule.endMinute,
             onboardingDone = Prefs.onboardingDone,
             adultFilter = Prefs.adultFilter,
+            gamblingFilter = Prefs.gamblingFilter,
             safeSearch = Prefs.safeSearch,
             allowOtherVPN = Prefs.allowOtherVPN,
             family = FamilyLink.state.value
@@ -375,6 +379,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             lower.contains("turn off adult content") ||
                 lower.contains(text(R.string.pin_adult_off_title).lowercase()) ->
                 JSONObject().put("key", "adultFilter").put("value", false)
+            lower.contains("turn off gambling") ||
+                lower.contains(text(R.string.pin_gambling_off_title).lowercase()) ->
+                JSONObject().put("key", "gamblingFilter").put("value", false)
             lower.contains("turn off the skin filter") ->
                 JSONObject().put("key", "skinMask").put("value", false)
             lower.contains("turn off the filter vpn") ||
@@ -500,6 +507,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (enabled) "Adult content filter on" else "Adult content filter off"
         )
         _state.update { it.copy(adultFilter = enabled) }
+    }
+
+    // MARK: - Gambling
+
+    /** The bundled gambling list is applied by the VPN. A PIN guards switching it off. */
+    fun setGamblingFilter(enabled: Boolean) {
+        if (!enabled && _state.value.pinSet) {
+            requirePin(After.GamblingFilter(false), text(R.string.pin_gambling_off_title)) {
+                setGamblingFilterNow(false)
+            }
+            return
+        }
+        setGamblingFilterNow(enabled)
+    }
+
+    private fun setGamblingFilterNow(enabled: Boolean) {
+        FamilyLink.report("setting", if (enabled) "Gambling filter on" else "Gambling filter off")
+        applyGamblingFilter(enabled)
+    }
+
+    /** Gambling switch on the parent protection page, with no PIN. */
+    fun parentSetGamblingFilter(enabled: Boolean) {
+        applyGamblingFilter(enabled)
+    }
+
+    private fun applyGamblingFilter(enabled: Boolean) {
+        Prefs.gamblingFilter = enabled
+        EventLog.log(
+            "filter",
+            if (enabled) "Gambling filter on" else "Gambling filter off"
+        )
+        _state.update { it.copy(gamblingFilter = enabled) }
     }
 
     /** Safe search can be turned off with the PIN when one is set. */
@@ -1163,6 +1202,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 EventLog.log("keyword", "Removed keyword ${after.keyword}")
             }
             is After.AdultFilter -> setAdultFilterNow(after.enabled)
+            is After.GamblingFilter -> setGamblingFilterNow(after.enabled)
             is After.SafeSearch -> setSafeSearchNow(after.enabled)
             is After.SetLimit -> setAppLimitNow(after.packageName, after.minutes)
             is After.SetScheduleEnabled -> setScheduleEnabledNow(after.enabled)
@@ -1231,6 +1271,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 scheduleEnd = Schedule.endMinute,
                 onboardingDone = Prefs.onboardingDone,
                 adultFilter = Prefs.adultFilter,
+                gamblingFilter = Prefs.gamblingFilter,
                 safeSearch = Prefs.safeSearch,
                 allowOtherVPN = Prefs.allowOtherVPN,
                 parentOnly = only,

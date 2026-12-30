@@ -26,8 +26,14 @@ OUTPUT = ROOT / "IOS" / "NetlockSafari" / "blockerList.json"
 # Safari rules. It is deliberately smaller than the blocker: the tunnel holds it
 # in memory while it runs, and untested names still go to the filtered resolver.
 TUNNEL_OUTPUT = ROOT / "IOS" / "NetlockVPN" / "blocklist.txt"
+ANDROID_TUNNEL_OUTPUT = ROOT / "Android" / "app" / "src" / "main" / "assets" / "blocklist.txt"
 TUNNEL_ADULT_BUDGET = 60_000
 TUNNEL_THREAT_BUDGET = 25_000
+# Gambling lives in its own list so the parent can switch it on or off.
+GAMBLING_TUNNEL_OUTPUT = ROOT / "IOS" / "NetlockVPN" / "gambling.txt"
+ANDROID_GAMBLING_OUTPUT = ROOT / "Android" / "app" / "src" / "main" / "assets" / "gambling.txt"
+SAFARI_GAMBLING_OUTPUT = ROOT / "IOS" / "NetlockSafari" / "gamblingList.json"
+TUNNEL_GAMBLING_BUDGET = 20_000
 
 # Public encrypted-DNS resolvers. An app that hard-codes one of these hostnames
 # would otherwise resolve it through the tunnel and then talk DoH/DoT straight
@@ -78,7 +84,35 @@ DOH_DOMAINS = {
 }
 
 ADULT_URL = "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn/hosts"
+GAMBLING_URL = "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/gambling/hosts"
 THREAT_URL = "https://phishing.army/download/phishing_army_blocklist_extended.txt"
+
+# Used when the gambling feed cannot be fetched. Well-known betting, casino and
+# lottery sites. The live feed adds many more.
+FALLBACK_GAMBLING = [
+    "1xbet.com",
+    "888casino.com",
+    "888poker.com",
+    "bet365.com",
+    "betfair.com",
+    "betmgm.com",
+    "betway.com",
+    "bovada.lv",
+    "bwin.com",
+    "casumo.com",
+    "draftkings.com",
+    "fanduel.com",
+    "jackpotjoy.com",
+    "ladbrokes.com",
+    "leovegas.com",
+    "paddypower.com",
+    "partypoker.com",
+    "pokerstars.com",
+    "skybet.com",
+    "unibet.com",
+    "williamhill.com",
+    "winamax.com",
+]
 
 # Kept deliberately small and unambiguous: providers' documented test hosts.
 FALLBACK_THREAT = [
@@ -91,6 +125,7 @@ FALLBACK_THREAT = [
 # matter for compile time, so budget the two categories separately.
 ADULT_BUDGET = 100_000
 THREAT_BUDGET = 40_000
+GAMBLING_BUDGET = 25_000
 
 DOMAINS_PER_RULE = 40
 
@@ -294,6 +329,24 @@ def write_tunnel_list(adult: set[str], threat: set[str]) -> None:
         f"tunnel domains={len(domains)} size={size / 1024:.0f}KB "
         f"-> {TUNNEL_OUTPUT.relative_to(ROOT)}"
     )
+    if not ANDROID_TUNNEL_OUTPUT.exists() or ANDROID_TUNNEL_OUTPUT.read_text() == "":
+        ANDROID_TUNNEL_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+        ANDROID_TUNNEL_OUTPUT.write_text("\n".join(domains) + "\n")
+
+
+def write_gambling_list(gambling: set[str]) -> None:
+    domains = sorted({d for d in sample(gambling, TUNNEL_GAMBLING_BUDGET) if not is_safe(d)})
+    text = "\n".join(domains) + "\n"
+    for path in (GAMBLING_TUNNEL_OUTPUT, ANDROID_GAMBLING_OUTPUT):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    rules = rules_for(set(domains))
+    SAFARI_GAMBLING_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    SAFARI_GAMBLING_OUTPUT.write_text(json.dumps(rules, separators=(",", ":")) + "\n")
+    print(
+        f"gambling domains={len(domains)} rules={len(rules)} "
+        f"-> {GAMBLING_TUNNEL_OUTPUT.relative_to(ROOT)} and Android assets"
+    )
 
 
 def rules_for(domains: set[str]) -> list[dict]:
@@ -331,15 +384,25 @@ def main() -> int:
         print(f"warning: threat feed unavailable ({error}); using fallback", file=sys.stderr)
         threat = set(FALLBACK_THREAT)
 
+    gambling: set[str] = set()
+    try:
+        gambling = parse_hosts(fetch(GAMBLING_URL, "gambling.hosts"))
+    except Exception as error:  # noqa: BLE001 - feed availability varies
+        print(f"warning: gambling feed unavailable ({error}); using fallback", file=sys.stderr)
+    if len(gambling) < 100:
+        gambling |= set(FALLBACK_GAMBLING)
+
     if not adult:
         print("error: no adult domains parsed, refusing to ship an empty list", file=sys.stderr)
         return 1
 
     adult = set(sorted(adult)[:ADULT_BUDGET])
     threat = set(sorted(threat - adult)[:THREAT_BUDGET])
+    gambling = set(sorted(gambling - adult - threat)[:GAMBLING_BUDGET])
     combined = {d for d in adult | threat if not is_safe(d)}
 
     write_tunnel_list(adult, threat)
+    write_gambling_list(gambling)
 
     rules = rules_for(combined)
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)

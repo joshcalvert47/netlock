@@ -16,15 +16,15 @@ object Keywords {
     const val MAX = 50
 
     val defaults: List<String> = listOf(
-        "bdsm", "blowjob", "bongacams", "brazzers", "camgirl", "camwhores",
-        "chaturbate", "childporn", "daftsex", "e621", "eporner", "erotic",
-        "fansly", "fapello", "fetish", "handjob", "hentai", "hqporner",
-        "jailbait", "livejasmin", "lolicon", "milf", "motherless", "nhentai",
-        "nude", "nudes", "nudity", "onlyfans", "playboy", "porn", "porno",
-        "pornhub", "redtube", "rule34", "sexcam", "sexchat", "sexting",
-        "sextube", "sexy", "shotacon", "spankbang", "stripchat", "threesome",
-        "upskirt", "voyeur", "xhamster", "xnxx", "xvideo", "xvideos", "xxx",
-        "youporn"
+        "adultfriendfinder", "bdsm", "blowjob", "bongacams", "brazzers",
+        "camgirl", "camsex", "camwhores", "chaturbate", "childporn", "daftsex",
+        "e621", "eporner", "erotic", "fansly", "fapello", "fetish", "fetlife",
+        "handjob", "hentai", "hqporner", "jailbait", "livejasmin", "lolicon",
+        "milf", "motherless", "nhentai", "nude", "nudes", "nudity", "onlyfans",
+        "playboy", "porn", "porno", "pornhub", "pornvid", "redtube", "rule34",
+        "sexcam", "sexchat", "sexting", "sextube", "sexy", "sexvid",
+        "sexvideo", "shotacon", "spankbang", "stripchat", "threesome", "upskirt",
+        "voyeur", "xhamster", "xnxx", "xvideo", "xvideos", "xxx", "youporn"
     )
 
     private lateinit var settings: android.content.SharedPreferences

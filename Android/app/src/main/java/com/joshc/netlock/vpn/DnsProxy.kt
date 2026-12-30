@@ -29,6 +29,7 @@ class DnsProxy(
     private val dohAddress: Int,
     private val dohAddress6: ByteArray,
     private val adultFilter: () -> Boolean = { true },
+    private val gamblingFilter: () -> Boolean = { true },
     private val safeSearch: () -> Boolean = { true },
     private val upstream: DohClient = DohClient(
         ENDPOINT,
@@ -119,7 +120,7 @@ class DnsProxy(
         }
 
         val allowed = Allowlist.active()
-        val blocked = filter.blocks(question.name, Sites.current(), Keywords.current(), adultFilter(), allowed)
+        val blocked = filter.blocks(question.name, Sites.current(), Keywords.current(), adultFilter(), allowed, gamblingFilter())
         FilterState.countQuery(blocked, question.name)
         if (blocked) {
             deliver(Dns.reply(request, question, Dns.RCODE_NXDOMAIN), client, output)
@@ -153,7 +154,7 @@ class DnsProxy(
             // host through a CNAME. Refuse it instead of leaking the address.
             val hidden = response?.let { body ->
                 Dns.hasBlockedCname(body) {
-                    name -> filter.blocks(name, Sites.current(), Keywords.current(), adultFilter(), Allowlist.active())
+                    name -> filter.blocks(name, Sites.current(), Keywords.current(), adultFilter(), Allowlist.active(), gamblingFilter())
                 }
             } ?: false
 

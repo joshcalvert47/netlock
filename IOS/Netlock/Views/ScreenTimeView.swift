@@ -110,7 +110,7 @@ struct ScreenTimeView: View {
 
                 CardGroup(
                     title: "Content filters",
-                    footer: "Adult content blocks adult sites. The skin filter greys out skin in Safari images. Blocked sites and words are in Sites and words below."
+                    footer: "Adult content blocks adult sites. The gambling filter blocks betting and casino sites. The skin filter greys out skin in Safari images. Blocked sites and words are in Sites and words below."
                 ) {
                     CardToggle(
                         symbol: "hand.raised.fill",
@@ -118,6 +118,15 @@ struct ScreenTimeView: View {
                         subtitle: "Blocks adult sites in apps and Safari",
                         isOn: adultFilterBinding,
                         isEnabled: model.isAuthorized
+                    )
+
+                    Divider()
+
+                    CardToggle(
+                        symbol: "dice.fill",
+                        title: "Gambling filter",
+                        subtitle: "Blocks betting and casino sites",
+                        isOn: gamblingFilterBinding
                     )
 
                     Divider()
@@ -974,6 +983,18 @@ struct ScreenTimeView: View {
                     ifNeeded: !value,
                     title: "Enter your parent PIN to turn off adult content filtering."
                 ) { await model.setAdultFilter(value) }
+            }
+        )
+    }
+
+    private var gamblingFilterBinding: Binding<Bool> {
+        Binding(
+            get: { model.gamblingFilterOn },
+            set: { value in
+                turnOff(
+                    ifNeeded: !value,
+                    title: "Enter your parent PIN to turn off the gambling filter."
+                ) { await model.setGamblingFilter(value) }
             }
         )
     }

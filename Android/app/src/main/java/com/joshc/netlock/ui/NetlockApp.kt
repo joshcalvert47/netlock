@@ -153,6 +153,7 @@ fun NetlockApp(
                             onAlwaysOn = model::setAlwaysOn,
                             onLockNow = model::lockNow,
                             onAdultFilter = model::setAdultFilter,
+                            onGamblingFilter = model::setGamblingFilter,
                             onSafeSearch = model::setSafeSearch,
                             onOpenUsageAccess = model::openUsageAccess,
                             onSetAppLimit = model::setAppLimit,

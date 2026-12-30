@@ -25,6 +25,7 @@ data class ExtraSchedule(
 /** The settings a parent phone can change on one child phone. */
 data class ChildSettings(
     val adultFilter: Boolean = true,
+    val gamblingFilter: Boolean = true,
     val skinMask: Boolean = false,
     val filterVpn: Boolean = true,
     val safeSearch: Boolean = true,
@@ -76,6 +77,7 @@ data class ChildSettings(
         }
         return JSONObject()
             .put("adultFilter", adultFilter)
+            .put("gamblingFilter", gamblingFilter)
             .put("skinMask", skinMask)
             .put("filterVpn", filterVpn)
             .put("safeSearch", safeSearch)
@@ -155,6 +157,7 @@ data class ChildSettings(
             }
             return ChildSettings(
                 adultFilter = json.optBoolean("adultFilter", true),
+                gamblingFilter = json.optBoolean("gamblingFilter", true),
                 skinMask = json.optBoolean("skinMask", false),
                 filterVpn = json.optBoolean("filterVpn", true),
                 safeSearch = json.optBoolean("safeSearch", true),

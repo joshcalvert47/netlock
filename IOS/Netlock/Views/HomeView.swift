@@ -537,6 +537,14 @@ struct HomeView: View {
             Divider()
             layerRow(
                 .blockers,
+                symbol: "dice.fill",
+                title: "Gambling",
+                status: model.gamblingFilterOn ? "Filtering" : "Off",
+                isOn: model.gamblingFilterOn
+            )
+            Divider()
+            layerRow(
+                .blockers,
                 symbol: "lock.fill",
                 title: "Locked apps",
                 status: model.lockedAppsCount > 0 ? "\(model.lockedAppsCount) locked" : "None",
@@ -613,6 +621,13 @@ struct HomeView: View {
                     title: "Adult content",
                     value: model.adultFilterOn ? "On" : "Off",
                     isOn: model.adultFilterOn
+                )
+                Divider()
+                StatusRow(
+                    symbol: "dice.fill",
+                    title: "Gambling",
+                    value: model.gamblingFilterOn ? "On" : "Off",
+                    isOn: model.gamblingFilterOn
                 )
                 Divider()
                 StatusRow(

@@ -319,6 +319,7 @@ function renderChildSettings(child) {
   h += '<h3>Protection</h3>';
   h += toggleRow("filterVpn", "Filter VPN", "Blocks sites and words in every app on the phone.");
   h += toggleRow("adultFilter", "Adult content filter", "Blocks adult sites.");
+  h += toggleRow("gamblingFilter", "Gambling filter", "Blocks betting and casino sites.");
   h += toggleRow("safeSearch", "Safe search", "Turns on safe search in browsers (Android).");
   h += toggleRow("skinMask", "Skin filter", "Blurs skin content in Safari (iOS).");
   h += toggleRow("paused", "Pause protection", "Pauses Screen Time limits, schedules and quiet hours together until a parent turns it off.");
@@ -644,7 +645,7 @@ async function claimSettingsError(err) {
 }
 
 const TOGGLE_LABELS = {
-  adultFilter: "Adult content filter", skinMask: "Skin filter", filterVpn: "Filter VPN", safeSearch: "Safe search",
+  adultFilter: "Adult content filter", gamblingFilter: "Gambling filter", skinMask: "Skin filter", filterVpn: "Filter VPN", safeSearch: "Safe search",
   appsLocked: "Locked apps", scheduleOn: "App schedule", quietOn: "Quiet hours", paused: "Pause protection",
   dailyLimit: "Daily limit", keepEssentials: "Keep essentials", allowOtherVPN: "Allow other VPNs",
   denyRemoval: "Stop removing Netlock", denyInstalls: "Block new app installs", parentOnly: "Parent-only settings",

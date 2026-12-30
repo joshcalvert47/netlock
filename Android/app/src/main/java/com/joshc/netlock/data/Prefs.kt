@@ -16,6 +16,7 @@ object Prefs {
     const val KEY_SCHEDULED = "scheduledPause"
     const val KEY_ONBOARDING_DONE = "didCompleteOnboarding"
     const val KEY_ADULT_FILTER = "adultFilterOn"
+    const val KEY_GAMBLING_FILTER = "gamblingFilterOn"
     const val KEY_RECONNECT_AT = "reconnectAt"
     const val KEY_ALLOW_OTHER_VPN = "allowOtherVPN"
     const val KEY_SAFE_SEARCH = "safeSearch"
@@ -64,6 +65,11 @@ object Prefs {
     var adultFilter: Boolean
         get() = prefs.getBoolean(KEY_ADULT_FILTER, true)
         set(value) = prefs.edit().putBoolean(KEY_ADULT_FILTER, value).apply()
+
+    /** True when the bundled gambling blocklist is applied by the filter VPN. */
+    var gamblingFilter: Boolean
+        get() = prefs.getBoolean(KEY_GAMBLING_FILTER, true)
+        set(value) = prefs.edit().putBoolean(KEY_GAMBLING_FILTER, value).apply()
 
     /** True when Google, Bing, YouTube and DuckDuckGo are forced to safe search. */
     var safeSearch: Boolean

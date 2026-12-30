@@ -26,6 +26,7 @@ enum NetlockShared {
         static let keywords = "netlock.keywords"
         static let allowedSites = "netlock.allowedSites"
         static let skinFilterOn = "netlock.skinFilterOn"
+        static let gamblingFilterOn = "netlock.gamblingFilterOn"
         static let otherVPNUntil = "netlock.otherVPNUntil"
         static let allowOtherVPN = "netlock.allowOtherVPN"
         static let dailyStats = "netlock.dailyStats"
@@ -534,6 +535,18 @@ enum NetlockShared {
         defaults.set(on, forKey: Key.skinFilterOn)
     }
 
+    // MARK: - Gambling filter
+
+    /// On by default. The filter VPN and the Safari blocker read this from the
+    /// App Group, so a parent change applies without a tunnel restart.
+    static var gamblingFilterOn: Bool {
+        defaults.object(forKey: Key.gamblingFilterOn) as? Bool ?? true
+    }
+
+    static func setGamblingFilterOn(_ on: Bool) {
+        defaults.set(on, forKey: Key.gamblingFilterOn)
+    }
+
     // MARK: - Other VPN
 
     /// Off unless a parent turns it on. When off, Netlock takes the VPN slot
@@ -680,7 +693,8 @@ enum NetlockShared {
         "pornhub", "redtube", "rule34", "sexcam", "sexchat", "sexting",
         "sextube", "sexy", "shotacon", "spankbang", "stripchat", "threesome",
         "upskirt", "voyeur", "xhamster", "xnxx", "xvideo", "xvideos", "xxx",
-        "youporn",
+        "youporn", "adultfriendfinder", "camsex", "fetlife", "pornvid",
+        "sexvid", "sexvideo",
     ]
 
     static let maxKeywords = 50
