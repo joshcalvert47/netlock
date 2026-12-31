@@ -285,7 +285,7 @@ line in the family link sheet. Without push it still works by polling.
    phones** and send an invitation to their email. They set up Netlock as
    **Parent** and **Create Account** with that email; after the 6-digit code
    they join the same family as parents. Pending invitations can be revoked
-   from the same card. Email sending needs the Worker secrets `RESEND_API_KEY`
+   from the same card. Email sending needs the Worker secrets `BREVO_API_KEY`
    and `MAIL_FROM` (see `worker/README.md`).
 6. The admin email account (`joshuacalvert1@gmail.com` by default, set with the
    Worker variable `OWNER_EMAIL`) gets the Owner console with its normal parent

@@ -158,8 +158,9 @@ mail sender for the `/auth/*` routes and for parent invitations:
 
 | Secret | Used for |
 |---|---|
-| `RESEND_API_KEY` | Resend API key. The free plan sends 100 emails a day and 3,000 a month. |
-| `MAIL_FROM` | Sender address, for example `Netlock <no-reply@your-domain>`. Without it the Worker uses `Netlock <onboarding@resend.dev>`, which can only send to your own Resend account email. |
+| `BREVO_API_KEY` | Brevo API key (starts with `xkeysib-`). The free plan sends up to 300 emails a day. Used first when set. |
+| `RESEND_API_KEY` | Resend API key. The free plan sends 100 emails a day and 3,000 a month. Used when `BREVO_API_KEY` is not set. |
+| `MAIL_FROM` | Sender address, for example `Netlock <no-reply@your-domain>`. For Brevo it must be a sender or domain verified in Brevo. Without it Brevo sends from `OWNER_EMAIL`. Without it Resend uses `Netlock <onboarding@resend.dev>`, which can only send to your own Resend account email. |
 | `MAIL_MINUTE_LIMIT` | Optional. Most emails the Worker sends in one minute. Default `20`. |
 | `MAIL_DAILY_LIMIT` | Optional. Most emails the Worker sends in one day. Default `200`. Keep it under the mail plan limit. |
 | `OWNER_EMAIL` | Optional. The parent account email that gets the owner console with its normal sign-in. Default `joshuacalvert1@gmail.com`. |
@@ -177,8 +178,8 @@ minutes. Five wrong tries end a code.
 
 **Moving to Workers Paid email later:** buy the Workers Paid plan, add a
 Cloudflare Email Service sending domain, and add a send Email binding named
-`EMAIL` in `wrangler.toml`. The Worker uses `EMAIL` when `RESEND_API_KEY` is not
-set, so you only need to remove the `RESEND_API_KEY` secret. Workers Paid
+`EMAIL` in `wrangler.toml`. The Worker uses `EMAIL` when `BREVO_API_KEY` and
+`RESEND_API_KEY` are not set, so you only need to remove those secrets. Workers Paid
 includes 3,000 emails a month, then $0.35 per 1,000.
 
 ## Push (APNs and FCM)

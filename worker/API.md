@@ -22,9 +22,10 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
   Owner data, codes, family credits, parent accounts and email codes live in D1 (`ADMIN_DB`).
 - Parent accounts use email + password. Verify and reset codes are 6 digits and
   live for 10 minutes. Passwords are stored as salted PBKDF2-SHA256 hashes.
-  Email is sent with Resend when `RESEND_API_KEY` is set, or with a Cloudflare
-  Email Service binding named `EMAIL` when it exists. `MAIL_FROM` sets the
-  sender. Without a sender the `/auth/*` routes answer 503.
+  Email is sent with Brevo when `BREVO_API_KEY` is set, then Resend when
+  `RESEND_API_KEY` is set, or with a Cloudflare Email Service binding named
+  `EMAIL` when it exists. `MAIL_FROM` sets the sender. Without a sender the
+  `/auth/*` routes answer 503.
 - A parent must have an account and be signed in before claiming a child phone
   (`POST /pair/claim` without a bearer token answers 403).
 - The admin email (Worker variable `OWNER_EMAIL`, default

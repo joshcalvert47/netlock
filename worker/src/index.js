@@ -16,8 +16,9 @@
 //
 // Parent email accounts: sign up, verify email, sign in and reset password use
 // 6-digit codes. Accounts and codes live in D1 (ADMIN_DB). Sending needs either
-// the RESEND_API_KEY secret (Resend free plan) or a Cloudflare Email Service
-// binding named EMAIL (Workers Paid). MAIL_FROM sets the sender address.
+// the BREVO_API_KEY secret (Brevo free plan), the RESEND_API_KEY secret, or a
+// Cloudflare Email Service binding named EMAIL (Workers Paid). MAIL_FROM sets
+// the sender address.
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LIFE_MS = 10 * 60 * 1000;
@@ -1009,7 +1010,7 @@ function normaliseEmail(raw) {
 }
 
 function mailIsConfigured(env) {
-  return !!env.RESEND_API_KEY || !!(env.EMAIL && typeof env.EMAIL.send === "function");
+  return !!env.BREVO_API_KEY || !!env.RESEND_API_KEY || !!(env.EMAIL && typeof env.EMAIL.send === "function");
 }
 
 function authIsConfigured(env) {
@@ -1051,10 +1052,32 @@ async function getAccount(env, email) {
   }
 }
 
-/// Sends one account email. Uses Resend when RESEND_API_KEY is set. If the
-/// Worker has a Cloudflare Email Service binding named EMAIL, it uses that
-/// instead, so the project can move to Workers Paid email with no code change.
+/// Splits "Name <email>" into a sender name and address. A bare address gets
+/// the name "Netlock".
+function parseMailFrom(value) {
+  const raw = String(value ?? "").trim();
+  const match = raw.match(/^(.*?)\s*<([^>]+)>$/);
+  if (match) return { name: match[1].trim() || "Netlock", email: match[2].trim() };
+  return { name: "Netlock", email: raw };
+}
+
+/// Sends one account email. Uses Brevo when BREVO_API_KEY is set, then Resend
+/// when RESEND_API_KEY is set. If the Worker has a Cloudflare Email Service
+/// binding named EMAIL, it uses that instead, so the project can move to
+/// Workers Paid email with no code change.
 async function sendAccountMail(env, to, subject, text) {
+  if (env.BREVO_API_KEY) {
+    // Brevo sends only from a verified sender. Without MAIL_FROM the sender is
+    // the OWNER_EMAIL account, which must be verified in Brevo.
+    const sender = parseMailFrom(env.MAIL_FROM || `Netlock <${env.OWNER_EMAIL || OWNER_EMAIL_DEFAULT}>`);
+    const response = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: { "api-key": env.BREVO_API_KEY, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ sender, to: [{ email: to }], subject, textContent: text }),
+    });
+    if (!response.ok) throw new Error(`Mail send failed with status ${response.status}.`);
+    return;
+  }
   if (env.RESEND_API_KEY) {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",

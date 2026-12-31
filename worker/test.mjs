@@ -5,8 +5,9 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker from "./src/index.js";
 
-// Resend is the mail sender. Tests capture calls and read the 6-digit code.
+// Resend and Brevo are the mail senders. Tests capture calls and read the 6-digit code.
 const sentMails = [];
+const brevoMails = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = typeof input === "string" ? input : input.url;
@@ -15,6 +16,14 @@ globalThis.fetch = async (input, init) => {
     sentMails.push(payload);
     return new Response(JSON.stringify({ id: `test-mail-${sentMails.length}` }), {
       status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+  if (url.startsWith("https://api.brevo.com/")) {
+    const payload = JSON.parse(init?.body || "{}");
+    brevoMails.push({ payload, headers: init?.headers || {} });
+    return new Response(JSON.stringify({ messageId: `test-brevo-${brevoMails.length}` }), {
+      status: 201,
       headers: { "content-type": "application/json" },
     });
   }
@@ -1889,6 +1898,26 @@ check("CORS refuses other origins", !corsBadRes.headers.get("access-control-allo
     ip: "43.0.1.6",
   });
   check("move test: an unknown source child is ignored", unknownMove.status === 200 && unknownMove.data.child.settings.sites.length === 0);
+
+  // 20i. Brevo is used when BREVO_API_KEY is set.
+  const brevoEnv = { ...env, RESEND_API_KEY: undefined, BREVO_API_KEY: "test-brevo-key" };
+  const brevoSignup = await call("POST", "/auth/signup", {
+    body: { email: "brevo-parent@example.com", password: "brevo-password-1" },
+    ip: authIp(),
+    useEnv: brevoEnv,
+  });
+  const brevoMail = brevoMails[brevoMails.length - 1];
+  const brevoCode = String(brevoMail?.payload?.textContent || "").match(/\b(\d{6})\b/);
+  check(
+    "Brevo sends the verification code",
+    brevoSignup.status === 200 &&
+      !!brevoMail &&
+      brevoMail.headers["api-key"] === "test-brevo-key" &&
+      brevoMail.payload.sender?.name === "Netlock" &&
+      brevoMail.payload.sender?.email === "test@netlock.local" &&
+      brevoMail.payload.to?.[0]?.email === "brevo-parent@example.com" &&
+      !!brevoCode
+  );
 }
 
 console.log(failures === 0 ? "\nAll Worker tests passed." : `\n${failures} test(s) failed.`);
