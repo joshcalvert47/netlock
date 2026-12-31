@@ -283,8 +283,9 @@ line in the family link sheet. Without push it still works by polling.
 5. A parent can sign in to the same account on another phone and see every
    child in the family. To add another parent, open **Settings -> Parent
    phones** and send an invitation to their email. They set up Netlock as
-   **Parent** and **Create Account** with that email; after the 6-digit code
-   they join the same family as parents. Pending invitations can be revoked
+   **Parent** and sign up with that email; after the 6-digit code they join the
+   same family as parents. If that email already has an account, they sign in
+   with it and join the same family. Pending invitations can be revoked
    from the same card. Email sending needs the Worker secrets `BREVO_API_KEY`
    and `MAIL_FROM` (see `worker/README.md`).
 6. The admin email account (`joshuacalvert1@gmail.com` by default, set with the

@@ -856,7 +856,20 @@ check("invite needs a valid email", badInvite.status === 400);
 const ownInvite = await call("POST", "/family/invite", { token, body: { email: "mum@example.com" } });
 check("invite refuses your own email", ownInvite.status === 400);
 const takenInvite = await call("POST", "/family/invite", { token, body: { email: "parent@example.com" } });
-check("invite refuses an email that already has an account", takenInvite.status === 409);
+check(
+  "invite is sent to an email that already has an account",
+  takenInvite.status === 200 &&
+    sentMails.some((m) => Array.isArray(m.to) && m.to.includes("parent@example.com") && /sign in with your existing account/i.test(m.text || ""))
+);
+const existingInviteLogin = await call("POST", "/auth/login", { body: { email: "parent@example.com", password: "new-password-1" }, ip: authIp() });
+const existingInviteChildren = await call("GET", "/children", { token: existingInviteLogin.data.token });
+check(
+  "an invited existing account joins the inviting family when it signs in",
+  existingInviteLogin.status === 200 &&
+    existingInviteLogin.data.familyId === tokenFamilyId &&
+    existingInviteChildren.status === 200 &&
+    existingInviteChildren.data.familyId === tokenFamilyId
+);
 const invite = await call("POST", "/family/invite", { token, body: { email: inviteEmail } });
 check(
   "invite mails the invited email and returns the invite",

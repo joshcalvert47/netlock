@@ -104,7 +104,8 @@ CREATE TABLE IF NOT EXISTS email_codes (
 );
 
 -- Email invitations to join a family as another parent phone. The invitee
--- signs up with this email and joins the inviting family after verification.
+-- signs up with this email and joins the inviting family after verification,
+-- or signs in with an existing account and joins the inviting family.
 CREATE TABLE IF NOT EXISTS family_invites (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL,

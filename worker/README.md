@@ -296,9 +296,11 @@ refused with 401. Request bodies over 64 KB get 413.
 - `POST /owner/codes/{id}/revoke` - revokes an unused code. A used code cannot
   be revoked.
 - `POST /family/invite` - body `{ email }`. Mails an invitation to join this
-  family as another parent phone. The invited email signs up, enters the
-  6-digit code and joins the family. 409 when the email has an account, is
-  already invited, or the family has 5 parent phones or invitations.
+  family as another parent phone. A new email signs up, enters the 6-digit
+  code and joins the family. An email that already has an account joins the
+  family when it signs in with its account. 409 when the email is already in
+  this family, is already invited, or the family has 5 parent phones or
+  invitations.
 - `GET /family/invites` - pending invites for this family.
 - `POST /family/invites/{id}/revoke` - cancels a pending invite.
 - `POST /family/join` is removed and answers `410`.

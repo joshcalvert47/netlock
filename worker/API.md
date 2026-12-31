@@ -32,8 +32,9 @@ All bodies and answers are JSON. Errors are `{ "error": "text" }` with status 4x
   `joshuacalvert1@gmail.com`) gets the owner routes with its normal parent
   token. No separate owner login is needed. Other accounts still use
   `POST /owner/login` with the owner password.
-- Another parent joins by email invitation. The invited email signs up, enters
-  the 6-digit code, and joins the inviting family. The invite lasts 7 days.
+- Another parent joins by email invitation. The invite lasts 7 days. A new
+  email signs up, enters the 6-digit code, and joins the inviting family. An
+  email that already has an account joins when it signs in.
 
 ## Parent account endpoints
 
@@ -163,8 +164,9 @@ login returns 503.
 - `POST /family/invite` body `{ email }` with parent bearer ->
   `200 { invite: { id, email, createdAt, expiresAt, status } }`. Mails the
   invited email. They join this family by signing up with that email and
-  entering the 6-digit code. 400 bad email or your own email, 409 email
-  already has an account / already in this family / already invited / family
+  entering the 6-digit code, or, when the email already has an account, by
+  signing in with it (the account then moves to this family). 400 bad email or
+  your own email, 409 already in this family / already invited / family
   already has 2 pending invitations / family already has 5 parent phones or
   invitations, 429 mail limit or 10 invites per account per day, 502 mail failed.
 - `GET /family/invites` -> `{ invites }` pending invites for this family.
