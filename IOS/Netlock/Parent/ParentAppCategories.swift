@@ -39,16 +39,18 @@ enum ParentAppCategory: String, CaseIterable, Identifiable {
             return [
                 "roblox", "minecraft", "clash royale", "clash of clans", "pokemon go", "pokémon go",
                 "among us", "subway surfers", "candy crush", "brawl stars", "fortnite", "supercell",
-                "mojang", "nianticlabs.pokemongo", "epicgames", "com.roblox",
+                "call of duty", "pubg", "mojang", "nianticlabs.pokemongo", "epicgames", "com.roblox",
             ]
         case .social:
             return [
                 "tiktok", "musically", "instagram", "facebook", "messenger", "snapchat", "whatsapp",
                 "telegram", "discord", "reddit", "pinterest", "twitter", "tweetie2", " com.atebits",
+                "threads", "bluesky", "signal", "bereal",
             ]
         case .video:
             return [
                 "youtube", "netflix", "twitch", "disney", "prime video", "hulu", "spotify",
+                "bbc iplayer", "itv", "channel 4", "my5", "channel 5",
             ]
         }
     }

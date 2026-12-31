@@ -59,14 +59,66 @@ enum AppDetector {
         DetectedApp(scheme: "brave", name: "Brave", bundleID: "com.brave.ios.browser", symbol: "shield.lefthalf.filled"),
         DetectedApp(scheme: "ddgQuickLink", name: "DuckDuckGo", bundleID: "com.duckduckgo.mobile.ios", symbol: "eyeglasses"),
         DetectedApp(scheme: "opera-http", name: "Opera", bundleID: "com.opera.OperaTouch", symbol: "globe"),
-        DetectedApp(scheme: "ecosia", name: "Ecosia", bundleID: "com.ecosia.ecosiaapp", symbol: "leaf"),
-        DetectedApp(scheme: "vivaldi", name: "Vivaldi", bundleID: "com.vivaldi.Vivaldi", symbol: "globe"),
-        DetectedApp(scheme: "arc", name: "Arc", bundleID: "company.thebrowser.ArcMobile", symbol: "globe"),
-        DetectedApp(scheme: "aloha", name: "Aloha", bundleID: "com.aloha.browser", symbol: "globe"),
-        DetectedApp(scheme: "puffin", name: "Puffin", bundleID: "com.cloudmosa.puffinFree", symbol: "globe"),
-        DetectedApp(scheme: "onionbrowser", name: "Onion Browser", bundleID: "com.onionbrowser.OnionBrowser", symbol: "circle.hexagongrid"),
-        DetectedApp(scheme: "ghostery", name: "Ghostery", bundleID: "com.ghostery.ghosterybrowser", symbol: "ghost"),
     ]
+
+    /// Popular apps children use, for the parent's app list. iOS lets an app
+    /// check only the schemes in LSApplicationQueriesSchemes: 50 entries in
+    /// older builds, but only 25 in builds linked with the iOS 27 SDK. The
+    /// plist keeps the most common 25 first. Safari is added separately.
+    static let commonApps: [DetectedApp] = [
+        DetectedApp(scheme: "instagram", name: "Instagram", bundleID: "com.burbn.instagram", symbol: "camera"),
+        DetectedApp(scheme: "snssdk1233", name: "TikTok", bundleID: "com.zhiliaoapp.musically", symbol: "music.note"),
+        DetectedApp(scheme: "snapchat", name: "Snapchat", bundleID: "com.toyopagroup.picaboo", symbol: "camera.fill"),
+        DetectedApp(scheme: "fb", name: "Facebook", bundleID: "com.facebook.Facebook", symbol: "person.2.fill"),
+        DetectedApp(scheme: "fb-messenger", name: "Messenger", bundleID: "com.facebook.Messenger", symbol: "message.fill"),
+        DetectedApp(scheme: "whatsapp", name: "WhatsApp", bundleID: "net.whatsapp.WhatsApp", symbol: "message.fill"),
+        DetectedApp(scheme: "telegram", name: "Telegram", bundleID: "ph.telegra.Telegraph", symbol: "paperplane.fill"),
+        DetectedApp(scheme: "discord", name: "Discord", bundleID: "com.hammerandchisel.discord", symbol: "gamecontroller.fill"),
+        DetectedApp(scheme: "reddit", name: "Reddit", bundleID: "com.reddit.Reddit", symbol: "bubble.left.and.bubble.right.fill"),
+        DetectedApp(scheme: "twitter", name: "X", bundleID: "com.atebits.Tweetie2", symbol: "at"),
+        DetectedApp(scheme: "pinterest", name: "Pinterest", bundleID: "pinterest", symbol: "pin.fill"),
+        DetectedApp(scheme: "barcelona", name: "Threads", bundleID: "com.burbn.barcelona", symbol: "at"),
+        DetectedApp(scheme: "bluesky", name: "Bluesky", bundleID: "xyz.blueskyweb.app", symbol: "cloud.fill"),
+        DetectedApp(scheme: "sgnl", name: "Signal", bundleID: "org.whispersystems.signal", symbol: "lock.fill"),
+        DetectedApp(scheme: "bereal", name: "BeReal", bundleID: "AlexisBarreyat.BeReal", symbol: "camera.fill"),
+        DetectedApp(scheme: "capcut", name: "CapCut", bundleID: "com.lemon.lvoverseas", symbol: "scissors"),
+        DetectedApp(scheme: "youtube", name: "YouTube", bundleID: "com.google.ios.youtube", symbol: "play.rectangle.fill"),
+        DetectedApp(scheme: "nflx", name: "Netflix", bundleID: "com.netflix.Netflix", symbol: "play.tv.fill"),
+        DetectedApp(scheme: "twitch", name: "Twitch", bundleID: "tv.twitch", symbol: "play.tv.fill"),
+        DetectedApp(scheme: "disneyplus", name: "Disney+", bundleID: "com.disney.disneyplus", symbol: "play.rectangle.fill"),
+        DetectedApp(scheme: "aiv", name: "Prime Video", bundleID: "com.amazon.aiv.AIVApp", symbol: "play.rectangle.fill"),
+        DetectedApp(scheme: "spotify", name: "Spotify", bundleID: "com.spotify.client", symbol: "music.note"),
+        DetectedApp(scheme: "soundcloud", name: "SoundCloud", bundleID: "com.soundcloud.TouchApp", symbol: "cloud.fill"),
+        DetectedApp(scheme: "robloxmobile", name: "Roblox", bundleID: "com.roblox.robloxmobile", symbol: "cube.fill"),
+        DetectedApp(scheme: "minecraft", name: "Minecraft", bundleID: "com.mojang.minecraftpe", symbol: "cube.fill"),
+        DetectedApp(scheme: "fortnite", name: "Fortnite", bundleID: "com.epicgames.FortniteGame", symbol: "gamecontroller.fill"),
+        DetectedApp(scheme: "clashofclans", name: "Clash of Clans", bundleID: "com.supercell.magic", symbol: "gamecontroller.fill"),
+        DetectedApp(scheme: "clashroyale", name: "Clash Royale", bundleID: "com.supercell.scroll", symbol: "gamecontroller.fill"),
+        DetectedApp(scheme: "brawlstars", name: "Brawl Stars", bundleID: "com.supercell.laser", symbol: "gamecontroller.fill"),
+        DetectedApp(scheme: "amongus", name: "Among Us", bundleID: "com.innersloth.amongus", symbol: "gamecontroller.fill"),
+        DetectedApp(scheme: "subwaysurfers", name: "Subway Surfers", bundleID: "com.kiloo.subwaysurfers", symbol: "gamecontroller.fill"),
+        DetectedApp(scheme: "candycrush", name: "Candy Crush", bundleID: "com.midasplayer.apps.candycrushsaga", symbol: "gamecontroller.fill"),
+        DetectedApp(scheme: "pokemongo", name: "Pokémon GO", bundleID: "com.nianticlabs.pokemongo", symbol: "gamecontroller.fill"),
+        DetectedApp(scheme: "codmobile", name: "Call of Duty", bundleID: "com.activision.callofduty.shooter", symbol: "gamecontroller.fill"),
+        DetectedApp(scheme: "tencentpubg", name: "PUBG Mobile", bundleID: "com.tencent.ig", symbol: "gamecontroller.fill"),
+        DetectedApp(scheme: "comgooglemaps", name: "Google Maps", bundleID: "com.google.Maps", symbol: "map.fill"),
+        DetectedApp(scheme: "bbciplayer", name: "BBC iPlayer", bundleID: "uk.co.bbc.iplayer", symbol: "play.tv.fill"),
+        DetectedApp(scheme: "itvplayer", name: "ITVX", bundleID: "com.itv.itvplayer", symbol: "play.tv.fill"),
+        DetectedApp(scheme: "all4", name: "Channel 4", bundleID: "uk.co.channel4.ios.4od", symbol: "play.tv.fill"),
+        DetectedApp(scheme: "my5", name: "My5", bundleID: "com.channel5.demand5", symbol: "play.tv.fill"),
+        DetectedApp(scheme: "googlegmail", name: "Gmail", bundleID: "com.google.Gmail", symbol: "envelope.fill"),
+        DetectedApp(scheme: "com.amazon.mobile.shopping", name: "Amazon", bundleID: "com.amazon.AmazonUK", symbol: "bag.fill"),
+        DetectedApp(scheme: "duolingo", name: "Duolingo", bundleID: "com.duolingo.DuolingoMobile", symbol: "graduationcap.fill"),
+    ]
+
+    /// The popular apps actually on this iPhone, found by scheme probe.
+    @MainActor
+    static func probedCommonApps() -> [DetectedApp] {
+        commonApps.filter { app in
+            guard let url = app.url else { return false }
+            return UIApplication.shared.canOpenURL(url)
+        }
+    }
 
     /// The browsers actually on this iPhone, in catalogue order followed by
     /// anything only the installed-app list knows about.
@@ -115,8 +167,10 @@ enum AppDetector {
             else { continue }
             map[bundleID] = token
         }
-        for app in probedInstalled() {
-            if let token = app.token { map[app.bundleID] = token }
+        for app in probedInstalled() + probedCommonApps() {
+            if let token = app.token ?? Application(bundleIdentifier: app.bundleID).token {
+                map[app.bundleID] = token
+            }
         }
         tokenCache = map
     }
@@ -138,8 +192,9 @@ enum AppDetector {
     }
 
     /// Every app on this iPhone, sorted by name, for the parent app's block
-    /// list. Without the installed-app list (older iOS or no data access) only
-    /// the browsers Netlock can probe are returned.
+    /// list. Without the installed-app list (older iOS, no data access or not
+    /// in the EU) Safari, the browsers and the common apps Netlock can probe
+    /// are returned.
     @MainActor
     static func installedForParent() async -> [InstalledAppInfo] {
         var apps: [InstalledAppInfo] = []
@@ -165,9 +220,11 @@ enum AppDetector {
             let fallback = AppMetadata.knownName(for: bundleID) ?? ""
             apps.append(InstalledAppInfo(id: bundleID, name: rawName.isEmpty ? fallback : rawName))
         }
-        for app in probedInstalled() where !seen.contains(app.bundleID) {
+        for app in probedInstalled() + probedCommonApps() where !seen.contains(app.bundleID) {
             seen.insert(app.bundleID)
-            if let token = app.token { tokenCache[app.bundleID] = token }
+            if let token = app.token ?? Application(bundleIdentifier: app.bundleID).token {
+                tokenCache[app.bundleID] = token
+            }
             apps.append(InstalledAppInfo(id: app.bundleID, name: app.name))
         }
         // Some iOS system apps come back with no display name. Try the public
