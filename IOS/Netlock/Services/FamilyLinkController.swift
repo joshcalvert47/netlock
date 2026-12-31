@@ -547,6 +547,7 @@ final class FamilyLinkController {
             persistCredentials()
             defaults.set(start.code, forKey: Key.code)
             defaults.set(codeExpiresAt, forKey: Key.codeExpiresAt)
+            defaults.removeObject(forKey: Key.sentApps)
             startPolling(model: model)
         } catch {
             lastError = error.localizedDescription

@@ -276,15 +276,28 @@ function renderChildren() {
   return html;
 }
 
-function toggleRow(key, title, help) {
+function toggleRow(key, title) {
   const d = S.draft;
   return '<label class="toggle"><input type="checkbox" data-set="' + key + '" data-type="bool"' + (d[key] ? " checked" : "") + '>' +
-    "<span><b>" + esc(title) + "</b><small>" + esc(help) + "</small></span></label>";
+    "<span><b>" + esc(title) + "</b></span></label>";
+}
+
+const APP_CATEGORIES = [
+  { key: "games", title: "Block all games", tokens: ["roblox", "minecraft", "clash royale", "clash of clans", "pokemon go", "pokémon go", "among us", "subway surfers", "candy crush", "brawl stars", "fortnite", "supercell", "mojang", "nianticlabs.pokemongo", "epicgames", "com.roblox"] },
+  { key: "social", title: "Block all social apps", tokens: ["tiktok", "musically", "instagram", "facebook", "messenger", "snapchat", "whatsapp", "telegram", "discord", "reddit", "pinterest", "twitter", "tweetie2", "com.atebits"] },
+  { key: "video", title: "Block all video apps", tokens: ["youtube", "netflix", "twitch", "disney", "prime video", "hulu", "spotify"] },
+];
+
+function categoryApps(child, tokens) {
+  return (child.installedApps || []).filter((app) => {
+    const text = ((app.id || "") + " " + (app.name || "")).toLowerCase();
+    return tokens.some((token) => text.includes(token));
+  });
 }
 
 function appPicker(child, act, chosen) {
   const apps = child.installedApps || [];
-  if (!apps.length) return '<p class="muted">The child phone has not sent its app list yet. Type the app id by hand if you know it.</p>';
+  if (!apps.length) return "";
   const set = new Set(chosen);
   let out = '<details><summary>Choose from ' + apps.length + " apps on the phone</summary><div class=\"app-pick\">";
   for (const a of apps) {
@@ -297,59 +310,61 @@ function appPicker(child, act, chosen) {
 
 function listEditor(child, title, items, removeAct, render) {
   let html = '<h3>' + esc(title) + "</h3>";
-  if (!items.length) html += '<p class="muted">Nothing here yet.</p>';
-  else {
-    html += '<ul class="list">';
-    items.forEach((item, i) => {
-      html += '<li><span class="grow">' + render(item, i) + '</span><button type="button" class="small danger" data-act="' + removeAct + '" data-idx="' + i + '">Remove</button></li>';
-    });
-    html += "</ul>";
-  }
+  if (!items.length) return html;
+  html += '<ul class="list">';
+  items.forEach((item, i) => {
+    html += '<li><span class="grow">' + render(item, i) + '</span><button type="button" class="small danger" data-act="' + removeAct + '" data-idx="' + i + '">Remove</button></li>';
+  });
+  html += "</ul>";
   return html;
 }
 
 function renderChildSettings(child) {
   const d = S.draft;
   const p = S.pending;
+  const android = child.platform === "android";
+  const blocked = d.blockedApps || [];
+  const apps = child.installedApps || [];
   let h = '<div class="card"><div class="row between"><h2>Settings</h2><div class="row">' +
     '<button type="button" data-act="reload-child">Reload</button>' +
-    '<button type="button" class="primary" data-act="save-settings"' + (S.dirty ? "" : " disabled") + ">Save settings</button></div></div>" +
-    '<p class="muted">Changes sync to the child phone. If another parent changed the same child, the page reloads the newest settings.</p>';
+    '<button type="button" class="primary" data-act="save-settings"' + (S.dirty ? "" : " disabled") + ">Save settings</button></div></div>";
 
   h += '<h3>Protection</h3>';
-  h += toggleRow("filterVpn", "Filter VPN", "Blocks sites and words in every app on the phone.");
-  h += toggleRow("adultFilter", "Adult content filter", "Blocks adult sites.");
-  h += toggleRow("gamblingFilter", "Gambling filter", "Blocks betting and casino sites.");
-  h += toggleRow("safeSearch", "Safe search", "Turns on safe search in browsers (Android).");
-  h += toggleRow("skinMask", "Skin filter", "Blurs skin content in Safari (iOS).");
-  h += toggleRow("paused", "Pause protection", "Pauses Screen Time limits, schedules and quiet hours together until a parent turns it off.");
+  h += toggleRow("filterVpn", "Filter all apps (VPN)");
+  h += toggleRow("adultFilter", "Adult content filter");
+  h += toggleRow("gamblingFilter", "Gambling filter");
+  if (android) h += toggleRow("safeSearch", "Safe search");
+  else h += toggleRow("skinMask", "Skin filter");
+  h += toggleRow("paused", "Pause restrictions");
 
-  h += '<h3>Apps</h3>';
-  h += toggleRow("appsLocked", "Locked apps", "Blocks the apps chosen below.");
-  h += listEditor(child, "Blocked apps", d.blockedApps || [], "del-blocked-app", (id) => esc(appName(child, id)) + ' <span class="muted">' + esc(id) + "</span>");
-  h += appPicker(child, "add-blocked-app", d.blockedApps || []);
+  h += '<h3>Blocked apps</h3>';
+  h += '<label class="toggle"><input type="checkbox" data-act="toggle-blocked-apps"' + (blocked.length ? " checked" : "") + '><span><b>Block chosen apps</b></span></label>';
+  h += listEditor(child, "Chosen apps", blocked, "del-blocked-app", (id) => esc(appName(child, id)));
+  h += appPicker(child, "add-blocked-app", blocked);
   h += '<div class="row" style="margin-top:8px"><input type="text" class="wide" placeholder="App id, like com.instagram.android" data-pending="blockedApp" value="' + esc(p.blockedApp || "") + '"><button type="button" data-act="add-blocked-app" data-id="">Add app id</button></div>';
+  h += '<div class="row" style="margin-top:8px">';
+  for (const cat of APP_CATEGORIES) {
+    const idSet = new Set(blocked);
+    const matches = categoryApps(child, cat.tokens).filter((a) => !idSet.has(a.id));
+    const label = !categoryApps(child, cat.tokens).length ? "No apps" : (!matches.length ? "All blocked" : cat.title + " (" + matches.length + ")");
+    h += '<button type="button" data-act="block-category" data-cat="' + cat.key + '"' + (matches.length ? "" : " disabled") + '>' + esc(label) + "</button>";
+  }
+  h += "</div>";
 
-  h += toggleRow("scheduleOn", "App schedule", "Blocks the chosen apps between the start and end time.");
+  h += '<h3>App limits</h3>';
+  h += '<div class="field"><span>Daily screen time limit (minutes)</span><input type="number" min="0" max="720" data-set="dailyLimit" data-type="number" value="' + esc(d.dailyLimit) + '"></div>';
+  h += listEditor(child, "Daily app limits", d.appLimits || [], "del-app-limit", (l) => esc(appName(child, l.id)) + " · " + esc(l.minutes) + " min");
+  h += '<div class="row" style="margin-top:8px"><input type="number" id="limitMinutes" min="15" max="720" step="5" value="30" placeholder="Minutes"></div>';
+  h += appPicker(child, "add-app-limit", (d.appLimits || []).map((l) => l.id));
+
+  h += '<h3>Schedules</h3>';
+  h += toggleRow("scheduleOn", "App schedule");
   h += '<div class="grid2"><div class="field"><span>Schedule start</span><input type="time" data-set="scheduleStart" data-type="time" value="' + toTime(d.scheduleStart) + '"></div>' +
     '<div class="field"><span>Schedule end</span><input type="time" data-set="scheduleEnd" data-type="time" value="' + toTime(d.scheduleEnd) + '"></div></div>';
-  h += listEditor(child, "Apps in the schedule", d.scheduleApps || [], "del-sched-app", (id) => esc(appName(child, id)) + ' <span class="muted">' + esc(id) + "</span>");
+  h += listEditor(child, "Apps in the schedule", d.scheduleApps || [], "del-sched-app", (id) => esc(appName(child, id)));
   h += appPicker(child, "add-sched-app", d.scheduleApps || []);
-
-  h += '<h3>App limits</h3><p class="muted">Set how many minutes a day one app may be used. 15 to 720 minutes.</p>';
-  h += listEditor(child, "Daily app limits", d.appLimits || [], "del-app-limit", (l) => esc(appName(child, l.id)) + " · " + esc(l.minutes) + " min a day");
-  h += appPicker(child, "add-app-limit", (d.appLimits || []).map((l) => l.id));
-  h += '<div class="row" style="margin-top:8px"><input type="number" id="limitMinutes" min="15" max="720" step="5" value="30" placeholder="Minutes"><span class="muted">minutes a day for the app picked above</span></div>';
-
-  h += '<h3>Time limits and quiet hours</h3>';
-  h += '<div class="field"><span>Daily device limit in minutes (0 is off). When on, 15 to 720 minutes.</span><input type="number" min="0" max="720" data-set="dailyLimit" data-type="number" value="' + esc(d.dailyLimit) + '"></div>';
-  h += toggleRow("quietOn", "Quiet hours", "Bedtime mode.");
-  h += '<div class="grid2"><div class="field"><span>Quiet hours start</span><input type="time" data-set="quietStart" data-type="time" value="' + toTime(d.quietStart) + '"></div>' +
-    '<div class="field"><span>Quiet hours end</span><input type="time" data-set="quietEnd" data-type="time" value="' + toTime(d.quietEnd) + '"></div></div>';
-  h += toggleRow("keepEssentials", "Keep essentials", "Keeps Phone, FaceTime and Messages usable during quiet hours and lockdown.");
-
-  h += '<h3>Extra schedules</h3><p class="muted">Up to 5 extra time windows for the schedule apps.</p>';
-  if (!(d.extraSchedules || []).length) h += '<p class="muted">No extra schedules yet.</p>';
+  h += '<div class="row" style="margin-top:8px"><input type="text" class="wide" placeholder="App id" data-pending="schedApp" value="' + esc(p.schedApp || "") + '"><button type="button" data-act="add-sched-app" data-id="">Add app id</button></div>';
+  h += '<h3>Extra schedules</h3>';
   (d.extraSchedules || []).forEach((s, i) => {
     h += '<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)">' +
       '<input type="text" placeholder="Name" value="' + esc(s.label || "") + '" data-sched="' + i + '" data-field="label" maxlength="40">' +
@@ -359,32 +374,34 @@ function renderChildSettings(child) {
       '<button type="button" class="small danger" data-act="del-extra-schedule" data-idx="' + i + '">Remove</button></div>';
   });
   h += '<button type="button" data-act="add-extra-schedule" style="margin-top:8px"' + ((d.extraSchedules || []).length >= 5 ? " disabled" : "") + ">Add schedule</button>";
+  h += toggleRow("quietOn", "Quiet hours");
+  h += '<div class="grid2"><div class="field"><span>Quiet hours start</span><input type="time" data-set="quietStart" data-type="time" value="' + toTime(d.quietStart) + '"></div>' +
+    '<div class="field"><span>Quiet hours end</span><input type="time" data-set="quietEnd" data-type="time" value="' + toTime(d.quietEnd) + '"></div></div>';
 
-  h += '<h3>Blocked sites and words</h3>';
+  h += '<h3>Sites &amp; words</h3>';
   h += listEditor(child, "Blocked sites", d.sites || [], "del-site", (s) => esc(s));
   h += '<div class="row"><input type="text" class="wide" placeholder="Add a site, like example.com" data-pending="site" value="' + esc(p.site || "") + '"><button type="button" data-act="add-site">Add site</button></div>';
-  h += listEditor(child, "Blocked words", d.keywords || [], "del-word", (w) => esc(w));
-  h += '<div class="row"><input type="text" class="wide" placeholder="Add a word" data-pending="word" value="' + esc(p.word || "") + '"><button type="button" data-act="add-word">Add word</button></div>';
-
-  h += '<h3>Allowed sites</h3><p class="muted">Allowed sites open even when the blocklist, a word or the adult filter matches.</p>';
   h += listEditor(child, "Allowed sites", d.allow || [], "del-allow", (a) => esc(a.domain) + ' <span class="muted">' + (a.until ? "until " + fmtDateTime(a.until) : "always") + "</span>");
   h += '<div class="row"><input type="text" class="wide" placeholder="Add a site to allow" data-pending="allow" value="' + esc(p.allow || "") + '">' +
     '<select id="allowFor"><option value="0">Always</option><option value="60">1 hour</option><option value="1440">1 day</option><option value="10080">7 days</option><option value="43200">30 days</option></select>' +
     '<button type="button" data-act="add-allow">Allow site</button></div>';
+  h += listEditor(child, "Blocked words", d.keywords || [], "del-word", (w) => esc(w));
+  h += '<div class="row"><input type="text" class="wide" placeholder="Add a word" data-pending="word" value="' + esc(p.word || "") + '"><button type="button" data-act="add-word">Add word</button></div>';
 
-  h += '<h3>Other</h3>';
-  h += toggleRow("allowOtherVPN", "Allow other VPNs", "Lets another VPN run for 1 hour before Netlock reconnects.");
-  h += toggleRow("denyRemoval", "Stop removing Netlock", "Stops Netlock from being deleted.");
-  h += toggleRow("denyInstalls", "Block new app installs", "Stops new app installs.");
-  h += toggleRow("parentOnly", "Parent-only settings", "Only a parent can change settings on the child phone.");
-  h += '<p class="muted">Settings version ' + esc(child.settings.version || 0) + ", changed " + fmtDateTime(child.settings.updatedAt) + ".</p></div>";
+  h += '<h3>Phone locks</h3>';
+  h += toggleRow("keepEssentials", "Keep Phone and Messages usable");
+  h += toggleRow("allowOtherVPN", "Allow other VPNs");
+  h += toggleRow("parentOnly", "Only parent changes settings");
+  h += toggleRow("denyRemoval", "Prevent Netlock from being deleted");
+  h += toggleRow("denyInstalls", "Block new app installs");
+  h += "</div>";
   return h;
 }
 
 function renderRequests(child) {
   const reqs = (child.requests || []).slice().reverse();
-  let h = '<div class="card"><h2>Site requests</h2><p class="muted">The child asked for these sites. Allowing adds the site to the allowed list.</p>';
-  if (!reqs.length) h += '<p class="muted">No requests yet.</p>';
+  let h = '<div class="card"><h2>Site requests</h2>';
+  if (!reqs.length) h += '<p class="muted">None</p>';
   for (const r of reqs) {
     h += '<div class="event"><div class="row between"><b>' + esc(r.domain) + "</b>";
     if (r.state === "open") {
@@ -441,9 +458,9 @@ function renderReport(child) {
 
 function renderBackups(child) {
   const backups = child.backups || [];
-  let h = '<div class="card"><h2>Settings backups</h2><p class="muted">Save a copy of this child\'s settings. Up to 5 copies are kept.</p>' +
-    '<div class="row"><input type="text" id="backupName" class="wide" maxlength="40" placeholder="Backup name, like School term"><button type="button" class="primary" data-act="save-backup">Save backup</button></div>';
-  if (!backups.length) h += '<p class="muted" style="margin-top:10px">No backups yet.</p>';
+  let h = '<div class="card"><h2>Settings backups</h2>' +
+    '<div class="row"><input type="text" id="backupName" class="wide" maxlength="40" placeholder="Backup name"><button type="button" class="primary" data-act="save-backup">Save backup</button></div>';
+  if (!backups.length) h += '<p class="muted" style="margin-top:10px">None</p>';
   else {
     h += '<ul class="list">';
     for (const b of backups) {
@@ -460,9 +477,9 @@ function renderDevice(child) {
   return '<div class="card"><h2>Child phone</h2>' +
     '<p class="muted">' + esc(child.platform) + (child.model ? " · " + esc(child.model) : "") + (child.deviceName ? " · " + esc(child.deviceName) : "") + " · Linked " + fmtDateTime(child.linkedAt) + "</p>" +
     '<div class="row"><input type="text" id="renameInput" class="wide" maxlength="60" value="' + esc(child.name) + '"><button type="button" data-act="rename-child">Rename</button></div>' +
-    '<h3>Child PIN</h3><p class="muted">Set a new 6-digit PIN. The child phone asks for it to unlock settings.</p>' +
+    '<h3>Child PIN</h3>' +
     '<div class="row"><input type="text" id="pinInput" inputmode="numeric" maxlength="6" placeholder="6-digit PIN"><button type="button" data-act="set-pin">Change PIN</button></div>' +
-    '<h3>Remove this child</h3><p class="muted">This ends the link and deletes the settings and history stored for this child.</p>' +
+    '<h3>Unlink</h3>' +
     '<button type="button" class="danger" data-act="unlink-child">Unlink ' + esc(child.name) + "</button></div>";
 }
 
@@ -646,9 +663,9 @@ async function claimSettingsError(err) {
 
 const TOGGLE_LABELS = {
   adultFilter: "Adult content filter", gamblingFilter: "Gambling filter", skinMask: "Skin filter", filterVpn: "Filter VPN", safeSearch: "Safe search",
-  appsLocked: "Locked apps", scheduleOn: "App schedule", quietOn: "Quiet hours", paused: "Pause protection",
+  appsLocked: "Locked apps", scheduleOn: "App schedule", quietOn: "Quiet hours", paused: "Pause restrictions",
   dailyLimit: "Daily limit", keepEssentials: "Keep essentials", allowOtherVPN: "Allow other VPNs",
-  denyRemoval: "Stop removing Netlock", denyInstalls: "Block new app installs", parentOnly: "Parent-only settings",
+  denyRemoval: "Prevent Netlock from being deleted", denyInstalls: "Block new app installs", parentOnly: "Only parent changes settings",
 };
 
 document.addEventListener("click", async (e) => {
@@ -711,13 +728,29 @@ document.addEventListener("click", async (e) => {
     S.pending.allow = ""; S.dirty = true; render(); return;
   }
   if (act === "del-allow") { S.draft.allow.splice(Number(el.dataset.idx), 1); S.dirty = true; render(); return; }
+  if (act === "toggle-blocked-apps") {
+    if (!el.checked) { S.draft.blockedApps = []; S.dirty = true; render(); return; }
+    if (!(S.draft.blockedApps || []).length) { el.checked = false; setFlash("Choose an app to block first.", "err"); render(); return; }
+    render(); return;
+  }
+  if (act === "block-category") {
+    const cat = APP_CATEGORIES.find((c) => c.key === el.dataset.cat);
+    if (!cat) return;
+    const chosen = new Set(S.draft.blockedApps || []);
+    const ids = categoryApps(child, cat.tokens).map((a) => a.id).filter((id) => !chosen.has(id));
+    if (!ids.length) return;
+    S.draft.blockedApps = (S.draft.blockedApps || []).concat(ids);
+    S.dirty = true; render(); return;
+  }
   if (act === "add-blocked-app" || act === "add-sched-app") {
-    const key = act === "add-blocked-app" ? "blockedApps" : "scheduleApps";
-    const id = el.dataset.id || String(S.pending.blockedApp || "").trim();
+    const blockedAct = act === "add-blocked-app";
+    const key = blockedAct ? "blockedApps" : "scheduleApps";
+    const pendingKey = blockedAct ? "blockedApp" : "schedApp";
+    const id = el.dataset.id || String(S.pending[pendingKey] || "").trim();
     if (!id) return;
     S.draft[key] = S.draft[key] || [];
     if (!S.draft[key].includes(id)) S.draft[key].push(id);
-    S.pending.blockedApp = ""; S.dirty = true; render(); return;
+    S.pending[pendingKey] = ""; S.dirty = true; render(); return;
   }
   if (act === "del-blocked-app") { S.draft.blockedApps.splice(Number(el.dataset.idx), 1); S.dirty = true; render(); return; }
   if (act === "del-sched-app") { S.draft.scheduleApps.splice(Number(el.dataset.idx), 1); S.dirty = true; render(); return; }

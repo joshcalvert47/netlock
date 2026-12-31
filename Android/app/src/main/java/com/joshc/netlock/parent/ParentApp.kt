@@ -1996,6 +1996,8 @@ private fun ChildDetailScreen(
 ) {
     var draft by remember(child.childId) { mutableStateOf(child.settings) }
     var showApps by remember { mutableStateOf(false) }
+    var appPicker by remember { mutableStateOf<AppPickerMode?>(null) }
+    var section by remember(child.childId) { mutableStateOf<ChildSection?>(null) }
     var newSite by remember(child.childId) { mutableStateOf("") }
     var newAllow by remember(child.childId) { mutableStateOf("") }
     var allowDuration by remember(child.childId) { mutableStateOf(AllowDuration.ONE_DAY) }
@@ -2026,102 +2028,291 @@ private fun ChildDetailScreen(
         model.saveSettings(child.childId, updated)
     }
 
+    fun stepBack(): Boolean = when {
+        showApps -> { showApps = false; true }
+        appPicker != null -> { appPicker = null; true }
+        section != null -> { section = null; true }
+        else -> false
+    }
+
     BackHandler {
-        if (showApps) showApps = false else onClose()
+        if (!stepBack()) onClose()
     }
 
     Dialog(
-        onDismissRequest = { if (showApps) showApps = false else onClose() },
+        onDismissRequest = { if (!stepBack()) onClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        if (showApps) {
-            BlockedAppsScreen(
-                child = child,
-                draft = draft,
-                onBack = { showApps = false },
-                onChange = { updated ->
-                    if (updated != draft) {
-                        draft = updated
-                        model.saveSettings(child.childId, updated)
+        when {
+            showApps -> {
+                BlockedAppsScreen(
+                    child = child,
+                    draft = draft,
+                    onBack = { showApps = false },
+                    onChange = { updated ->
+                        if (updated != draft) {
+                            draft = updated
+                            model.saveSettings(child.childId, updated)
+                        }
                     }
+                )
+            }
+            appPicker != null -> {
+                val mode = appPicker
+                val sortedApps = remember(child.installedApps) {
+                    child.installedApps.sortedBy { AppMetadataStore.displayName(it.id, it.name).lowercase(Locale.US) }
                 }
-            )
-        } else {
-            ParentDetailScreen(
-                symbol = Icons.Rounded.PhoneAndroid,
-                title = child.name,
-                subtitle = statusText(child),
-                isBusy = state.isLoading || state.isSaving,
-                onBack = onClose,
-                onReload = { model.refresh(silent = true) }
-            ) {
-                StaggeredEntrance(child.childId, 0) { statusSection(child) }
-                StaggeredEntrance(child.childId, 11) { weeklyReportSection(child) }
-                StaggeredEntrance(child.childId, 1) {
-                    requestsSection(
-                        child = child,
-                        onAnswer = { request, allow, minutes ->
-                            model.answerRequest(child.childId, request.id, allow, minutes)
+                if (mode == AppPickerMode.LIMIT) {
+                    val limited = draft.appLimits.map { it.id }.toSet()
+                    AppListPickerScreen(
+                        title = "App limits",
+                        apps = sortedApps.filter { it.id !in limited },
+                        selected = emptySet(),
+                        showAdd = true,
+                        onToggle = { app ->
+                            if (draft.appLimits.none { it.id == app.id }) {
+                                set { it.copy(appLimits = it.appLimits + ParentAppLimit(app.id, 60)) }
+                            }
+                            appPicker = null
                         },
-                        onOpen = { request ->
-                            model.reviewRequest(child.childId, request.id)
+                        onBack = { appPicker = null }
+                    )
+                } else {
+                    AppListPickerScreen(
+                        title = "Schedule apps",
+                        apps = sortedApps,
+                        selected = draft.scheduleApps.toSet(),
+                        showAdd = false,
+                        onToggle = { app ->
+                            set { current ->
+                                current.copy(
+                                    scheduleApps = if (current.scheduleApps.contains(app.id)) {
+                                        current.scheduleApps.filterNot { it == app.id }
+                                    } else {
+                                        current.scheduleApps + app.id
+                                    }
+                                )
+                            }
+                        },
+                        onBack = { appPicker = null }
+                    )
+                }
+            }
+            else -> {
+                val currentSection = section
+                if (currentSection == null) {
+                    ParentDetailScreen(
+                        symbol = Icons.Rounded.PhoneAndroid,
+                        title = child.name,
+                        subtitle = statusText(child),
+                        isBusy = state.isLoading || state.isSaving,
+                        onBack = onClose,
+                        onReload = { model.refresh(silent = true) }
+                    ) {
+                        StaggeredEntrance(child.childId, 0) { statusSection(child) }
+                        StaggeredEntrance(child.childId, 1) {
+                            CardGroup(title = "Settings") {
+                                CardRow(
+                                    symbol = Icons.Rounded.Security,
+                                    title = "Protection",
+                                    value = if (draft.paused) "Paused" else if (draft.filterVpn) "On" else "Off",
+                                    onClick = { section = ChildSection.PROTECTION }
+                                )
+                                ParentDivider()
+                                CardRow(
+                                    symbol = Icons.Rounded.Apps,
+                                    title = "Blocked apps",
+                                    value = if (draft.blockedApps.isEmpty()) "None" else "${draft.blockedApps.size}",
+                                    onClick = { section = ChildSection.BLOCKED_APPS }
+                                )
+                                ParentDivider()
+                                CardRow(
+                                    symbol = Icons.Rounded.HourglassEmpty,
+                                    title = "App limits",
+                                    value = if (draft.appLimits.isEmpty()) "None" else "${draft.appLimits.size}",
+                                    onClick = { section = ChildSection.APP_LIMITS }
+                                )
+                                ParentDivider()
+                                CardRow(
+                                    symbol = Icons.Rounded.Bedtime,
+                                    title = "Schedules",
+                                    value = if (draft.scheduleOn || draft.quietOn || draft.extraSchedules.any { it.on }) "On" else "Off",
+                                    onClick = { section = ChildSection.SCHEDULES }
+                                )
+                                ParentDivider()
+                                CardRow(
+                                    symbol = Icons.Rounded.Public,
+                                    title = "Sites & words",
+                                    onClick = { section = ChildSection.SITES_WORDS }
+                                )
+                                ParentDivider()
+                                CardRow(
+                                    symbol = Icons.Rounded.Lock,
+                                    title = "Phone locks",
+                                    onClick = { section = ChildSection.PHONE_LOCKS }
+                                )
+                                ParentDivider()
+                                CardRow(
+                                    symbol = Icons.Rounded.Key,
+                                    title = "Parent PIN",
+                                    value = if (child.status.pinSet) "Set" else "Not set",
+                                    onClick = {
+                                        newPin = ""
+                                        pinError = null
+                                        showPinChange = true
+                                    }
+                                )
+                            }
                         }
-                    )
-                }
-                StaggeredEntrance(child.childId, 2) { filtersSection(child, draft, ::set) }
-                StaggeredEntrance(child.childId, 3) {
-                    blockingSection(
-                        child = child,
-                        draft = draft,
-                        set = ::set,
-                        newSite = newSite,
-                        onNewSite = { newSite = it },
-                        newAllow = newAllow,
-                        onNewAllow = { newAllow = it },
-                        allowDuration = allowDuration,
-                        onAllowDuration = { allowDuration = it },
-                        newKeyword = newKeyword,
-                        onNewKeyword = { newKeyword = it },
-                        onOpenApps = { showApps = true },
-                        onError = { localError = it }
-                    )
-                }
-                StaggeredEntrance(child.childId, 4) {
-                    timeLimitsSection(child = child, draft = draft, set = ::set, onResetLimits = { showResetLimits = true })
-                }
-                StaggeredEntrance(child.childId, 5) { schedulesSection(child = child, draft = draft, set = ::set) }
-                StaggeredEntrance(child.childId, 6) { phoneLocksSection(draft, ::set) }
-                StaggeredEntrance(child.childId, 12) {
-                    settingsBackupSection(
-                        child = child,
-                        onBackup = { model.backupSettings(child.childId) },
-                        onRestore = { backupId -> model.restoreSettings(child.childId, backupId) }
-                    )
-                }
-                StaggeredEntrance(child.childId, 7) {
-                    childPinSection(
-                        onOpen = {
-                            newPin = ""
-                            pinError = null
-                            showPinChange = true
+                        StaggeredEntrance(child.childId, 2) {
+                            CardGroup(title = "Child") {
+                                CardRow(
+                                    symbol = Icons.Rounded.Notifications,
+                                    title = "Site requests",
+                                    value = child.requests.count { it.isOpen }.let { if (it > 0) "$it open" else "None" },
+                                    onClick = { section = ChildSection.REQUESTS }
+                                )
+                                ParentDivider()
+                                CardRow(
+                                    symbol = Icons.Rounded.VerifiedUser,
+                                    title = "Weekly report",
+                                    onClick = { section = ChildSection.REPORT }
+                                )
+                                ParentDivider()
+                                CardRow(
+                                    symbol = Icons.Rounded.PanTool,
+                                    title = "Child activity",
+                                    onClick = { section = ChildSection.ACTIVITY }
+                                )
+                                ParentDivider()
+                                CardRow(
+                                    symbol = Icons.Rounded.Download,
+                                    title = "Settings backup",
+                                    value = if (child.backups.isEmpty()) "None" else "${child.backups.size}",
+                                    onClick = { section = ChildSection.BACKUPS }
+                                )
+                                ParentDivider()
+                                CardRow(
+                                    symbol = Icons.Rounded.Person,
+                                    title = "This child",
+                                    onClick = { section = ChildSection.THIS_CHILD }
+                                )
+                            }
                         }
-                    )
-                }
-                StaggeredEntrance(child.childId, 8) { activitySection(child, onUnlink = { showUnlink = true }) }
-                StaggeredEntrance(child.childId, 9) {
-                    thisChildSection(
-                        child = child,
-                        nameDraft = nameDraft,
-                        onName = { nameDraft = it.take(60) },
-                        onRename = { model.rename(child.childId, nameDraft) },
-                        onUnlink = { showUnlink = true }
-                    )
-                }
-                val message = localError ?: state.error
-                if (message != null) {
-                    StaggeredEntrance(child.childId, 10) {
-                        SectionCard {
-                            Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.red)
+                        val message = localError ?: state.error
+                        if (message != null) {
+                            StaggeredEntrance(child.childId, 3) {
+                                SectionCard {
+                                    Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.red)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    ParentDetailScreen(
+                        symbol = childSectionSymbol(currentSection),
+                        title = childSectionTitle(currentSection),
+                        subtitle = "",
+                        isBusy = state.isLoading || state.isSaving,
+                        onBack = { section = null },
+                        onReload = { model.refresh(silent = true) }
+                    ) {
+                        when (currentSection) {
+                            ChildSection.PROTECTION -> protectionPage(child, draft, ::set)
+                            ChildSection.BLOCKED_APPS -> {
+                                blockedAppsPage(
+                                    child = child,
+                                    draft = draft,
+                                    set = ::set,
+                                    onOpenApps = { showApps = true },
+                                    onError = { localError = it }
+                                )
+                            }
+                            ChildSection.APP_LIMITS -> {
+                                appLimitsPage(
+                                    child = child,
+                                    draft = draft,
+                                    set = ::set,
+                                    onResetLimits = { showResetLimits = true },
+                                    onPickApps = { appPicker = AppPickerMode.LIMIT }
+                                )
+                            }
+                            ChildSection.SCHEDULES -> {
+                                schedulesPage(
+                                    draft = draft,
+                                    set = ::set,
+                                    onPickApps = { appPicker = AppPickerMode.SCHEDULE }
+                                )
+                            }
+                            ChildSection.SITES_WORDS -> {
+                                CardGroup(title = "Sites & words") {
+                                    SubHeader("Blocked sites")
+                                    blockedSitesContent(
+                                        child = child,
+                                        draft = draft,
+                                        set = ::set,
+                                        newSite = newSite,
+                                        onNewSite = { newSite = it },
+                                        onError = { localError = it }
+                                    )
+                                    ParentDivider()
+                                    SubHeader("Allowed sites")
+                                    allowedSitesContent(
+                                        draft = draft,
+                                        set = ::set,
+                                        newAllow = newAllow,
+                                        onNewAllow = { newAllow = it },
+                                        duration = allowDuration,
+                                        onDuration = { allowDuration = it },
+                                        onError = { localError = it }
+                                    )
+                                    ParentDivider()
+                                    SubHeader("Blocked words")
+                                    keywordsContent(
+                                        draft = draft,
+                                        set = ::set,
+                                        newKeyword = newKeyword,
+                                        onNewKeyword = { newKeyword = it },
+                                        onError = { localError = it }
+                                    )
+                                }
+                            }
+                            ChildSection.PHONE_LOCKS -> phoneLocksPage(draft, ::set)
+                            ChildSection.REQUESTS -> {
+                                requestsSection(
+                                    child = child,
+                                    onAnswer = { request, allow, minutes ->
+                                        model.answerRequest(child.childId, request.id, allow, minutes)
+                                    },
+                                    onOpen = { request ->
+                                        model.reviewRequest(child.childId, request.id)
+                                    }
+                                )
+                            }
+                            ChildSection.REPORT -> weeklyReportSection(child)
+                            ChildSection.ACTIVITY -> activitySection(child, onUnlink = { showUnlink = true })
+                            ChildSection.BACKUPS -> {
+                                settingsBackupSection(
+                                    child = child,
+                                    onBackup = { model.backupSettings(child.childId) },
+                                    onRestore = { backupId -> model.restoreSettings(child.childId, backupId) }
+                                )
+                            }
+                            ChildSection.THIS_CHILD -> {
+                                thisChildSection(
+                                    child = child,
+                                    nameDraft = nameDraft,
+                                    onName = { nameDraft = it.take(60) },
+                                    onRename = { model.rename(child.childId, nameDraft) },
+                                    onUnlink = { showUnlink = true }
+                                )
+                            }
+                        }
+                        val message = localError ?: state.error
+                        if (message != null) {
+                            SectionCard {
+                                Text(message, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.red)
+                            }
                         }
                     }
                 }
@@ -2139,11 +2330,9 @@ private fun ChildDetailScreen(
             title = { Text("Allow ${promptRequest.domain}?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        promptRequest.note.ifBlank { "Your child asked to open this site." },
-                        fontSize = 14.sp,
-                        color = palette.body
-                    )
+                    if (promptRequest.note.isNotBlank()) {
+                        Text(promptRequest.note, fontSize = 14.sp, color = palette.body)
+                    }
                     AnswerChip("Allow 30 minutes", Modifier.fillMaxWidth()) {
                         model.answerRequest(child.childId, promptRequest.id, true, 30L)
                         model.clearPendingRequest()
@@ -2182,9 +2371,7 @@ private fun ChildDetailScreen(
         AlertDialog(
             onDismissRequest = { showResetLimits = false },
             title = { Text("Turn off all limits?") },
-            text = {
-                Text("This turns off the daily screen time limit, all app limits, the app schedule and Quiet hours for ${child.name}. Blocked apps, sites and words stay the same. The child phone gets the change on its next sync.")
-            },
+            text = { Text("This turns off the daily screen time limit, all app limits, the app schedule and Quiet hours for ${child.name}.") },
             confirmButton = {
                 TextButton(onClick = {
                     showResetLimits = false
@@ -2212,11 +2399,6 @@ private fun ChildDetailScreen(
             title = { Text("Change Child PIN") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Enter a new 6-digit PIN for ${child.name}. The child phone applies it on its next sync. Use this if the child forgot the PIN.",
-                        fontSize = 14.sp,
-                        color = palette.body
-                    )
                     OutlinedTextField(
                         value = newPin,
                         onValueChange = { raw ->
@@ -2267,12 +2449,332 @@ private fun ChildDetailScreen(
     }
 }
 
+private enum class ChildSection {
+    PROTECTION, BLOCKED_APPS, APP_LIMITS, SCHEDULES, SITES_WORDS, PHONE_LOCKS, REQUESTS, REPORT, ACTIVITY, BACKUPS, THIS_CHILD
+}
+
+private enum class AppPickerMode { LIMIT, SCHEDULE }
+
+private fun childSectionTitle(section: ChildSection): String = when (section) {
+    ChildSection.PROTECTION -> "Protection"
+    ChildSection.BLOCKED_APPS -> "Blocked apps"
+    ChildSection.APP_LIMITS -> "App limits"
+    ChildSection.SCHEDULES -> "Schedules"
+    ChildSection.SITES_WORDS -> "Sites & words"
+    ChildSection.PHONE_LOCKS -> "Phone locks"
+    ChildSection.REQUESTS -> "Site requests"
+    ChildSection.REPORT -> "Weekly report"
+    ChildSection.ACTIVITY -> "Child activity"
+    ChildSection.BACKUPS -> "Settings backup"
+    ChildSection.THIS_CHILD -> "This child"
+}
+
+private fun childSectionSymbol(section: ChildSection): ImageVector = when (section) {
+    ChildSection.PROTECTION -> Icons.Rounded.Security
+    ChildSection.BLOCKED_APPS -> Icons.Rounded.Apps
+    ChildSection.APP_LIMITS -> Icons.Rounded.HourglassEmpty
+    ChildSection.SCHEDULES -> Icons.Rounded.Bedtime
+    ChildSection.SITES_WORDS -> Icons.Rounded.Public
+    ChildSection.PHONE_LOCKS -> Icons.Rounded.Lock
+    ChildSection.REQUESTS -> Icons.Rounded.Notifications
+    ChildSection.REPORT -> Icons.Rounded.VerifiedUser
+    ChildSection.ACTIVITY -> Icons.Rounded.PanTool
+    ChildSection.BACKUPS -> Icons.Rounded.Download
+    ChildSection.THIS_CHILD -> Icons.Rounded.Person
+}
+
+@Composable
+private fun ColumnScope.protectionPage(child: ChildRecord, draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
+    CardGroup(title = "Protection") {
+        CardToggle(
+            symbol = Icons.Rounded.VpnKey,
+            title = "Filter all apps (VPN)",
+            isOn = draft.filterVpn,
+            onChange = { value -> set { it.copy(filterVpn = value) } }
+        )
+        ParentDivider()
+        CardToggle(
+            symbol = Icons.Rounded.PanTool,
+            title = "Adult content filter",
+            isOn = draft.adultFilter,
+            onChange = { value -> set { it.copy(adultFilter = value) } }
+        )
+        ParentDivider()
+        CardToggle(
+            symbol = Icons.Rounded.Casino,
+            title = "Gambling filter",
+            isOn = draft.gamblingFilter,
+            onChange = { value -> set { it.copy(gamblingFilter = value) } }
+        )
+        ParentDivider()
+        if (child.platform != "android") {
+            CardToggle(
+                symbol = Icons.Rounded.VisibilityOff,
+                title = "Safari skin filter",
+                isOn = draft.skinMask,
+                onChange = { value -> set { it.copy(skinMask = value) } }
+            )
+        } else {
+            CardToggle(
+                symbol = Icons.Rounded.Search,
+                title = "Safe search",
+                isOn = draft.safeSearch,
+                onChange = { value -> set { it.copy(safeSearch = value) } }
+            )
+        }
+        ParentDivider()
+        CardToggle(
+            symbol = Icons.Rounded.PauseCircle,
+            title = "Pause restrictions",
+            isOn = draft.paused,
+            tint = if (draft.paused) palette.orange else palette.accent,
+            onChange = { value -> set { it.copy(paused = value) } }
+        )
+    }
+}
+
+@Composable
+private fun ColumnScope.blockedAppsPage(
+    child: ChildRecord,
+    draft: ChildSettings,
+    set: ((ChildSettings) -> ChildSettings) -> Unit,
+    onOpenApps: () -> Unit,
+    onError: (String) -> Unit
+) {
+    val p = palette
+    val apps = child.installedApps
+    CardGroup(title = "Blocked apps") {
+        blockedAppsContent(draft = draft, onSet = set, onOpen = onOpenApps, onError = onError)
+        ParentDivider()
+        SubHeader("App categories")
+        ParentAppCategory.entries.forEachIndexed { index, category ->
+            val matches = appsInCategory(apps, category)
+            val newIds = matches.map { it.id }.filter { !draft.blockedApps.contains(it) }
+            val allBlocked = matches.isNotEmpty() && newIds.isEmpty()
+            CardRow(
+                symbol = Icons.Rounded.Apps,
+                title = "Block all ${category.label.lowercase(Locale.US)}",
+                value = when {
+                    matches.isEmpty() -> "No apps"
+                    allBlocked -> "All blocked"
+                    else -> "${newIds.size} apps"
+                },
+                valueTint = if (matches.isEmpty() || allBlocked) p.body else p.red,
+                tint = if (matches.isEmpty() || allBlocked) p.body else p.red,
+                showsChevron = false,
+                onClick = if (matches.isEmpty()) null else {
+                    {
+                        if (allBlocked) {
+                            val ids = matches.map { it.id }.toSet()
+                            set { it.copy(blockedApps = it.blockedApps.filterNot { id -> id in ids }) }
+                        } else if (draft.blockedApps.size + newIds.size > 100) {
+                            onError("You can block up to 100 apps.")
+                        } else {
+                            set { it.copy(blockedApps = (it.blockedApps + newIds).distinct()) }
+                        }
+                    }
+                }
+            )
+            if (index != ParentAppCategory.entries.lastIndex) ParentDivider()
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.appLimitsPage(
+    child: ChildRecord,
+    draft: ChildSettings,
+    set: ((ChildSettings) -> ChildSettings) -> Unit,
+    onResetLimits: () -> Unit,
+    onPickApps: () -> Unit
+) {
+    val hasLimits = draft.dailyLimit > 0 || draft.appLimits.isNotEmpty() ||
+        draft.scheduleOn || draft.quietOn || draft.paused
+    CardGroup(title = "Time limits") {
+        limitContent(draft, set)
+        ParentDivider()
+        SubHeader("App limits")
+        appLimitsContent(child, draft, set, onPickApps)
+        ParentDivider()
+        GlassButton(
+            text = "Turn off all limits",
+            onClick = onResetLimits,
+            prominent = false,
+            enabled = hasLimits
+        )
+    }
+}
+
+@Composable
+private fun ColumnScope.schedulesPage(
+    draft: ChildSettings,
+    set: ((ChildSettings) -> ChildSettings) -> Unit,
+    onPickApps: () -> Unit
+) {
+    CardGroup(title = "Schedules") {
+        scheduleContent(draft, set, onPickApps)
+        ParentDivider()
+        quietHoursContent(draft, set)
+    }
+}
+
+@Composable
+private fun ColumnScope.phoneLocksPage(draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
+    CardGroup(title = "Phone locks") {
+        CardToggle(
+            symbol = Icons.Rounded.PhoneAndroid,
+            title = "Keep Phone and Messages usable",
+            isOn = draft.keepEssentials,
+            onChange = { value -> set { it.copy(keepEssentials = value) } }
+        )
+        ParentDivider()
+        CardToggle(
+            symbol = Icons.Rounded.VpnKey,
+            title = "Allow other VPNs",
+            isOn = draft.allowOtherVPN,
+            onChange = { value -> set { it.copy(allowOtherVPN = value) } }
+        )
+        ParentDivider()
+        CardToggle(
+            symbol = Icons.Rounded.Lock,
+            title = "Only parent changes settings",
+            isOn = draft.parentOnly,
+            onChange = { value -> set { it.copy(parentOnly = value) } }
+        )
+        ParentDivider()
+        CardToggle(
+            symbol = Icons.Rounded.Delete,
+            title = "Prevent Netlock from being deleted",
+            isOn = draft.denyRemoval,
+            onChange = { value -> set { it.copy(denyRemoval = value) } }
+        )
+        ParentDivider()
+        CardToggle(
+            symbol = Icons.Rounded.Download,
+            title = "Block new app installs",
+            isOn = draft.denyInstalls,
+            onChange = { value -> set { it.copy(denyInstalls = value) } }
+        )
+    }
+}
+
+@Composable
+private fun AppListPickerScreen(
+    title: String,
+    apps: List<InstalledApp>,
+    selected: Set<String>,
+    showAdd: Boolean,
+    onToggle: (InstalledApp) -> Unit,
+    onBack: () -> Unit
+) {
+    val p = palette
+    val context = LocalContext.current
+    var query by remember(title) { mutableStateOf("") }
+    val filtered = run {
+        val text = query.trim()
+        if (text.isEmpty()) apps else apps.filter {
+            val name = AppMetadataStore.displayName(it.id, it.name)
+            name.contains(text, ignoreCase = true) || it.name.contains(text, ignoreCase = true) || it.id.contains(text, ignoreCase = true)
+        }
+    }
+    LaunchedEffect(apps.map { it.id }) {
+        AppMetadataStore.prefetch(context, apps.map { it.id })
+    }
+    ParentBackdrop {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .imePadding()
+        ) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                DetailTopBar(
+                    symbol = Icons.Rounded.Apps,
+                    title = title,
+                    subtitle = "${apps.size} apps",
+                    onBack = onBack
+                )
+            }
+            if (apps.isNotEmpty()) {
+                Column(
+                    Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally)
+                        .padding(horizontal = 20.dp)
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Search apps") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    )
+                }
+                LazyColumn(
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .align(Alignment.CenterHorizontally)
+                        .padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                ) {
+                    items(filtered, key = { it.id }) { app ->
+                        val isOn = selected.contains(app.id)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onToggle(app) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            AppIcon(app.id, if (showAdd || isOn) p.accent else p.body)
+                            Text(
+                                rememberAppName(app.id, app.name),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.ink,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (showAdd) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = p.accent, modifier = Modifier.size(20.dp))
+                            } else {
+                                Switch(
+                                    checked = isOn,
+                                    onCheckedChange = { onToggle(app) },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = p.accent,
+                                        uncheckedThumbColor = Color.White,
+                                        uncheckedTrackColor = p.track.copy(alpha = 0.25f),
+                                        uncheckedBorderColor = p.hairline
+                                    )
+                                )
+                            }
+                        }
+                        ParentDivider()
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun childPinSection(onOpen: () -> Unit) {
-    CardGroup(
-        title = "Parent PIN on the child phone",
-        footer = "The child phone asks for this PIN when someone tries to change protected settings. The new PIN applies when the child phone next syncs."
-    ) {
+    CardGroup(title = "Parent PIN on the child phone") {
         CardRow(
             symbol = Icons.Rounded.Key,
             title = "Change Child PIN",
@@ -2339,18 +2841,8 @@ private fun statusSection(child: ChildRecord) {
 @Composable
 private fun weeklyReportSection(child: ChildRecord) {
     val p = palette
-    CardGroup(
-        title = "Weekly report",
-        footer = "Activity for the last 7 days. Screen time shows when the child phone reports it."
-    ) {
-        if (child.report.isEmpty()) {
-            Text(
-                "No activity reported yet. The report fills in as the child phone syncs.",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = p.body
-            )
-        } else {
+    CardGroup(title = "Weekly report") {
+        if (child.report.isNotEmpty()) {
             val days = child.report.takeLast(7).reversed()
             days.forEachIndexed { index, day ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(vertical = 6.dp)) {
@@ -2383,104 +2875,43 @@ private fun settingsBackupSection(
 ) {
     val p = palette
     var pendingRestore by remember(child.childId) { mutableStateOf<String?>(null) }
-    CardGroup(
-        title = "Settings backup",
-        footer = "Save a copy of this child's current settings on the server. Restoring replaces the current settings and applies them on the next sync. Up to 5 backups are kept."
-    ) {
+    CardGroup(title = "Settings backup") {
         GlassButton(
             text = "Save Backup",
             onClick = onBackup,
             prominent = false,
             icon = Icons.Rounded.Download
         )
-        if (child.backups.isEmpty()) {
-            Text(
-                "No backups yet.",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = p.body,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-        } else {
-            child.backups.forEachIndexed { index, backup ->
-                ParentDivider()
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(backup.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = p.ink)
-                        Text(dateText(backup.at), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.body)
-                    }
-                    TextButton(onClick = { pendingRestore = backup.id }) { Text("Restore") }
+        child.backups.forEachIndexed { index, backup ->
+            ParentDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(backup.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = p.ink)
+                    Text(dateText(backup.at), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.body)
                 }
-                if (pendingRestore == backup.id) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-                        Text(
-                            "Restore “${backup.name}”? This replaces the settings on the child phone.",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = p.body
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(onClick = { pendingRestore = null }) { Text("Cancel") }
-                            TextButton(onClick = {
-                                pendingRestore = null
-                                onRestore(backup.id)
-                            }) { Text("Restore Backup") }
-                        }
+                TextButton(onClick = { pendingRestore = backup.id }) { Text("Restore") }
+            }
+            if (pendingRestore == backup.id) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                    Text(
+                        "Restore “${backup.name}”?",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.body
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { pendingRestore = null }) { Text("Cancel") }
+                        TextButton(onClick = {
+                            pendingRestore = null
+                            onRestore(backup.id)
+                        }) { Text("Restore Backup") }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun filtersSection(child: ChildRecord, draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
-    CardGroup(
-        title = "Filters & VPN",
-        footer = "The filter VPN sends every app's lookups through Netlock. Turning it off stops filtering every app on the child phone."
-    ) {
-        CardToggle(
-            symbol = Icons.Rounded.VpnKey,
-            title = "Filter all apps (VPN)",
-            subtitle = if (draft.filterVpn) "Every app is filtered" else "Filter VPN is off",
-            isOn = draft.filterVpn,
-            onChange = { value -> set { it.copy(filterVpn = value) } }
-        )
-        ParentDivider()
-        CardToggle(
-            symbol = Icons.Rounded.PanTool,
-            title = "Adult content filter",
-            isOn = draft.adultFilter,
-            onChange = { value -> set { it.copy(adultFilter = value) } }
-        )
-        ParentDivider()
-        CardToggle(
-            symbol = Icons.Rounded.Casino,
-            title = "Gambling filter",
-            isOn = draft.gamblingFilter,
-            onChange = { value -> set { it.copy(gamblingFilter = value) } }
-        )
-        if (child.platform != "android") {
-            ParentDivider()
-            CardToggle(
-                symbol = Icons.Rounded.VisibilityOff,
-                title = "Safari skin filter",
-                isOn = draft.skinMask,
-                onChange = { value -> set { it.copy(skinMask = value) } }
-            )
-        } else {
-            ParentDivider()
-            CardToggle(
-                symbol = Icons.Rounded.Search,
-                title = "Safe search",
-                subtitle = "Forces safe results in search engines",
-                isOn = draft.safeSearch,
-                onChange = { value -> set { it.copy(safeSearch = value) } }
-            )
         }
     }
 }
@@ -2507,9 +2938,7 @@ private fun ColumnScope.keywordsContent(
             }
         }
     }
-    if (draft.keywords.isEmpty()) {
-        Text("No extra words yet. Add one below.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
-    } else {
+    if (draft.keywords.isNotEmpty()) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -2530,29 +2959,33 @@ private fun ColumnScope.keywordsContent(
             }
         }
     }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedTextField(
-                value = newKeyword,
-                onValueChange = onNewKeyword,
-                placeholder = { Text("Add a word", fontSize = 14.sp) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = { add() }, enabled = newKeyword.isNotBlank()) {
-                Text("Add", fontWeight = FontWeight.Bold)
-            }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedTextField(
+            value = newKeyword,
+            onValueChange = onNewKeyword,
+            placeholder = { Text("Add a word", fontSize = 14.sp) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(onClick = { add() }, enabled = newKeyword.isNotBlank()) {
+            Text("Add", fontWeight = FontWeight.Bold)
         }
+    }
 }
 
 @Composable
-private fun ColumnScope.appLimitsContent(child: ChildRecord, draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
+private fun ColumnScope.appLimitsContent(
+    child: ChildRecord,
+    draft: ChildSettings,
+    set: ((ChildSettings) -> ChildSettings) -> Unit,
+    onPickApps: () -> Unit
+) {
     val p = palette
-    var expanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val apps = child.installedApps
     val limited = draft.appLimits.map { it.id }.toSet()
@@ -2561,88 +2994,61 @@ private fun ColumnScope.appLimitsContent(child: ChildRecord, draft: ChildSetting
     LaunchedEffect(apps.map { it.id }) {
         AppMetadataStore.prefetch(context, apps.map { it.id })
     }
-        if (draft.appLimits.isEmpty()) {
-            Text("No app limits yet. Add one below.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
-            ) {
-                items(draft.appLimits, key = { it.id }) { limit ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AppIcon(limit.id, p.body)
-                        Column(Modifier.weight(1f)) {
-                            Text(appName(limit.id), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${limit.minutes} min a day", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+    if (draft.appLimits.isNotEmpty()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            items(draft.appLimits, key = { it.id }) { limit ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppIcon(limit.id, p.body)
+                    Column(Modifier.weight(1f)) {
+                        Text(appName(limit.id), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${limit.minutes} min a day", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+                    }
+                    IconButton(onClick = {
+                        set { current ->
+                            current.copy(appLimits = current.appLimits.map {
+                                if (it.id == limit.id) it.copy(minutes = (it.minutes - 15).coerceAtLeast(15)) else it
+                            })
                         }
-                        IconButton(onClick = {
-                            set { current ->
-                                current.copy(appLimits = current.appLimits.map {
-                                    if (it.id == limit.id) it.copy(minutes = (it.minutes - 15).coerceAtLeast(15)) else it
-                                })
-                            }
-                        }) { Icon(Icons.Rounded.Remove, contentDescription = "Fewer minutes for ${appName(limit.id)}", tint = p.body) }
-                        IconButton(onClick = {
-                            set { current ->
-                                current.copy(appLimits = current.appLimits.map {
-                                    if (it.id == limit.id) it.copy(minutes = (it.minutes + 15).coerceAtMost(720)) else it
-                                })
-                            }
-                        }) { Icon(Icons.Rounded.Add, contentDescription = "More minutes for ${appName(limit.id)}", tint = p.body) }
-                        IconButton(onClick = {
-                            set { current -> current.copy(appLimits = current.appLimits.filterNot { it.id == limit.id }) }
-                        }) { Icon(Icons.Rounded.Close, contentDescription = "Remove limit for ${appName(limit.id)}", tint = p.body) }
-                    }
-                    ParentDivider()
+                    }) { Icon(Icons.Rounded.Remove, contentDescription = "Fewer minutes for ${appName(limit.id)}", tint = p.body) }
+                    IconButton(onClick = {
+                        set { current ->
+                            current.copy(appLimits = current.appLimits.map {
+                                if (it.id == limit.id) it.copy(minutes = (it.minutes + 15).coerceAtMost(720)) else it
+                            })
+                        }
+                    }) { Icon(Icons.Rounded.Add, contentDescription = "More minutes for ${appName(limit.id)}", tint = p.body) }
+                    IconButton(onClick = {
+                        set { current -> current.copy(appLimits = current.appLimits.filterNot { it.id == limit.id }) }
+                    }) { Icon(Icons.Rounded.Close, contentDescription = "Remove limit for ${appName(limit.id)}", tint = p.body) }
                 }
+                ParentDivider()
             }
         }
-        if (available.isEmpty()) {
-            Text(
-                if (apps.isEmpty()) "The child phone has not shared its app list yet." else "All shared apps already have a limit.",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = p.body
-            )
-        } else {
-            Box {
-                CardRow(
-                    symbol = Icons.Rounded.Add,
-                    title = "Add an app limit",
-                    value = "${available.size} apps",
-                    showsChevron = false,
-                    onClick = { expanded = true }
-                )
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    available.take(100).forEach { app ->
-                        DropdownMenuItem(
-                            text = { Text(AppMetadataStore.displayName(app.id, app.name)) },
-                            leadingIcon = { AppIcon(app.id, p.body, 24.dp) },
-                            onClick = {
-                                expanded = false
-                                set { it.copy(appLimits = it.appLimits + ParentAppLimit(app.id, 60)) }
-                            }
-                        )
-                    }
-                }
-            }
-        }
+    }
+    CardRow(
+        symbol = Icons.Rounded.Add,
+        title = "Add an app limit",
+        value = "${available.size} apps",
+        showsChevron = false,
+        onClick = if (available.isEmpty()) null else onPickApps
+    )
 }
 
 @Composable
-private fun ColumnScope.scheduleContent(child: ChildRecord, draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
+private fun ColumnScope.scheduleContent(
+    draft: ChildSettings,
+    set: ((ChildSettings) -> ChildSettings) -> Unit,
+    onPickApps: () -> Unit
+) {
     val p = palette
-    var expanded by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val apps = child.installedApps
     val chosen = draft.scheduleApps.toSet()
-    LaunchedEffect(apps.map { it.id }) {
-        AppMetadataStore.prefetch(context, apps.map { it.id })
-    }
     CardToggle(
         symbol = Icons.Rounded.Bedtime,
         title = "Block chosen apps on a schedule",
@@ -2656,48 +3062,15 @@ private fun ColumnScope.scheduleContent(child: ChildRecord, draft: ChildSettings
         MinuteStepper("Ends", draft.scheduleEnd) { value -> set { it.copy(scheduleEnd = value) } }
     }
     ParentDivider()
-    if (apps.isEmpty()) {
-        Text("The child phone has not shared its app list yet.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
-    } else {
-        Box {
-            CardRow(
-                symbol = Icons.Rounded.Apps,
-                title = "Apps in the schedule",
-                value = if (chosen.isEmpty()) "None" else "${chosen.size} chosen",
-                showsChevron = false,
-                onClick = { expanded = true }
-            )
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                apps.take(100).forEach { app ->
-                    DropdownMenuItem(
-                        text = { Text((if (chosen.contains(app.id)) "✓ " else "") + AppMetadataStore.displayName(app.id, app.name)) },
-                        leadingIcon = { AppIcon(app.id, p.body, 24.dp) },
-                        onClick = {
-                            expanded = false
-                            set { current ->
-                                current.copy(
-                                    scheduleApps = if (current.scheduleApps.contains(app.id)) {
-                                        current.scheduleApps.filterNot { it == app.id }
-                                    } else {
-                                        current.scheduleApps + app.id
-                                    }
-                                )
-                            }
-                        }
-                    )
-                }
-            }
-        }
-    }
-    ParentDivider()
-    Text("Extra schedules", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = p.ink, modifier = Modifier.padding(top = 6.dp))
-    Text(
-        "Extra time windows use the same apps chosen above. You can add up to 5, for example a school day and a weekend window.",
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = p.body,
-        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+    CardRow(
+        symbol = Icons.Rounded.Apps,
+        title = "Apps in the schedule",
+        value = if (chosen.isEmpty()) "None" else "${chosen.size} chosen",
+        showsChevron = false,
+        onClick = onPickApps
     )
+    ParentDivider()
+    SubHeader("Extra schedules")
     draft.extraSchedules.forEach { item ->
         ParentDivider()
         OutlinedTextField(
@@ -2790,33 +3163,24 @@ private fun ColumnScope.quietHoursContent(draft: ChildSettings, set: ((ChildSett
 private fun ColumnScope.limitContent(draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
     CardToggle(
         symbol = Icons.Rounded.HourglassEmpty,
-            title = "Daily screen time limit",
-            isOn = draft.dailyLimit > 0,
-            onChange = { value -> set { it.copy(dailyLimit = if (value) 120 else 0) } }
-        )
-        if (draft.dailyLimit > 0) {
-            ParentDivider()
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SymbolTile(Icons.Rounded.HourglassEmpty, tint = palette.body)
-                Text("Minutes a day", color = palette.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                StepButton(false) { set { it.copy(dailyLimit = (it.dailyLimit - 15).coerceIn(15, 12 * 60)) } }
-                Text("${draft.dailyLimit}", color = palette.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                StepButton(true) { set { it.copy(dailyLimit = (it.dailyLimit + 15).coerceIn(15, 12 * 60)) } }
-            }
-        }
+        title = "Daily screen time limit",
+        isOn = draft.dailyLimit > 0,
+        onChange = { value -> set { it.copy(dailyLimit = if (value) 120 else 0) } }
+    )
+    if (draft.dailyLimit > 0) {
         ParentDivider()
-        CardToggle(
-            symbol = Icons.Rounded.PauseCircle,
-            title = "Pause restrictions",
-            subtitle = "Lifts app limits and quiet hours until turned off",
-            isOn = draft.paused,
-            tint = if (draft.paused) palette.orange else palette.accent,
-            onChange = { value -> set { it.copy(paused = value) } }
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SymbolTile(Icons.Rounded.HourglassEmpty, tint = palette.body)
+            Text("Minutes a day", color = palette.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            StepButton(false) { set { it.copy(dailyLimit = (it.dailyLimit - 15).coerceIn(15, 12 * 60)) } }
+            Text("${draft.dailyLimit}", color = palette.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            StepButton(true) { set { it.copy(dailyLimit = (it.dailyLimit + 15).coerceIn(15, 12 * 60)) } }
+        }
+    }
 }
 
 @Composable
@@ -2828,171 +3192,32 @@ private fun ColumnScope.blockedAppsContent(
 ) {
     val count = draft.blockedApps.size
     val p = palette
-        CardToggle(
-            symbol = Icons.Rounded.Lock,
-            title = "Block chosen apps",
-            subtitle = if (count == 0) "Choose an app below first" else "On for $count app${if (count == 1) "" else "s"}",
-            isOn = draft.blockedApps.isNotEmpty(),
-            onChange = { value ->
-                if (value) {
-                    if (draft.blockedApps.isEmpty()) onError("Choose an app to block first.")
-                } else {
-                    onSet { it.copy(blockedApps = emptyList()) }
-                }
+    CardToggle(
+        symbol = Icons.Rounded.Lock,
+        title = "Block chosen apps",
+        isOn = draft.blockedApps.isNotEmpty(),
+        onChange = { value ->
+            if (value) {
+                if (draft.blockedApps.isEmpty()) onError("Choose an app to block first.")
+            } else {
+                onSet { it.copy(blockedApps = emptyList()) }
             }
-        )
-        ParentDivider()
-        CardRow(
-            symbol = Icons.Rounded.Apps,
-            title = "Choose apps to block",
-            value = if (count == 0) "None" else "$count blocked",
-            valueTint = if (count == 0) p.body else p.red,
-            tint = if (count == 0) p.body else p.red,
-            onClick = onOpen
-        )
+        }
+    )
+    ParentDivider()
+    CardRow(
+        symbol = Icons.Rounded.Apps,
+        title = "Choose apps to block",
+        value = if (count == 0) "None" else "$count",
+        valueTint = if (count == 0) p.body else p.red,
+        tint = if (count == 0) p.body else p.red,
+        onClick = onOpen
+    )
 }
 
 @Composable
 private fun SubHeader(text: String) {
     Text(text, color = palette.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-}
-
-@Composable
-private fun blockingSection(
-    child: ChildRecord,
-    draft: ChildSettings,
-    set: ((ChildSettings) -> ChildSettings) -> Unit,
-    newSite: String,
-    onNewSite: (String) -> Unit,
-    newAllow: String,
-    onNewAllow: (String) -> Unit,
-    allowDuration: AllowDuration,
-    onAllowDuration: (AllowDuration) -> Unit,
-    newKeyword: String,
-    onNewKeyword: (String) -> Unit,
-    onOpenApps: () -> Unit,
-    onError: (String) -> Unit
-) {
-    CardGroup(
-        title = "Blocking",
-        footer = "Custom rules. Blocks these apps, sites and words in every app. Allowed sites win over the blocklist and keywords."
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            SubHeader("Blocked apps")
-            blockedAppsContent(draft = draft, onSet = set, onOpen = onOpenApps, onError = onError)
-            ParentDivider()
-            SubHeader("Blocked sites")
-            blockedSitesContent(child = child, draft = draft, set = set, newSite = newSite, onNewSite = onNewSite, onError = onError)
-            ParentDivider()
-            SubHeader("Allowed sites")
-            allowedSitesContent(draft = draft, set = set, newAllow = newAllow, onNewAllow = onNewAllow, duration = allowDuration, onDuration = onAllowDuration, onError = onError)
-            ParentDivider()
-            SubHeader("Blocked words")
-            keywordsContent(draft = draft, set = set, newKeyword = newKeyword, onNewKeyword = onNewKeyword, onError = onError)
-        }
-    }
-}
-
-@Composable
-private fun timeLimitsSection(
-    child: ChildRecord,
-    draft: ChildSettings,
-    set: ((ChildSettings) -> ChildSettings) -> Unit,
-    onResetLimits: () -> Unit
-) {
-    CardGroup(
-        title = "Time limits",
-        footer = "The daily limit stops all apps and websites after the chosen minutes. App limits block each chosen app after its daily minutes. Pausing lifts app limits, quiet hours and the schedule until you turn it off."
-    ) {
-        val hasLimits = draft.dailyLimit > 0 || draft.appLimits.isNotEmpty() ||
-            draft.scheduleOn || draft.quietOn || draft.paused
-        Column(
-            modifier = Modifier.fillMaxWidth().animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            limitContent(draft, set)
-            ParentDivider()
-            SubHeader("App limits")
-            appLimitsContent(child, draft, set)
-            ParentDivider()
-            GlassButton(
-                text = "Turn off all limits",
-                onClick = onResetLimits,
-                prominent = false,
-                enabled = hasLimits
-            )
-        }
-    }
-}
-
-@Composable
-private fun schedulesSection(
-    child: ChildRecord,
-    draft: ChildSettings,
-    set: ((ChildSettings) -> ChildSettings) -> Unit
-) {
-    CardGroup(
-        title = "Schedules",
-        footer = "App schedule blocks the chosen apps in its window. Quiet hours shields every app except Netlock, Phone, FaceTime and Messages in its window."
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            scheduleContent(child, draft, set)
-            ParentDivider()
-            quietHoursContent(draft, set)
-        }
-    }
-}
-
-@Composable
-private fun phoneLocksSection(draft: ChildSettings, set: ((ChildSettings) -> ChildSettings) -> Unit) {
-    CardGroup(
-        title = "Phone locks",
-        footer = "These locks work with Screen Time. Changes apply when the child phone next syncs."
-    ) {
-        CardToggle(
-            symbol = Icons.Rounded.PhoneAndroid,
-            title = "Keep Phone and Messages usable",
-            subtitle = "During quiet hours and lockdown",
-            isOn = draft.keepEssentials,
-            onChange = { value -> set { it.copy(keepEssentials = value) } }
-        )
-        ParentDivider()
-        CardToggle(
-            symbol = Icons.Rounded.VpnKey,
-            title = "Allow other VPNs",
-            subtitle = "Lets another VPN run for 1 hour",
-            isOn = draft.allowOtherVPN,
-            onChange = { value -> set { it.copy(allowOtherVPN = value) } }
-        )
-        ParentDivider()
-        CardToggle(
-            symbol = Icons.Rounded.Lock,
-            title = "Only parent changes settings",
-            subtitle = "Child phone shows only a read-only protection summary",
-            isOn = draft.parentOnly,
-            onChange = { value -> set { it.copy(parentOnly = value) } }
-        )
-        ParentDivider()
-        CardToggle(
-            symbol = Icons.Rounded.Delete,
-            title = "Prevent Netlock from being deleted",
-            isOn = draft.denyRemoval,
-            onChange = { value -> set { it.copy(denyRemoval = value) } }
-        )
-        ParentDivider()
-        CardToggle(
-            symbol = Icons.Rounded.Download,
-            title = "Block new app installs",
-            isOn = draft.denyInstalls,
-            onChange = { value -> set { it.copy(denyInstalls = value) } }
-        )
-    }
 }
 
 @Composable
@@ -3005,7 +3230,6 @@ private fun ColumnScope.blockedSitesContent(
     onError: (String) -> Unit
 ) {
     val p = palette
-    val browser = if (child.platform == "android") "Chrome" else "Safari"
     fun add() {
         val domain = normalizeDomain(newSite) ?: run {
             onError("Enter a site name like example.com.")
@@ -3020,46 +3244,44 @@ private fun ColumnScope.blockedSitesContent(
             }
         }
     }
-        if (draft.sites.isEmpty()) {
-            Text("No blocked sites yet. Add one below.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
-            ) {
-                items(draft.sites, key = { it }) { site ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        SymbolTile(Icons.Rounded.Public, p.body)
-                        Text(site, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        IconButton(onClick = { set { it.copy(sites = it.sites.filterNot { s -> s == site }) } }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Remove $site", tint = p.body)
-                        }
-                    }
-                    ParentDivider()
-                }
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+    if (draft.sites.isNotEmpty()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-            OutlinedTextField(
-                value = newSite,
-                onValueChange = onNewSite,
-                placeholder = { Text("Add a site, like example.com", fontSize = 14.sp) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, capitalization = KeyboardCapitalization.None),
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = { add() }, enabled = newSite.isNotBlank()) {
-                Text("Add", fontWeight = FontWeight.Bold)
+            items(draft.sites, key = { it }) { site ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    SymbolTile(Icons.Rounded.Public, p.body)
+                    Text(site, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    IconButton(onClick = { set { it.copy(sites = it.sites.filterNot { s -> s == site }) } }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Remove $site", tint = p.body)
+                    }
+                }
+                ParentDivider()
             }
         }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedTextField(
+            value = newSite,
+            onValueChange = onNewSite,
+            placeholder = { Text("Add a site, like example.com", fontSize = 14.sp) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, capitalization = KeyboardCapitalization.None),
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(onClick = { add() }, enabled = newSite.isNotBlank()) {
+            Text("Add", fontWeight = FontWeight.Bold)
+        }
+    }
 }
 
 @Composable
@@ -3090,71 +3312,69 @@ private fun ColumnScope.allowedSitesContent(
             )
         }
     }
-        if (draft.allow.isEmpty()) {
-            Text("No allowed sites yet. Add one below.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.body)
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
-            ) {
-                items(draft.allow, key = { it.domain }) { site ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        SymbolTile(Icons.Rounded.VerifiedUser, p.accent)
-                        Column(Modifier.weight(1f)) {
-                            Text(site.domain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(expiryText(site.until), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.body)
-                        }
-                        IconButton(onClick = { set { it.copy(allow = it.allow.filterNot { a -> a.domain == site.domain }) } }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Remove ${site.domain}", tint = p.body)
-                        }
-                    }
-                    ParentDivider()
-                }
-            }
-        }
-        OutlinedTextField(
-            value = newAllow,
-            onValueChange = onNewAllow,
-            placeholder = { Text("Add a site, like example.com", fontSize = 14.sp) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, capitalization = KeyboardCapitalization.None),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            AllowDuration.entries.forEach { option ->
-                val selected = option == duration
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 44.dp)
-                        .background(
-                            if (selected) p.accent.copy(alpha = 0.16f) else p.track,
-                            RoundedCornerShape(50)
-                        )
-                        .clickable { onDuration(option) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
+    if (draft.allow.isNotEmpty()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            items(draft.allow, key = { it.domain }) { site ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        option.label,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (selected) p.accent else p.body,
-                        maxLines = 1
-                    )
+                    SymbolTile(Icons.Rounded.VerifiedUser, p.accent)
+                    Column(Modifier.weight(1f)) {
+                        Text(site.domain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(expiryText(site.until), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.body)
+                    }
+                    IconButton(onClick = { set { it.copy(allow = it.allow.filterNot { a -> a.domain == site.domain }) } }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Remove ${site.domain}", tint = p.body)
+                    }
                 }
+                ParentDivider()
             }
         }
-        GlassButton(
-            text = "Allow Site",
-            onClick = { add() },
-            prominent = false,
-            enabled = newAllow.isNotBlank()
-        )
+    }
+    OutlinedTextField(
+        value = newAllow,
+        onValueChange = onNewAllow,
+        placeholder = { Text("Add a site, like example.com", fontSize = 14.sp) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, capitalization = KeyboardCapitalization.None),
+        modifier = Modifier.fillMaxWidth()
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        AllowDuration.entries.forEach { option ->
+            val selected = option == duration
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 44.dp)
+                    .background(
+                        if (selected) p.accent.copy(alpha = 0.16f) else p.track,
+                        RoundedCornerShape(50)
+                    )
+                    .clickable { onDuration(option) }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    option.label,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (selected) p.accent else p.body,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+    GlassButton(
+        text = "Allow Site",
+        onClick = { add() },
+        prominent = false,
+        enabled = newAllow.isNotBlank()
+    )
 }
 
 @Composable
@@ -3165,17 +3385,9 @@ private fun requestsSection(
 ) {
     val p = palette
     CardGroup(
-        title = "Request history",
-        footer = "Open requests are first. Answered and expired requests stay here as history. Allowing a site adds it to Allowed sites on the child phone for the time you pick."
+        title = "Request history"
     ) {
-        if (child.requests.isEmpty()) {
-            Text(
-                "No requests from this child phone yet.",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = p.body
-            )
-        } else {
+        if (child.requests.isNotEmpty()) {
             val requests = child.requests
                 .sortedWith(compareByDescending<SiteRequest> { it.isOpen }.thenByDescending { it.at })
                 .take(20)
@@ -3291,17 +3503,9 @@ private fun activitySection(child: ChildRecord, onUnlink: () -> Unit) {
     val p = palette
     var query by remember(child.childId) { mutableStateOf("") }
     CardGroup(
-        title = "Child activity",
-        footer = "Newest first. A notification is sent when a new event arrives."
+        title = "Child activity"
     ) {
-        if (child.events.isEmpty()) {
-            Text(
-                "No activity reported by this child phone yet.",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = p.body
-            )
-        } else {
+        if (child.events.isNotEmpty()) {
             val all = child.events.sortedByDescending { it.at }
             if (all.size > 4) {
                 OutlinedTextField(
@@ -3326,14 +3530,6 @@ private fun activitySection(child: ChildRecord, onUnlink: () -> Unit) {
                     it.title().contains(text, ignoreCase = true) ||
                     it.kind.contains(text, ignoreCase = true)
             }).take(10)
-            if (events.isEmpty()) {
-                Text(
-                    "No activity matches “$text”.",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = p.body
-                )
-            }
             events.forEachIndexed { index, event ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -3367,8 +3563,7 @@ private fun thisChildSection(
 ) {
     val p = palette
     CardGroup(
-        title = "This child",
-        footer = "Unlinking removes the child from this parent phone and stops sync. The child phone keeps filtering."
+        title = "This child"
     ) {
         OutlinedTextField(
             value = nameDraft,
@@ -3443,24 +3638,7 @@ private fun BlockedAppsScreen(
                     onBack = onBack
                 )
             }
-            if (apps.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 560.dp)
-                        .fillMaxWidth()
-                        .align(Alignment.CenterHorizontally)
-                        .padding(20.dp)
-                ) {
-                    SectionCard {
-                        NoticeCard(
-                            symbol = Icons.Rounded.Apps,
-                            title = "No app list yet",
-                            message = "The child phone has not sent its app list yet. It sends the list when it next syncs with the parent app.",
-                            tint = p.orange
-                        )
-                    }
-                }
-            } else {
+            if (apps.isNotEmpty()) {
                 Column(
                     Modifier
                         .widthIn(max = 560.dp)
@@ -3484,34 +3662,6 @@ private fun BlockedAppsScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
                         )
-                    }
-                    CardGroup(
-                        title = "App categories",
-                        footer = "Block or unblock every installed app in a group. You can still change single apps below."
-                    ) {
-                        ParentAppCategory.entries.forEach { category ->
-                            val matches = appsInCategory(apps, category)
-                            val allBlocked = matches.isNotEmpty() && matches.all { blocked.contains(it.id) }
-                            GlassButton(
-                                text = when {
-                                    matches.isEmpty() -> "No ${category.label.lowercase(Locale.US)} found"
-                                    allBlocked -> "Unblock all ${category.label.lowercase(Locale.US)}"
-                                    else -> "Block all ${category.label.lowercase(Locale.US)} (${matches.size})"
-                                },
-                                onClick = {
-                                    val next = blocked.toMutableSet()
-                                    if (allBlocked) {
-                                        matches.forEach { next.remove(it.id) }
-                                    } else {
-                                        matches.forEach { next.add(it.id) }
-                                    }
-                                    onChange(draft.copy(blockedApps = next.toList()))
-                                },
-                                prominent = false,
-                                enabled = matches.isNotEmpty(),
-                                icon = Icons.Rounded.Apps
-                            )
-                        }
                     }
                 }
                 LazyColumn(
@@ -3561,15 +3711,6 @@ private fun BlockedAppsScreen(
                             )
                         }
                         ParentDivider()
-                    }
-                    item {
-                        Text(
-                            "Chosen apps are locked on the child phone until you turn them off here. Turning on any app turns on Block apps on both phones. Changes apply when the child phone next syncs.",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = p.body,
-                            modifier = Modifier.padding(vertical = 14.dp)
-                        )
                     }
                 }
             }

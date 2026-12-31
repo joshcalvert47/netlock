@@ -21,7 +21,8 @@ struct BlockedAppsView: View {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return apps }
         return apps.filter {
-            $0.name.localizedCaseInsensitiveContains(text)
+            appMeta.displayName(id: $0.id, reported: $0.name).localizedCaseInsensitiveContains(text)
+                || $0.name.localizedCaseInsensitiveContains(text)
                 || $0.id.localizedCaseInsensitiveContains(text)
         }
     }
@@ -32,9 +33,7 @@ struct BlockedAppsView: View {
         VStack(spacing: 0) {
             header
 
-            if apps.isEmpty {
-                emptyState
-            } else {
+            if !apps.isEmpty {
                 if apps.count > 8 {
                     searchField
                 }
@@ -96,10 +95,7 @@ struct BlockedAppsView: View {
         return List {
             Section {
                 if items.isEmpty {
-                    Text("No apps match “\(query)”.")
-                        .font(.system(.subheadline, weight: .semibold))
-                        .foregroundStyle(ParentTheme.body)
-                        .listRowBackground(ParentTheme.card)
+                    EmptyView()
                 } else {
                     ForEach(items) { app in
                         appRow(app)
@@ -131,22 +127,6 @@ struct BlockedAppsView: View {
         }
         .listRowBackground(ParentTheme.card)
         .listRowSeparatorTint(ParentTheme.hairline)
-    }
-
-    private var emptyState: some View {
-        ScrollView {
-            ParentCard {
-                Text("The child phone has not sent its app list yet. It sends the list when it next syncs with the parent app.")
-                    .font(.system(.subheadline, weight: .semibold))
-                    .foregroundStyle(ParentTheme.body)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollIndicators(.hidden)
     }
 
     private func setBlocked(_ app: InstalledApp, _ blocked: Bool) {

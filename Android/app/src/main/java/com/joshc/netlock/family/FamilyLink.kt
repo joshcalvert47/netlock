@@ -356,6 +356,7 @@ object FamilyLink {
                     .putString(KEY_CHILD_ID, childId)
                     .putBoolean(KEY_LINKED, false)
                     .remove(KEY_PARENT_NAME)
+                    .remove(KEY_SENT_APPS)
                     .putInt(KEY_APPLIED_VERSION, 0)
                     .putString(KEY_CODE, code)
                     .putLong(KEY_CODE_EXPIRES, expiresAt)
